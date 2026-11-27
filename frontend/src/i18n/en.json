@@ -2016,6 +2016,7 @@
   "Hội đồng:": "Panel:",
   "Tải .ics": "Download .ics",
   "Có thành viên hội đồng bị trùng lịch phỏng vấn khác.": "One or more panelists have an overlapping interview.",
+  "Một hoặc nhiều thành viên hội đồng đang trùng lịch phỏng vấn khác.": "One or more panelists already have an overlapping interview.",
   "Không thể đặt lịch phỏng vấn.": "Could not schedule the interview.",
   "Không thể cập nhật trạng thái buổi phỏng vấn.": "Could not update the interview status.",
   "Gợi ý trọng tâm buổi phỏng vấn (từ bằng chứng CV)": "Interview focus pointers (grounded in CV evidence)",

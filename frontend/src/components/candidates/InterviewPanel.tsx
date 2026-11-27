@@ -164,7 +164,8 @@ export default function InterviewPanel({
       await interviewsApi.update(sessionId, { session_status: nextStatus });
       await load();
     } catch (err: any) {
-      setError(err.response?.data?.detail || t('Không thể cập nhật trạng thái buổi phỏng vấn.'));
+      const d = err.response?.data?.detail;
+      setError(typeof d === 'string' && d ? d : (d && typeof d === 'object' && typeof d.message === 'string' ? d.message : t('Không thể cập nhật trạng thái buổi phỏng vấn.')));
     }
   };
 

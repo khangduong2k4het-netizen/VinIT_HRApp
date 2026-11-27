@@ -29,7 +29,13 @@ apiClient.interceptors.request.use((config) => {
 apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.data?.detail) error.response.data.detail = localizeServerMessage(error.response.data.detail);
+    const detail = error.response?.data?.detail;
+    if (detail && typeof detail === 'object' && !Array.isArray(detail) && typeof detail.message === 'string') {
+      // Structured errors (e.g. 409 interview conflicts) keep their payload; only the message is localized.
+      detail.message = localizeServerMessage(detail.message);
+    } else if (detail) {
+      error.response.data.detail = localizeServerMessage(detail);
+    }
     if (error.response?.status === 401 && typeof window !== 'undefined' && !error.config?.url?.includes('/auth/login') && !error.config?.url?.includes('/auth/recovery')) {
       localStorage.removeItem('hra_access_token');
       clearNavMemory();
