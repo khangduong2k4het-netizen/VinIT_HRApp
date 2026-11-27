@@ -2094,5 +2094,14 @@
   "Soạn thư hàng loạt": "Batch email queue",
   "Đã hoàn tất đợt rà soát thư gửi ứng viên.": "Completed the candidate batch email review.",
   "Shortlist": "Shortlist",
-  "Phỏng vấn": "Interview"
+  "Phỏng vấn": "Interview",
+  "Câu hỏi gợi ý theo bằng chứng trong CV": "Suggested questions based on CV evidence",
+  "Sao chép tất cả câu hỏi": "Copy all questions",
+  "HR đã báo sai bằng chứng": "HR disputed the evidence",
+  "Bằng chứng": "Evidence",
+  "Nên lắng nghe": "Listen for",
+  "Xác minh": "Verify",
+  "Đào sâu": "Dig deeper",
+  "Lấp khoảng trống": "Fill the gap",
+  "Không thể sao chép. Hãy bôi đen và sao chép thủ công.": "Could not copy. Select the text and copy it manually."
 }

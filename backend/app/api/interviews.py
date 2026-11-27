@@ -241,7 +241,7 @@ def _load_prep_brief(db, application_id: str) -> dict:
         ORDER BY created_at DESC LIMIT 1
     """), {"a": application_id}).first()
     if not run_row:
-        return {"probe_points": [], "strengths": [], "probe_count": 0, "strength_count": 0}
+        return {"probe_points": [], "strengths": [], "probe_count": 0, "strength_count": 0, "questions": []}
     rows = db.execute(text("""
         SELECT car.criterion_id, ci.name AS criterion_name, ci.category,
                car.outcome, car.requires_hr_verification AS requires_verification,
@@ -250,7 +250,13 @@ def _load_prep_brief(db, application_id: str) -> dict:
                 ORDER BY (ei.verification_status = 'VERIFIED') DESC, ei.evidence_id LIMIT 1) AS quote,
                (SELECT ei.page_number FROM app_private.evidence_items ei
                 WHERE ei.criterion_result_id = car.result_id
-                ORDER BY (ei.verification_status = 'VERIFIED') DESC, ei.evidence_id LIMIT 1) AS page_number
+                ORDER BY (ei.verification_status = 'VERIFIED') DESC, ei.evidence_id LIMIT 1) AS page_number,
+               COALESCE((SELECT ei.verification_status = 'VERIFIED' FROM app_private.evidence_items ei
+                WHERE ei.criterion_result_id = car.result_id
+                ORDER BY (ei.verification_status = 'VERIFIED') DESC, ei.evidence_id LIMIT 1), false) AS quote_verified,
+               (SELECT es.verdict FROM app_private.evidence_signoffs es
+                WHERE es.result_id = car.result_id
+                ORDER BY es.created_at DESC, es.signoff_id DESC LIMIT 1) AS signoff
         FROM app_private.criterion_assessment_results car
         JOIN app_private.criteria_items ci ON ci.criterion_id = car.criterion_id
         WHERE car.assessment_id = :aid

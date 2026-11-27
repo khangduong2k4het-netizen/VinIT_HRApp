@@ -205,3 +205,98 @@ def test_panelist_must_be_active_and_position_eligible_and_prep_brief_queries_ev
     assert brief["probe_count"] == 1
     assert brief["probe_points"][0]["evidence_quote"] == "Built internal API gateway"
     assert brief["probe_points"][0]["page_number"] == 1
+
+
+def _row(cid, name, outcome, *, category="MUST_HAVE", quote=None, verified=False, page=None, needs_verify=False, signoff=None):
+    return {
+        "criterion_id": cid, "criterion_name": name, "category": category, "outcome": outcome,
+        "requires_verification": needs_verify, "quote": quote, "quote_verified": verified,
+        "page_number": page, "signoff": signoff,
+    }
+
+
+def test_prep_brief_questions_cite_verified_evidence_and_fill_gaps():
+    brief = build_prep_brief([
+        _row("c1", "Strong proficiency in Python", "MATCH", quote="Engineering: Python, PyTorch, ROS 2", verified=True, page=1),
+        _row("c2", "Experience with FastAPI", "UNCLEAR"),
+        _row("c3", "Docker deployment", "MATCH", category="NICE_TO_HAVE", quote="Docker in CI", verified=True, page=2, needs_verify=True),
+    ])
+    questions = brief["questions"]
+    assert questions, "questions must be generated"
+    # Must-have criteria come before nice-to-have ones.
+    cats = [q["category"] for q in questions]
+    assert cats == sorted(cats, key=lambda c: 0 if c == "MUST_HAVE" else 1)
+    verify = next(q for q in questions if q["criterion_id"] == "c1" and q["evidence_quote"])
+    assert verify["kind"] == "VERIFY"
+    assert "Engineering: Python, PyTorch, ROS 2" in verify["question"] and "(tr.1)" in verify["question"]
+    assert verify["page_number"] == 1 and verify["listen_for"]
+    gap = next(q for q in questions if q["criterion_id"] == "c2")
+    assert gap["kind"] == "GAP" and gap["evidence_quote"] is None and "FastAPI" in gap["question"]
+    deepen = next(q for q in questions if q["criterion_id"] == "c3" and q["evidence_quote"])
+    assert deepen["kind"] == "DEEPEN"
+    assert len({q["question"] for q in questions}) == len(questions)
+    assert len(questions) <= 12
+
+
+def test_prep_brief_does_not_cite_unverified_or_disputed_quotes():
+    brief = build_prep_brief([
+        _row("c1", "Strong proficiency in Python", "MATCH", quote="Unverified claim text", verified=False, page=1),
+        _row("c2", "Experience with FastAPI", "MATCH", quote="Disputed claim text", verified=True, page=1, signoff="DISPUTED"),
+        _row("c3", "Bachelor's degree in Computer Science", "MATCH", quote="BSc Computer Science 2020", verified=True, page=1, signoff="CONFIRMED"),
+    ])
+    questions = brief["questions"]
+    text = " ".join(q["question"] for q in questions)
+    assert "Unverified claim text" not in text and "Disputed claim text" not in text
+    c1 = [q for q in questions if q["criterion_id"] == "c1"]
+    c2 = [q for q in questions if q["criterion_id"] == "c2"]
+    assert c1 and all(q["kind"] == "GAP" and q["evidence_quote"] is None for q in c1)
+    assert c2 and all(q["kind"] == "GAP" and q["hr_disputed"] for q in c2)
+    c3 = [q for q in questions if q["criterion_id"] == "c3"]
+    assert c3 and all(q["hr_confirmed"] for q in c3) and c3[0]["kind"] == "VERIFY"
+
+
+def test_prep_brief_questions_are_pii_free_and_quotes_are_sanitised():
+    long_quote = "Led platform migration " + "x" * 400
+    brief = build_prep_brief([
+        _row("c1", "Backend engineering experience", "MATCH",
+             quote="Contact jane.doe@example.com or +84 912 345 678 https://linkedin.com/in/jane\x07 led \"API\" work",
+             verified=True, page=1),
+        _row("c2", "Strong problem-solving skills", "MATCH", quote=long_quote, verified=True, page=3),
+    ])
+    joined = " ".join(q["question"] + " " + (q["evidence_quote"] or "") for q in brief["questions"])
+    assert "jane.doe@example.com" not in joined and "912 345 678" not in joined and "linkedin.com" not in joined
+    assert "\x07" not in joined and '"' not in joined
+    assert all(len(q["evidence_quote"] or "") <= 160 for q in brief["questions"])
+    # Question templates must never embed any candidate-identifying field.
+    assert set(brief["questions"][0].keys()) >= {"criterion_id", "criterion_name", "kind", "question", "listen_for", "evidence_quote", "page_number"}
+
+
+def test_prep_brief_questions_sound_natural_for_real_english_criteria():
+    names = [
+        "Backend/ Fullstack Engineering software development experience.",
+        "Experience with backend frameworks/ teckstacks such as FastAPI,",
+        "Strong foundation in machine learning and data structures.",
+        "Ability to write clean, testable, maintainable, and well-documented",
+        "Strong problem-solving skills and the ability to turn",
+        "Ability to communicate technical assumptions, limitations, risks, and",
+        "What You Will Learn & Build",
+    ]
+    rows = [_row(f"c{i}", n, "UNCLEAR") for i, n in enumerate(names)]
+    rows.append(_row("c8", "Strong proficiency in Python and at least one", "MATCH",
+                     quote="Engineering: Python, PyTorch, ROS 2, Isaac Sim", verified=True, page=1))
+    questions = build_prep_brief(rows)["questions"]
+    assert questions
+    for q in questions:
+        text = q["question"]
+        # The long English criterion text is never pasted into a Vietnamese sentence.
+        assert not any(n.rstrip(",. ") in text for n in names), text
+        assert text.rstrip().endswith(("?", ".")), text
+        assert q["listen_for"].rstrip().endswith("."), q["listen_for"]
+        assert "“" not in text or q["evidence_quote"], text  # quotation marks only wrap a real CV quote
+    text_all = " ".join(q["question"] for q in questions)
+    assert "FastAPI" in text_all and "Python" in text_all  # technology names are kept
+    # Different criteria do not share one rigid sentence.
+    assert len({q["question"] for q in questions}) == len(questions)
+    # Evidence quotes are short and never cut mid-word.
+    quoted = [q for q in questions if q["evidence_quote"]]
+    assert quoted and all(len(q["evidence_quote"]) <= 101 for q in quoted)

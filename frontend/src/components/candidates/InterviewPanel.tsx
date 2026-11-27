@@ -16,6 +16,7 @@ import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined
 import MailOutlineIcon from '@mui/icons-material/MailOutline';
 import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import { interviewsApi, type InterviewFormat, type InterviewStatus } from '@/lib/api';
 import { useI18n } from '@/i18n/I18nProvider';
 
@@ -30,7 +31,17 @@ type ProbePoint = {
   priority: 'HIGH' | 'MEDIUM'; suggested_question: string; evidence_quote: string | null; page_number: number | null;
 };
 type StrengthPoint = { criterion_id: string; criterion_name: string; outcome: string; evidence_quote: string | null };
-type PrepBrief = { probe_points: ProbePoint[]; strengths: StrengthPoint[]; probe_count: number; strength_count: number };
+type BriefQuestion = {
+  criterion_id: string; criterion_name: string; category: string; kind: 'VERIFY' | 'DEEPEN' | 'GAP';
+  question: string; listen_for: string; evidence_quote: string | null; page_number: number | null;
+  hr_confirmed: boolean; hr_disputed: boolean;
+};
+type PrepBrief = { probe_points: ProbePoint[]; strengths: StrengthPoint[]; probe_count: number; strength_count: number; questions?: BriefQuestion[] };
+const QUESTION_KIND: Record<BriefQuestion['kind'], { label: string; color: 'success' | 'warning' | 'default' }> = {
+  VERIFY: { label: 'Xác minh', color: 'success' },
+  DEEPEN: { label: 'Đào sâu', color: 'warning' },
+  GAP: { label: 'Lấp khoảng trống', color: 'default' },
+};
 type PanelOption = { user_id: string; display_name: string; email: string | null };
 type Conflict = { display_name: string; position_code: string | null; round_no: number; slot_vn: string };
 
@@ -68,6 +79,7 @@ export default function InterviewPanel({
   const [canManage, setCanManage] = useState(false);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [brief, setBrief] = useState<PrepBrief | null>(null);
+  const [copied, setCopied] = useState(false);
   const [panelOptions, setPanelOptions] = useState<PanelOption[]>([]);
   const [expanded, setExpanded] = useState(false);
 
@@ -158,6 +170,36 @@ export default function InterviewPanel({
     }
   };
 
+  const groupQuestions = (questions: BriefQuestion[]) => {
+    const groups: { criterion_id: string; criterion_name: string; category: string; items: BriefQuestion[] }[] = [];
+    for (const q of questions) {
+      let g = groups.find(x => x.criterion_id === q.criterion_id);
+      if (!g) { g = { criterion_id: q.criterion_id, criterion_name: q.criterion_name, category: q.category, items: [] }; groups.push(g); }
+      g.items.push(q);
+    }
+    return groups;
+  };
+
+  const copyQuestions = async () => {
+    if (!brief?.questions?.length) return;
+    const text = groupQuestions(brief.questions).map(g => {
+      const lines = g.items.map((q, i) => {
+        const parts = [`${i + 1}. [${t(QUESTION_KIND[q.kind].label)}] ${q.question}`];
+        if (q.evidence_quote) parts.push(`   ${t('Bằng chứng')}: “${q.evidence_quote}”${q.page_number ? ` (${t('Trang {0}', q.page_number)})` : ''}`);
+        parts.push(`   ${t('Nên lắng nghe')}: ${q.listen_for}`);
+        return parts.join('\n');
+      });
+      return `${g.criterion_name}\n${lines.join('\n')}`;
+    }).join('\n\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setError(t('Không thể sao chép. Hãy bôi đen và sao chép thủ công.'));
+    }
+  };
+
   const changeStatus = async (sessionId: string, nextStatus: InterviewStatus) => {
     try {
       setError(null);
@@ -212,41 +254,65 @@ export default function InterviewPanel({
           <CircularProgress size={22} />
         ) : (
           <Stack spacing={2.5}>
-            {/* Evidence-grounded AI Interview Prep Brief */}
-            {brief && (brief.probe_points.length > 0 || brief.strengths.length > 0) && (
+            {/* Evidence-grounded interview questions (rule-based from the CV evidence; no AI call) */}
+            {brief && (brief.questions?.length || brief.probe_points.length > 0 || brief.strengths.length > 0) ? (
               <Box sx={{ p: 2, borderRadius: 2, bgcolor: 'background.default', border: '1px solid', borderColor: 'divider' }}>
-                <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.25 }}>
-                  <HelpOutlineIcon fontSize="small" color="warning" />
-                  <Typography variant="subtitle2" fontWeight={700}>
-                    {t('Gợi ý trọng tâm buổi phỏng vấn (từ bằng chứng CV)')}
-                  </Typography>
+                <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between" flexWrap="wrap" useFlexGap sx={{ mb: 1.25 }}>
+                  <Stack direction="row" spacing={1} alignItems="center">
+                    <HelpOutlineIcon fontSize="small" color="warning" />
+                    <Typography variant="subtitle2" fontWeight={700}>
+                      {t('Câu hỏi gợi ý theo bằng chứng trong CV')}
+                    </Typography>
+                  </Stack>
+                  {!!brief.questions?.length && (
+                    <Button size="small" variant="outlined" startIcon={<ContentCopyIcon fontSize="small" />} onClick={copyQuestions}>
+                      {copied ? t('Đã sao chép') : t('Sao chép tất cả câu hỏi')}
+                    </Button>
+                  )}
                 </Stack>
-                {brief.probe_points.length > 0 && (
-                  <Stack spacing={1} sx={{ mb: brief.strengths.length > 0 ? 1.75 : 0 }}>
+                {brief.questions?.length ? (
+                  <Stack spacing={1.5}>
+                    {groupQuestions(brief.questions).map(group => (
+                      <Box key={group.criterion_id} sx={{ pl: 1.5, borderLeft: '3px solid', borderColor: group.category === 'MUST_HAVE' ? 'warning.main' : 'divider' }}>
+                        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mb: 0.5 }}>
+                          <Typography variant="body2" fontWeight={700}>{group.criterion_name}</Typography>
+                          <Chip size="small" variant="outlined" label={group.category === 'MUST_HAVE' ? t('Bắt buộc') : t('Ưu tiên')} />
+                          {group.items[0].hr_confirmed && <Chip size="small" color="success" variant="outlined" label={t('HR đã xác nhận')} />}
+                          {group.items[0].hr_disputed && <Chip size="small" color="error" variant="outlined" label={t('HR đã báo sai bằng chứng')} />}
+                        </Stack>
+                        <Stack spacing={1}>
+                          {group.items.map((q, idx) => (
+                            <Box key={idx}>
+                              <Stack direction="row" spacing={1} alignItems="flex-start">
+                                <Chip size="small" color={QUESTION_KIND[q.kind].color} variant="outlined" label={t(QUESTION_KIND[q.kind].label)} sx={{ mt: 0.25 }} />
+                                <Typography variant="body2">{q.question}</Typography>
+                              </Stack>
+                              {q.evidence_quote && (
+                                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', ml: 0.5, mt: 0.25 }}>
+                                  {t('Bằng chứng')}: “{q.evidence_quote}”{q.page_number ? ` · ${t('Trang {0}', q.page_number)}` : ''}
+                                </Typography>
+                              )}
+                              <Typography variant="caption" color="success.main" sx={{ display: 'block', ml: 0.5 }}>
+                                {t('Nên lắng nghe')}: {q.listen_for}
+                              </Typography>
+                            </Box>
+                          ))}
+                        </Stack>
+                      </Box>
+                    ))}
+                  </Stack>
+                ) : (
+                  <Stack spacing={1}>
                     {brief.probe_points.slice(0, 5).map(point => (
                       <Box key={point.criterion_id} sx={{ pl: 1.5, borderLeft: '3px solid', borderColor: point.priority === 'HIGH' ? 'warning.main' : 'divider' }}>
-                        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-                          <Typography variant="body2" fontWeight={600}>{point.criterion_name}</Typography>
-                          {point.priority === 'HIGH' && <Chip size="small" color="warning" variant="outlined" label={t('Ưu tiên hỏi')} />}
-                        </Stack>
-                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>
-                          {point.suggested_question}
-                        </Typography>
+                        <Typography variant="body2" fontWeight={600}>{point.criterion_name}</Typography>
+                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{point.suggested_question}</Typography>
                       </Box>
                     ))}
                   </Stack>
                 )}
-                {brief.strengths.length > 0 && (
-                  <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap" useFlexGap>
-                    <CheckCircleOutlineIcon fontSize="small" color="success" />
-                    <Typography variant="caption" color="text.secondary" fontWeight={600}>{t('Đã rõ trong CV:')}</Typography>
-                    {brief.strengths.map(s => (
-                      <Chip key={s.criterion_id} size="small" color="success" variant="outlined" label={s.criterion_name} />
-                    ))}
-                  </Stack>
-                )}
               </Box>
-            )}
+            ) : null}
 
             {/* Action bar */}
             {canManage && (
