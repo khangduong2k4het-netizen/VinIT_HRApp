@@ -27,7 +27,10 @@ from typing import Any
 
 from sqlalchemy import text
 
+from app.core.logging import get_logger
 from app.services.retention import delete_storage_objects
+
+logger = get_logger(__name__)
 
 #: Nhóm dữ liệu ADMIN có thể chọn xoá. Mỗi nhóm là một tập bảng *đóng*: chọn
 #: nhóm con thì phải kèm mọi nhóm mà nó phụ thuộc, nếu không FK sẽ chặn. Thay vì

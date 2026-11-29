@@ -617,3 +617,24 @@ def test_operations_lock_is_taken_before_counting_busy_operations():
     lock_at = next(i for i, s in enumerate(statements) if "pg_try_advisory_xact_lock" in s)
     count_at = next(i for i, s in enumerate(statements) if "FROM app_private.operations" in s)
     assert lock_at < count_at
+
+
+def test_failed_purge_is_logged_because_the_audit_row_rolls_back():
+    """Purge thất bại phải để lại dấu vết ở log — DB sẽ không còn gì.
+
+    Transaction rollback xoá luôn dòng audit `TEST_DATA_PURGE`, nên sau một lần
+    thất bại không còn dòng DB nào. Sự cố tháng 11/2026 mất hai lần người dùng
+    bấm mới lần ra đúng vì lý do này: mọi lần thử đều không để lại dấu vết.
+
+    Log là thứ duy nhất còn lại sau rollback, nên nó phải có — nhưng không được
+    lộ chi tiết nội bộ ra response.
+    """
+    import importlib
+
+    api = importlib.import_module("app.api.test_data")
+    assert hasattr(api, "logger"), "API phải có logger để ghi lại lần thất bại"
+
+    source = __import__("inspect").getsource(api.execute_purge)
+    assert "logger.error" in source, "Khối except phải ghi log trước khi trả 500"
+    # Vẫn không lộ chi tiết nội bộ ra người dùng.
+    assert "Không xoá được dữ liệu" in source
