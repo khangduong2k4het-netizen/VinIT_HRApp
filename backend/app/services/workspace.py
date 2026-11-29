@@ -91,6 +91,13 @@ def summarize_applications(applications: Iterable[Mapping[str, Any]]) -> dict[st
         if not matching_status or matching_status == "NOT_ASSESSED":
             counts["not_assessed"] += 1
             continue
+        # Hồ sơ có CV không đọc được: đếm riêng. Nó không nằm trong
+        # "needs_verification" (không có gì để xác minh) và cũng không phải
+        # "meets_mandatory". Gộp vào bất kỳ ô nào cũng làm con số trên dashboard
+        # sai theo một hướng khác nhau.
+        if matching_status == "CV_UNREADABLE":
+            counts["cv_unreadable"] = counts.get("cv_unreadable", 0) + 1
+            continue
         # A criterion the machine flagged is only still "waiting for HR" while no
         # reviewer has looked at it. When every flagged criterion of this
         # assessment has a review, the application belongs to "assessed and
@@ -134,6 +141,11 @@ def _in_screening(app: Mapping[str, Any]) -> bool:
 def _needs_verification(app: Mapping[str, Any]) -> bool:
     matching_status = app.get("matching_status")
     if not matching_status or matching_status == "NOT_ASSESSED":
+        return False
+    # CV không đọc được không phải việc "xác minh bằng chứng": không có bằng
+    # chứng nào để xác minh. Đưa nó vào hàng đợi này khiến HR mở hồ sơ, thấy
+    # không có gì để đọc, và không có cách nào đóng mục đó lại.
+    if matching_status == "CV_UNREADABLE":
         return False
     coverage = app.get("evidence_coverage")
     try:

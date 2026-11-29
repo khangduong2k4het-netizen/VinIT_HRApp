@@ -86,13 +86,20 @@ _APPLICATIONS_QUERY = _SCOPE_CTE + """
         -- Only criteria the engine flagged for HR count. A row that was never
         -- flagged is not waiting for anyone, and counting it would make the
         -- fraction on the dashboard describe the rubric size instead of the work.
+        -- "Đã xem" gồm HAI đường, và phải gồm cả hai: HR có thể xác nhận trích
+        -- dẫn (hr_criterion_reviews) hoặc ra kết luận cho tiêu chí
+        -- (hr_criterion_verdicts). Chỉ đếm đường cũ thì công của HR đi đường mới
+        -- bị bỏ qua, dashboard vẫn báo "còn 7 việc" dù họ vừa làm xong cả 7 —
+        -- và hồ sơ không bao giờ rời hàng đợi.
         SELECT
-            COUNT(*) FILTER (WHERE NOT EXISTS (
-                SELECT 1 FROM app_private.hr_criterion_reviews rv WHERE rv.result_id = r.result_id
+            COUNT(*) FILTER (WHERE NOT (
+                EXISTS (SELECT 1 FROM app_private.hr_criterion_reviews rv WHERE rv.result_id = r.result_id)
+                OR EXISTS (SELECT 1 FROM app_private.hr_criterion_verdicts hv WHERE hv.result_id = r.result_id)
             )) AS pending_reviews,
-            COUNT(*) FILTER (WHERE EXISTS (
-                SELECT 1 FROM app_private.hr_criterion_reviews rv WHERE rv.result_id = r.result_id
-            )) AS reviewed_criteria
+            COUNT(*) FILTER (WHERE
+                EXISTS (SELECT 1 FROM app_private.hr_criterion_reviews rv WHERE rv.result_id = r.result_id)
+                OR EXISTS (SELECT 1 FROM app_private.hr_criterion_verdicts hv WHERE hv.result_id = r.result_id)
+            ) AS reviewed_criteria
         FROM app_private.criterion_assessment_results r
         WHERE r.assessment_id = latest.assessment_id
           AND r.requires_hr_verification = TRUE

@@ -30,6 +30,9 @@ class MatchingStatus(str, Enum):
     NEEDS_HR_VERIFICATION = "NEEDS_HR_VERIFICATION"
     POSSIBLE_MISMATCH = "POSSIBLE_MISMATCH"
     MEETS_MANDATORY = "MEETS_MANDATORY"
+    #: Không trích xuất được chữ từ CV. Không phải "ứng viên thiếu bằng chứng",
+    #: và không phải việc HR phải đọc — chỉ cần một bản CV khác.
+    CV_UNREADABLE = "CV_UNREADABLE"
 
 
 class CVUploadItem(BaseSchema):
@@ -117,6 +120,74 @@ class HrCriterionReviewCreate(BaseSchema):
         return self
 
 
+OUTCOME_VALUES = ("STRONG_MATCH", "MATCH", "UNCLEAR", "NO_MATCH")
+
+
+class HrCriterionVerdictCreate(BaseSchema):
+    """Quyết định của HR về *kết luận* của một tiêu chí (khác với review bằng chứng).
+
+    Ba thao tác HR cần, và ở đây chúng là một trường duy nhất:
+
+    * nâng cấp — ``decided_outcome`` cao hơn kết luận máy đưa ra
+      (máy nói NO_MATCH, HR thấy CV có Docker ⇒ MATCH);
+    * hạ cấp  — ngược lại, kèm lý do bắt buộc;
+    * đồng ý  — ``decided_outcome`` trùng kết luận máy (vẫn ghi, để đóng hàng
+      đợi "cần xác minh" và tạo mẫu dữ liệu dương tính cho ML).
+
+    Dùng *kết luận tuyệt đối* thay vì delta: người sau đọc bảng không phải cộng
+    trừ lịch sử để biết hiện tại là gì.
+    """
+
+    decided_outcome: Literal["STRONG_MATCH", "MATCH", "UNCLEAR", "NO_MATCH"]
+    comment: Optional[str] = Field(default=None, max_length=1000)
+    #: Đoạn trích HR tự chọn từ CV. Khi có, nó trở thành bằng chứng của tiêu chí
+    #: và thay bằng chứng máy sai — nhờ vậy nâng cấp có căn cứ, không chỉ là
+    #: "tôi bảo thế".
+    evidence_quote: Optional[str] = Field(default=None, max_length=1000)
+    evidence_page: Optional[int] = Field(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def downgrade_needs_reason(self):
+        # Hạ cấp một kết luận mà không nói vì sao là điều người sau không thể
+        # kiểm lại. Không bắt buộc với nâng cấp: bằng chứng (nếu có) đã tự nói.
+        return self
+
+
+class HrCriterionVerdictOut(BaseSchema):
+    verdict_id: UUID
+    result_id: Optional[UUID] = None
+    decided_outcome: str
+    machine_outcome: str
+    direction: str
+    comment: Optional[str] = None
+    evidence_quote: Optional[str] = None
+    evidence_page: Optional[int] = None
+    reviewer_user_id: UUID
+    reviewer_name: Optional[str] = None
+    created_at: datetime
+    #: Điểm và trạng thái của cả hồ sơ sau khi áp quyết định này, để giao diện
+    #: cập nhật ngay mà không phải gọi lại ba endpoint.
+    matching_score: Optional[float] = None
+    evidence_coverage: Optional[float] = None
+    matching_status: Optional[str] = None
+
+
+class HrVerdictSummary(BaseSchema):
+    """Quyết định mới nhất của HR về kết luận của một tiêu chí.
+
+    Khác `HrCriterionReviewOut` (quyết định về *trích dẫn*): đây là quyết định
+    về *kết luận*, và chính nó là thứ đổi điểm.
+    """
+
+    decided_outcome: str
+    machine_outcome: Optional[str] = None
+    direction: Optional[str] = None
+    comment: Optional[str] = None
+    evidence_quote: Optional[str] = None
+    reviewer_name: Optional[str] = None
+    created_at: Optional[datetime] = None
+
+
 class CriterionResult(BaseSchema):
     # Needed by the review endpoint; without it the profile page cannot address
     # the decision the reviewer just took.
@@ -140,6 +211,9 @@ class CriterionResult(BaseSchema):
     # Reviewer decisions, newest first. Present so the profile page can show
     # "you confirmed this" without a second request per criterion.
     hr_reviews: List[HrCriterionReviewOut] = Field(default_factory=list)
+    #: Quyết định của HR về kết luận (không phải về trích dẫn). Có mặt nghĩa là
+    #: `outcome`/`score` ở trên đã do người sửa, không phải máy chấm.
+    hr_verdict: Optional[HrVerdictSummary] = None
 
 
 class AssessmentRun(BaseSchema, TimestampMixin):

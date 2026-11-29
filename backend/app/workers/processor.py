@@ -37,6 +37,8 @@ from app.services.ltr_managed import current_selection, resolve_managed
 from app.services.ai_runtime_controls import bge_pin_is_current, service_enabled
 from app.services.reranker import current_reranker, provider_for_pin, rerank
 from app.services.semantic_retrieval import merge_candidate_chunks, retrieve_semantic_candidates
+from app.services.extraction_quality import assess_extraction_quality
+from app.services.hr_verdicts import apply_hr_verdicts, db_decision_source
 from app.services.redaction import redact_text
 from app.services.ai_config import (
     get_active_runtime, runtime_context, runtime_snapshot,
@@ -1158,6 +1160,62 @@ class ProcessingWorker:
                     pass
             return None
 
+    @staticmethod
+    def _human_verdicts(db, application_id: str) -> dict[str, dict]:
+        """Quyết định mới nhất của HR cho từng tiêu chí, theo phiên bản rubric hiện tại.
+
+        Dùng chung nguồn với `_human_decided_criterion_ids` để "tiêu chí nào
+        không hỏi máy" và "tiêu chí nào áp lại quyết định" không bao giờ lệch
+        nhau. Lệch nhau nghĩa là có tiêu chí máy không chấm *và* quyết định
+        cũng không được áp — nó sẽ thành UNCLEAR vĩnh viễn.
+        """
+        rows = db.execute(text("""
+            SELECT DISTINCT ON (c.criterion_id)
+                   c.criterion_id, v.decided_outcome, v.machine_outcome, v.comment,
+                   v.evidence_quote, v.evidence_page, v.created_at
+            FROM app_private.hr_criterion_verdicts v
+            JOIN app_private.criterion_assessment_results r ON r.result_id = v.result_id
+            JOIN app_private.assessment_runs ar ON ar.assessment_id = r.assessment_id
+            JOIN app_private.criteria_items c ON c.criterion_id = r.criterion_id
+            WHERE ar.application_id = :application_id
+              AND ar.criteria_version_id = (
+                  SELECT criteria_version_id FROM app_private.criteria_versions
+                  WHERE position_id = ar.position_id AND status = 'APPROVED'
+                    AND jd_version_id = (SELECT jd_version_id FROM app_private.jd_versions
+                        WHERE position_id = ar.position_id ORDER BY version_number DESC LIMIT 1)
+                  ORDER BY version_number DESC LIMIT 1)
+            ORDER BY c.criterion_id, v.created_at DESC, v.verdict_id DESC
+        """), {"application_id": application_id}).mappings().all()
+        return {str(row["criterion_id"]): dict(row) for row in rows}
+
+    @staticmethod
+    def _human_decided_criterion_ids(db, application_id: str) -> set[str]:
+        """Tiêu chí của hồ sơ này đã có quyết định của HR trên phiên bản rubric hiện tại.
+
+        Chỉ xét các quyết định mà chuỗi kết luận KHÔNG phải UNCLEAR: một HR ghi
+        "vẫn chưa rõ" không phải là người đã trả lời, và tiêu chí đó vẫn cần máy
+        thử lại khi có CV mới.
+
+        Bản ghi cũ hơn (trước khi rubric đổi) không được tính: quyết định trên
+        một tiêu chí đã bị sửa hoặc xoá không còn nghĩa với bộ tiêu chí mới.
+        """
+        rows = db.execute(text("""
+            SELECT DISTINCT c.criterion_id
+            FROM app_private.hr_criterion_verdicts v
+            JOIN app_private.criterion_assessment_results r ON r.result_id = v.result_id
+            JOIN app_private.assessment_runs ar ON ar.assessment_id = r.assessment_id
+            JOIN app_private.criteria_items c ON c.criterion_id = r.criterion_id
+            WHERE ar.application_id = :application_id
+              AND v.decided_outcome <> 'UNCLEAR'
+              AND ar.criteria_version_id = (
+                  SELECT criteria_version_id FROM app_private.criteria_versions
+                  WHERE position_id = ar.position_id AND status = 'APPROVED'
+                    AND jd_version_id = (SELECT jd_version_id FROM app_private.jd_versions
+                        WHERE position_id = ar.position_id ORDER BY version_number DESC LIMIT 1)
+                  ORDER BY version_number DESC LIMIT 1)
+        """), {"application_id": application_id}).mappings().all()
+        return {str(row["criterion_id"]) for row in rows}
+
     def _run_assessments(self, operation_id: UUID, db):
         """Assess only the position explicitly associated with this operation."""
         position_id = self._operation_position(operation_id, db)
@@ -1242,6 +1300,39 @@ class ProcessingWorker:
                     # before both the AI call and exact-quote verification.
                     cv_text = redact_text(self._load_extracted_text(app["extracted_text_storage_path"]),
                                           detect_first_line_name=True)
+                    # Trước khi chấm: phân biệt "CV không đọc được" với "ứng viên
+                    # không có kỹ năng". Trích xuất rỗng/hỏng làm MỌI tiêu chí
+                    # thành UNCLEAR, và giao diện sẽ mời HR xác minh 7/7 tiêu chí
+                    # — trong khi việc cần làm là xin lại CV, không phải đọc và
+                    # chấm. Chặn ở đây để lỗi hiện ra đúng chỗ và đúng tên.
+                    extraction_quality = assess_extraction_quality(cv_text)
+                    if not extraction_quality["usable"]:
+                        # Ghi trạng thái riêng rồi dừng hồ sơ này — KHÔNG raise.
+                        #
+                        # Raise sẽ biến một hồ sơ có CV scan thành một lỗi của cả
+                        # chiến dịch chấm điểm: `failed_count` tăng, operation
+                        # báo "không thể đánh giá N hồ sơ", và HR mất luôn kết quả
+                        # của những hồ sơ tốt trong cùng lần chạy. Ở đây chỉ đánh
+                        # dấu đúng hồ sơ này để nó hiện thành một việc riêng:
+                        # xin lại CV.
+                        db.execute(text("""
+                            UPDATE app_private.assessment_runs
+                            SET status = 'COMPLETED', matching_status = 'CV_UNREADABLE',
+                                matching_score = NULL, evidence_coverage = 0, completed_at = NOW()
+                            WHERE assessment_id = :assessment_id
+                        """), {"assessment_id": assessment_id})
+                        db.execute(text("""
+                            UPDATE app_private.application_documents
+                            SET processing_error = :reason
+                            WHERE document_id = :document_id
+                        """), {"document_id": document_id,
+                                "reason": f"CV_UNREADABLE:{extraction_quality['reason']}"})
+                        db.commit()
+                        logger.warning("CV unreadable; assessment skipped",
+                                       application_id=application_id,
+                                       reason=extraction_quality["reason"],
+                                       stats=extraction_quality["stats"])
+                        continue
                     facts = db.execute(text("""
                         SELECT fact_type, fact_value FROM app_private.profile_facts
                         WHERE profile_version_id = :profile_version_id
@@ -1376,9 +1467,20 @@ class ProcessingWorker:
                             "candidate_years_experience"]
                     raw_findings = list(deterministic_result.get("findings", []))
                     unresolved_ids = set(deterministic_result.get("unresolved_criterion_ids", []))
+                    # C3: tiêu chí HR đã ra quyết định thì không chấm lại bằng máy.
+                    #
+                    # Hai lý do, cả hai đều vì quyền của con người:
+                    #  * Một quyết định đã có người ký tên thì mô hình không được
+                    #    ghi đè ở lần chấm sau — nếu không, "HR xác nhận" chỉ có
+                    #    giá trị cho tới lần bấm nút tiếp theo.
+                    #  * Không gửi đi thì không tốn token, không tốn thời gian, và
+                    #    không phát sinh thêm một UNCLEAR mới để HR phải xử lý lại.
+                    # Quyết định vẫn được đọc lại sau khi chấm, ở bước áp verdict.
+                    human_decided_ids = self._human_decided_criterion_ids(db, application_id)
                     unresolved_criteria = [
                         criterion for criterion in criteria_items
                         if str(criterion.get("criterion_id")) in unresolved_ids
+                        and str(criterion.get("criterion_id")) not in human_decided_ids
                     ]
                     provider_metadata: dict = {}
                     prompt_version = settings.MATCHING_PROMPT_VERSION
@@ -1465,8 +1567,31 @@ class ProcessingWorker:
                             preferred_start=preferred_start,
                             preferred_end=preferred_end,
                         )
+                        # Lần thử thứ hai trước khi hạ cấp. Đúng nguyên văn là
+                        # điều kiện lý tưởng, nhưng một mô hình trích *gần* đúng
+                        # (dư tiêu đề mục, thiếu một từ nối) vẫn đang chỉ đúng
+                        # vào câu trong CV — và hạ thẳng xuống UNCLEAR biến một
+                        # kết luận đúng thành một việc cho HR. Hàm mềm tự đòi
+                        # đoạn khớp đủ dài, nên không mở đường cho trích bịa.
+                        span_source = "EXACT" if span is not None else None
+                        if span is None:
+                            span = matching_engine.find_quote_span_tolerant(
+                                quote, cv_text,
+                                preferred_page=evidence.get("page_number"),
+                                preferred_start=preferred_start,
+                                preferred_end=preferred_end,
+                            )
+                            if span is not None:
+                                span_source = "TOLERANT"
                         verified = span is not None
                         finding["evidence_verified"] = verified
+                        if verified:
+                            # `span_source` cho biết mức tin cậy của trích dẫn.
+                            # Giao diện cần phân biệt "máy tìm thấy đúng nguyên
+                            # văn" với "máy tìm thấy đoạn gần đúng" — HR đọc một
+                            # trích dẫn lệch vài chữ mà không biết vì sao sẽ mất
+                            # niềm tin vào cả bảng điểm.
+                            finding["evidence_span_source"] = span_source
                         if verified:
                             quote = cv_text[span[0]:span[1]]
                             evidence["verbatim_quote"] = quote
@@ -1490,8 +1615,27 @@ class ProcessingWorker:
                             "matching_policy_version": matching_engine.POLICY_VERSION,
                         },
                     ) as scoring_observation:
+                        # Áp lại quyết định của HR trước khi tính điểm.
+                        #
+                        # Bước này là phần còn lại của C3. Nếu chỉ *không hỏi*
+                        # mô hình về tiêu chí HR đã quyết mà thôi, kết quả của
+                        # lần chấm mới sẽ là UNCLEAR (vì không ai trả lời), và
+                        # quyết định cũ biến mất khỏi bảng điểm. Người dùng sẽ
+                        # thấy HR duyệt xong rồi một lần chấm lại làm nó biến
+                        # mất — đúng loại lỗi khiến người ta bỏ không dùng tính
+                        # năng.
+                        human_verdicts = self._human_verdicts(db, application_id)
+                        validated, _verdict_changed = apply_hr_verdicts(
+                            criteria_items, validated, human_verdicts)
+                        # Đã có người kết luận "chưa rõ" = đã có câu trả lời, nên
+                        # tính vào độ phủ (không vào điểm).
+                        human_resolved = {
+                            criterion_id for criterion_id, verdict in human_verdicts.items()
+                            if str(verdict.get("decided_outcome") or "").upper() == "UNCLEAR"
+                        }
                         score, coverage, match_status, results, needs_verification = matching_engine.calculate_assessment_scores(
-                            criteria_items, validated, group_weights=group_weights)
+                            criteria_items, validated, group_weights=group_weights,
+                            human_resolved=human_resolved)
                         scoring_observation.update(output={
                             "matching_status": match_status,
                             "evidence_coverage": coverage,
@@ -1577,7 +1721,10 @@ class ProcessingWorker:
                                 "confidence_band": result.get("confidence_band", "LOW"),
                                 "requires_verification": result.get("requires_verification", result["outcome"] == "UNCLEAR"),
                                 "reasoning": result.get("reasoning"),
-                                "decision_source": result.get("decision_source") or "LLM",
+                                # Quyết định của HR mang nhãn "HR" ở lớp ứng dụng; DB chỉ
+                                # nhận RULE/LLM/HYBRID (CHECK constraint 00008). Không ánh xạ
+                                # thì lượt chấm lại sau khi HR duyệt sẽ hỏng toàn bộ operation.
+                                "decision_source": db_decision_source(result.get("decision_source")) or "LLM",
                                 "evidence_strength": result.get("evidence_strength"),
                                 "evidence_chunk_id": result.get("evidence_chunk_id"),
                                 "rule_version": result.get("rule_version")}).scalar_one()
