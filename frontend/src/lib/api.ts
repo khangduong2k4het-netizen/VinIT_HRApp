@@ -361,6 +361,8 @@ export const interviewsApi = {
     apiClient.get('/interviews/my-schedule', { params }),
   forApplication: (applicationId: string) =>
     apiClient.get(`/interviews/applications/${applicationId}`),
+  saveQuestionNotes: (sessionId: string, notes: string) =>
+    apiClient.put(`/interviews/${sessionId}/question-notes`, { question_notes: notes }),
   schedule: (applicationId: string, data: {
     round_no: number; title: string; starts_at: string; ends_at: string;
     format: InterviewFormat; location_or_link?: string | null; prep_notes?: string | null;

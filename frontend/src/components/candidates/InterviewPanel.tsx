@@ -16,15 +16,16 @@ import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined
 import MailOutlineIcon from '@mui/icons-material/MailOutline';
 import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
-import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import { interviewsApi, type InterviewFormat, type InterviewStatus } from '@/lib/api';
 import { useI18n } from '@/i18n/I18nProvider';
+import InterviewQuestionSheet from './InterviewQuestionSheet';
 
 type Panelist = { user_id: string; display_name: string; email: string | null; panel_role: 'LEAD_INTERVIEWER' | 'INTERVIEWER' | 'OBSERVER' };
 type Session = {
   session_id: string; round_no: number; title: string; session_status: InterviewStatus;
   starts_at: string; ends_at: string; slot_vn: string; format: InterviewFormat;
   location_or_link: string | null; prep_notes: string | null; panelists: Panelist[]; can_manage: boolean;
+  question_notes?: string | null; can_view_question_notes?: boolean;
 };
 type ProbePoint = {
   criterion_id: string; criterion_name: string; category: string; outcome: string;
@@ -79,7 +80,6 @@ export default function InterviewPanel({
   const [canManage, setCanManage] = useState(false);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [brief, setBrief] = useState<PrepBrief | null>(null);
-  const [copied, setCopied] = useState(false);
   const [panelOptions, setPanelOptions] = useState<PanelOption[]>([]);
   const [expanded, setExpanded] = useState(false);
 
@@ -180,26 +180,6 @@ export default function InterviewPanel({
     return groups;
   };
 
-  const copyQuestions = async () => {
-    if (!brief?.questions?.length) return;
-    const text = groupQuestions(brief.questions).map(g => {
-      const lines = g.items.map((q, i) => {
-        const parts = [`${i + 1}. [${t(QUESTION_KIND[q.kind].label)}] ${q.question}`];
-        if (q.evidence_quote) parts.push(`   ${t('Bằng chứng')}: “${q.evidence_quote}”${q.page_number ? ` (${t('Trang {0}', q.page_number)})` : ''}`);
-        parts.push(`   ${t('Nên lắng nghe')}: ${q.listen_for}`);
-        return parts.join('\n');
-      });
-      return `${g.criterion_name}\n${lines.join('\n')}`;
-    }).join('\n\n');
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setError(t('Không thể sao chép. Hãy bôi đen và sao chép thủ công.'));
-    }
-  };
-
   const changeStatus = async (sessionId: string, nextStatus: InterviewStatus) => {
     try {
       setError(null);
@@ -257,18 +237,13 @@ export default function InterviewPanel({
             {/* Evidence-grounded interview questions (rule-based from the CV evidence; no AI call) */}
             {brief && (brief.questions?.length || brief.probe_points.length > 0 || brief.strengths.length > 0) ? (
               <Box sx={{ p: 2, borderRadius: 2, bgcolor: 'background.default', border: '1px solid', borderColor: 'divider' }}>
-                <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between" flexWrap="wrap" useFlexGap sx={{ mb: 1.25 }}>
+                <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mb: 1.25 }}>
                   <Stack direction="row" spacing={1} alignItems="center">
                     <HelpOutlineIcon fontSize="small" color="warning" />
                     <Typography variant="subtitle2" fontWeight={700}>
                       {t('Câu hỏi gợi ý theo bằng chứng trong CV')}
                     </Typography>
                   </Stack>
-                  {!!brief.questions?.length && (
-                    <Button size="small" variant="outlined" startIcon={<ContentCopyIcon fontSize="small" />} onClick={copyQuestions}>
-                      {copied ? t('Đã sao chép') : t('Sao chép tất cả câu hỏi')}
-                    </Button>
-                  )}
                 </Stack>
                 {brief.questions?.length ? (
                   <Stack spacing={1.5}>
@@ -396,6 +371,15 @@ export default function InterviewPanel({
                           <Chip key={p.user_id} size="small" variant="outlined" label={p.display_name} />
                         ))}
                       </Stack>
+                    )}
+                    {session.can_view_question_notes && (
+                      <InterviewQuestionSheet
+                        key={session.session_id}
+                        sessionId={session.session_id}
+                        initialNotes={session.question_notes || null}
+                        canEdit={session.can_manage}
+                        questions={brief?.questions || []}
+                      />
                     )}
                   </Box>
                 ))}

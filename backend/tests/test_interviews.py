@@ -1,5 +1,6 @@
 """Interview Coordination, panelist conflict checks, RFC 5545 .ics export & AI Prep Brief."""
 import os
+from uuid import uuid4
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -300,3 +301,64 @@ def test_prep_brief_questions_sound_natural_for_real_english_criteria():
     # Evidence quotes are short and never cut mid-word.
     quoted = [q for q in questions if q["evidence_quote"]]
     assert quoted and all(len(q["evidence_quote"]) <= 101 for q in quoted)
+
+
+def test_question_notes_permissions_limits_audit_and_not_in_ics(client, seed):
+    start = (datetime.now(timezone.utc) + timedelta(days=5)).replace(hour=2, minute=0, second=0, microsecond=0)
+    payload = {
+        "round_no": 1, "title": "Phỏng vấn vòng 1",
+        "starts_at": start.isoformat(), "ends_at": (start + timedelta(hours=1)).isoformat(),
+        "format": "ONLINE", "location_or_link": "https://teams.microsoft.com/l/meetup-join/notes",
+        "panelists": [{"user_id": seed["hm"], "panel_role": "LEAD_INTERVIEWER"}],
+    }
+    created = client.post(f"/v1/interviews/applications/{seed['app']}", headers=headers(seed["hr"]), json=payload)
+    assert created.status_code == 201, created.text
+    sid = created.json()["session_id"]
+    assert created.json()["question_notes"] is None
+
+    secret = "Câu hỏi riêng SECRET-QUESTION-42"
+    body = {"question_notes": f"  1. {secret}\r\n2. Dự án gần nhất?\x00\x07  "}
+
+    # Only HR who manage the position may edit: the panelist and unrelated HR may not.
+    assert client.put(f"/v1/interviews/{sid}/question-notes", headers=headers(seed["hm"]), json=body).status_code == 403
+    assert client.put(f"/v1/interviews/{sid}/question-notes", headers=headers(seed["hr2"]), json=body).status_code == 403
+    assert client.put(f"/v1/interviews/{uuid4()}/question-notes", headers=headers(seed["hr"]), json=body).status_code == 404
+
+    saved = client.put(f"/v1/interviews/{sid}/question-notes", headers=headers(seed["hr"]), json=body)
+    assert saved.status_code == 200, saved.text
+    # Control characters are dropped, line breaks normalised, whitespace trimmed.
+    assert saved.json()["question_notes"] == f"1. {secret}\n2. Dự án gần nhất?"
+
+    # The manager and the session's panelist can read it back; an unrelated user is refused the whole list.
+    for who in ("hr", "hm"):
+        listed = client.get(f"/v1/interviews/applications/{seed['app']}", headers=headers(seed[who]))
+        assert listed.status_code == 200, listed.text
+        row = next(x for x in listed.json()["sessions"] if x["session_id"] == sid)
+        assert row["question_notes"].startswith("1. ") and row["can_view_question_notes"] is True
+    assert client.get(f"/v1/interviews/applications/{seed['app']}", headers=headers(seed["hr2"])).status_code == 403
+    mine = client.get("/v1/interviews/my-schedule", headers=headers(seed["hm"]),
+                      params={"from_date": (start - timedelta(days=1)).isoformat(), "to_date": (start + timedelta(days=1)).isoformat()})
+    assert any(i["session_id"] == sid and i["question_notes"] for i in mine.json()["items"])
+
+    # Length limit is enforced by the server; an empty sheet clears the column.
+    assert client.put(f"/v1/interviews/{sid}/question-notes", headers=headers(seed["hr"]),
+                      json={"question_notes": "x" * 8001}).status_code == 422
+    assert client.put(f"/v1/interviews/{sid}/question-notes", headers=headers(seed["hr"]),
+                      json={"question_notes": "x" * 8000}).status_code == 200
+    assert client.put(f"/v1/interviews/{sid}/question-notes", headers=headers(seed["hr"]), json={"question_notes": body["question_notes"]}).status_code == 200
+
+    # The sheet never reaches the .ics file.
+    ics = client.get(f"/v1/interviews/{sid}/calendar.ics", headers=headers(seed["hm"]))
+    assert ics.status_code == 200 and "SECRET-QUESTION-42" not in ics.text and "Dự án gần nhất" not in ics.text
+
+    # Audit keeps the session id and the length only, never the text.
+    with engine.begin() as conn:
+        rows = conn.execute(text("""
+            SELECT metadata::text FROM app_private.audit_events
+            WHERE action_type = 'UPDATE_INTERVIEW_QUESTION_NOTES' AND object_id = :sid
+        """), {"sid": sid}).scalars().all()
+    assert len(rows) == 3
+    assert all("SECRET-QUESTION-42" not in r and "length" in r for r in rows)
+
+    cleared = client.put(f"/v1/interviews/{sid}/question-notes", headers=headers(seed["hr"]), json={"question_notes": "  \n "})
+    assert cleared.status_code == 200 and cleared.json()["question_notes"] is None

@@ -12,6 +12,7 @@ Key design guarantees:
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Literal, Optional
 from uuid import UUID
@@ -97,6 +98,29 @@ class InterviewUpdate(BaseModel):
         if v is not None and ("\r" in v or "\n" in v):
             raise ValueError("Không được chứa ký tự xuống dòng")
         return v.strip() if isinstance(v, str) else v
+
+
+QUESTION_NOTES_MAX = 8000
+_NOTES_CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def clean_question_notes(value: Optional[str]) -> Optional[str]:
+    """Normalise line breaks, drop control characters, trim; an empty sheet is stored as NULL."""
+    if value is None:
+        return None
+    text_ = value.replace("\r\n", "\n").replace("\r", "\n")
+    text_ = _NOTES_CONTROL_RE.sub("", text_).strip()
+    return text_ or None
+
+
+class QuestionNotesUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    question_notes: Optional[str] = Field(default=None, max_length=QUESTION_NOTES_MAX)
+
+    @field_validator("question_notes")
+    @classmethod
+    def _clean(cls, v: Optional[str]) -> Optional[str]:
+        return clean_question_notes(v)
 
 
 # ---- access & helpers ---------------------------------------------------------------
@@ -211,7 +235,9 @@ def _load_panelists_map(db, session_ids: list[str]) -> dict[str, list[dict]]:
     return out
 
 
-def _serialize_session(row: dict, panelists: list[dict], *, can_manage: bool) -> dict:
+def _serialize_session(row: dict, panelists: list[dict], *, can_manage: bool, viewer_id: Optional[str] = None) -> dict:
+    # The question sheet is for the interviewers: HR who manage the position and this session's panelists only.
+    can_view_notes = can_manage or bool(viewer_id and any(str(p.get("user_id")) == str(viewer_id) for p in panelists))
     return {
         "session_id": str(row["session_id"]),
         "application_id": str(row["application_id"]),
@@ -228,6 +254,8 @@ def _serialize_session(row: dict, panelists: list[dict], *, can_manage: bool) ->
         "format": row["format"],
         "location_or_link": row["location_or_link"],
         "prep_notes": row["prep_notes"],
+        "question_notes": row.get("question_notes") if can_view_notes else None,
+        "can_view_question_notes": can_view_notes,
         "panelists": panelists,
         "can_manage": can_manage,
         "created_at": row["created_at"].isoformat() if row.get("created_at") else None,
@@ -352,7 +380,7 @@ async def my_schedule(
                 pid = str(r["position_id"])
                 brief = _load_prep_brief(db, str(r["application_id"]))
                 items.append({
-                    **_serialize_session(dict(r), pmap.get(sid, []), can_manage=_can_manage_position(db, uid, pid)),
+                    **_serialize_session(dict(r), pmap.get(sid, []), can_manage=_can_manage_position(db, uid, pid), viewer_id=uid),
                     "probe_count": brief["probe_count"],
                 })
             return {"items": items}
@@ -414,7 +442,10 @@ async def list_for_application(application_id: UUID, current_user: dict = Depend
                 ]
             return {
                 "can_manage": can_manage,
-                "sessions": [_serialize_session(dict(r), pmap.get(str(r["session_id"]), []), can_manage=can_manage) for r in rows],
+                "sessions": [
+                    _serialize_session(dict(r), pmap.get(str(r["session_id"]), []), can_manage=can_manage, viewer_id=uid)
+                    for r in rows
+                ],
                 "prep_brief": _load_prep_brief(db, str(application_id)),
                 "panel_options": panel_options,
             }
@@ -588,6 +619,50 @@ async def update_interview(session_id: UUID, body: InterviewUpdate, current_user
             full = {**dict(updated), "position_code": existing["position_code"],
                     "position_title": existing["position_title"], "candidate_name": existing["candidate_name"]}
             return {**_serialize_session(full, pmap.get(str(session_id), []), can_manage=True), "conflicts": conflicts}
+        except HTTPException:
+            db.rollback()
+            raise
+        except Exception:
+            db.rollback()
+            raise
+        finally:
+            db.close()
+    return await run_in_threadpool(run)
+
+
+@router.put("/{session_id}/question-notes")
+async def update_question_notes(session_id: UUID, body: QuestionNotesUpdate, current_user: dict = Depends(get_current_user)):
+    """Save the interview question sheet. Only HR who manage the position may edit it."""
+    def run():
+        db = SessionLocal()
+        try:
+            _active_user(db, current_user["user_id"])
+            existing = db.execute(text("""
+                SELECT session_id, position_id FROM app_private.interview_sessions
+                WHERE session_id = :sid FOR UPDATE
+            """), {"sid": str(session_id)}).mappings().first()
+            if not existing:
+                raise HTTPException(status_code=404, detail="Không tìm thấy buổi phỏng vấn")
+            pid = str(existing["position_id"])
+            uid = current_user["user_id"]
+            if not _can_manage_position(db, uid, pid):
+                raise HTTPException(status_code=403, detail="Chỉ HR phụ trách vị trí mới sửa được phiếu câu hỏi phỏng vấn")
+            row = db.execute(text("""
+                UPDATE app_private.interview_sessions
+                SET question_notes = :notes, updated_at = NOW()
+                WHERE session_id = :sid
+                RETURNING question_notes, updated_at
+            """), {"notes": body.question_notes, "sid": str(session_id)}).mappings().one()
+            # Audit stores only the session id and the length, never the text of the sheet.
+            _audit(db, uid, "UPDATE_INTERVIEW_QUESTION_NOTES", str(session_id), pid, {
+                "length": len(row["question_notes"] or ""),
+            })
+            db.commit()
+            return {
+                "session_id": str(session_id),
+                "question_notes": row["question_notes"],
+                "updated_at": row["updated_at"].isoformat(),
+            }
         except HTTPException:
             db.rollback()
             raise
