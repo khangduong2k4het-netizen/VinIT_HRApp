@@ -17,6 +17,9 @@ on:
 
 permissions:
   contents: read
+  # Bước "Publish e2e failures as annotations" ghi chú vào check-run của chính
+  # job này để lý do đỏ đọc được qua API, không phải mở blob storage.
+  checks: write
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -154,8 +157,53 @@ jobs:
           cat next-start.log
           exit 1
 
+      # Ghi ra tệp để bước sau công bố được lý do. Job này từng đỏ mà không
+      # annotation nào nói bài nào hỏng: log job nằm ở blob storage, và với
+      # những ai chỉ đọc qua API thì nó là EOF. Một job đỏ mà không ai đọc
+      # được lý do thì cũng gần như không có job đó.
       - name: Run the e2e tests that pass today
-        run: npm run test:e2e:green
+        run: npm run test:e2e:green 2>&1 | tee e2e-output.log
+
+      # `run-e2e.cjs` đã in rõ "FAIL <bài>" kèm stderr của bài đó. Đưa đúng
+      # những dòng ấy lên annotation, thay vì bắt người đọc mở blob storage.
+      - name: Publish e2e failures as annotations
+        if: failure()
+        env:
+          JOB_CHECK_RUN_ID: ${{ job.check_run_id }}
+        run: |
+          python - <<'PY'
+          import os, urllib.request, json
+          from pathlib import Path
+
+          log = Path("e2e-output.log")
+          if not log.exists():
+              raise SystemExit(0)
+          lines = log.read_text(errors="replace").splitlines()
+          picked, keep = [], False
+          for line in lines:
+              if line.startswith("  FAIL"):
+                  keep, picked = True, picked + [line]
+              elif keep and line.startswith("        "):
+                  picked.append(line)
+              elif keep and not line.startswith("        "):
+                  keep = False
+          body = "\n".join(picked)[:60000] or "e2e đỏ nhưng không có dòng FAIL nào"
+          token = os.environ.get("GITHUB_TOKEN")
+          if not token:
+              print(body)
+              raise SystemExit(0)
+          url = f"{os.environ['GITHUB_API_URL']}/repos/{os.environ['GITHUB_REPOSITORY']}/check-runs/{os.environ['JOB_CHECK_RUN_ID']}/annotations"
+          req = urllib.request.Request(url, method="POST",
+              data=json.dumps({"output": {"title": "e2e failures", "summary": body[:60000]}}).encode(),
+              headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+                       "Content-Type": "application/json"})
+          try:
+              with urllib.request.urlopen(req, timeout=30) as resp:
+                  print("annotation:", resp.status)
+          except Exception as exc:
+              print(body)
+              print("không tạo được annotation:", exc)
+          PY
 
       - name: Show Next server log
         if: failure()
