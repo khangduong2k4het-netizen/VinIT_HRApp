@@ -85,16 +85,28 @@ DELETE_ORDER: list[tuple[str, str]] = [
     ("CV", "ranking_runs"),
     ("CV", "evidence_items"),
     ("CV", "hr_criterion_reviews"),
+    # `hr_criterion_verdicts` (migration 00042) bị xoá NGẦM qua CASCADE từ
+    # `criterion_assessment_results`, nên nó không hề xuất hiện trong bảng
+    # "sẽ xoá bao nhiêu dòng" mà ADMIN đọc trước khi bấm. Đếm thiếu một bảng
+    # vừa thêm ở migration mới nhất là kiểu sai lệch âm thầm: người dùng thấy
+    # "14 dòng" nhưng thực tế mất nhiều hơn. Xoá tường minh để con số khớp.
+    ("CV", "hr_criterion_verdicts"),
     ("CV", "criterion_assessment_results"),
     ("CV", "assessment_runs"),
     ("CV", "cv_chunk_embeddings"),
     ("CV", "profile_facts"),
     ("CV", "profile_versions"),
+    # Cũng là CASCADE ngầm từ `application_documents`. Xoá tường minh trước
+    # để con số trong preview khớp với thực tế.
+    ("CV", "document_processing_runs"),
     ("CV", "application_documents"),
     ("CV", "duplicate_signals"),
     ("CV", "gmail_test_messages"),
     ("CV", "careers_intake_receipts"),
     ("CV", "talent_pool_consents"),
+    # Bảng demo này CASCADE từ `applications`; để CASCADE lo thì preview không
+    # thấy nó. Không bảng nào khác trỏ tới nó nên thứ tự ở đây là an toàn.
+    ("CV", "talent_pool_demo_consents"),
     ("CV", "application_private_notes"),
     ("CV", "application_status_events"),
     ("CV", "application_identities"),
@@ -104,7 +116,6 @@ DELETE_ORDER: list[tuple[str, str]] = [
     ("CV", "applications"),
     ("OPERATIONS", "cv_batch_items"),
     ("OPERATIONS", "cv_batches"),
-    ("OPERATIONS", "document_processing_runs"),
     ("OPERATIONS", "operation_recovery_events"),
     ("OPERATIONS", "operations"),
     ("JD", "criteria_approval_events"),
@@ -400,6 +411,35 @@ def execute(db, *, scopes: list[str], confirmation: str, actor_user_id: str) -> 
             continue
         db.execute(text(f"DELETE FROM app_private.{table}"))
 
+    # `cv_batch_items.application_id` là tham chiếu MỀM: có cột, KHÔNG có khoá
+    # ngoại. PostgreSQL không dọn hộ, nên chọn phạm vi CV (không xoá cv_batch_items,
+    # vì bảng đó thuộc OPERATIONS) sẽ để lại những dòng trỏ tới hồ sơ vừa bị xoá.
+    #
+    # Đây không phải chuyện lý thuyết: luồng xoá hồ sơ theo chính sách lưu trữ
+    # (`retention.py`) đã phải xử lý đúng chỗ này bằng UPDATE ... SET NULL. Purge
+    # thì bỏ sót, và hậu quả hiện ra ở chỗ khác: màn "Vận hành" đọc
+    # `cv_batch_items` để hiện danh sách file của một batch
+    # (`operations.py`, `processor.py`), nên HR còn thấy tên file CV của ứng viên
+    # đã bị xoá — tức là dữ liệu ứng viên vẫn lộ ra sau khi đã "dọn sạch".
+    #
+    # Làm y như retention: gỡ liên kết và xoá tên file, không xoá dòng batch.
+    # Xoá dòng thì mất lịch sử của cả lô upload, mà lô upload có thể còn file
+    # khác chưa dọn.
+    if "applications" in tables and "cv_batch_items" not in tables:
+        # `cv_batch_items` có thể không tồn tại ở môi trường lệch migration —
+        # giống mọi bảng khác, phải bỏ qua thay vì làm đổ cả thao tác xoá.
+        batch_items_exist = db.execute(text("""
+            SELECT 1 FROM information_schema.tables
+            WHERE table_schema = 'app_private' AND table_name = 'cv_batch_items'
+        """)).first()
+        if batch_items_exist:
+            db.execute(text("""
+                UPDATE app_private.cv_batch_items
+                   SET application_id = NULL,
+                       original_filename = '[DELETED]'
+                 WHERE application_id IS NOT NULL
+            """))
+
     if audit_in_scope:
         db.execute(text(
             "ALTER TABLE app_private.audit_events ENABLE TRIGGER audit_events_append_only"
@@ -453,6 +493,9 @@ def execute(db, *, scopes: list[str], confirmation: str, actor_user_id: str) -> 
     # Vì vậy: chỉ đụng tới sequence khi bảng audit đã trống thật. Nếu còn dòng
     # thì để nguyên sequence — dòng audit của lần xoá này sẽ nối tiếp chuỗi cũ,
     # đó là hành vi đúng (không có chuỗi "mới" nào để bắt đầu lại).
+    # Hỏi thẳng PostgreSQL xem có dòng audit nào không, thay vì tin vào việc
+    # `audit_events` nằm trong `tables`. Bảng có thể không tồn tại (đã vào
+    # `skipped`) hoặc bị xoá ngầm — cả hai trường hợp đều phải đọc là "trống".
     remaining_audit = db.execute(
         text("SELECT count(*) FROM app_private.audit_events")
     ).scalar()
