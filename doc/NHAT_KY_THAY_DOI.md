@@ -9,6 +9,41 @@ nhánh đang làm, (3) push lên nhánh đó. Nhánh chung duy nhất của dự
 `freebuff/1434fda45407dc1a68600843` (nhánh `feature/ux-finish-application` đã được
 bỏ; nội dung của nó nằm trọn trong nhánh chung).
 
+## 2026-11-29 — `careers-public` chuyển RED → GREEN: mỗi dòng tin chỉ còn một điều khiển "Xem chi tiết"
+
+**Vấn đề.** Mỗi dòng tin trên `/careers` là một `Box role="button"` có
+`aria-label = t('Xem chi tiết {0}', title)`, bên trong lại là một `Button` MUI
+nhãn `Xem chi tiết`. Playwright so tên theo kiểu **chứa chuỗi**, nên
+`getByRole('button', { name: 'Xem chi tiết' })` khớp cả hai phần tử — đếm ra **2**.
+Đây cũng là lỗi a11y thật: hai điều khiển lồng nhau cùng một hành động, trình
+đọc màn hình đọc hai lần.
+
+**Sửa (ở trang, không sửa assertion).** Nhãn CTA đổi từ `Button` thành `Box
+component="span"` chỉ để nhìn. Điều khiển tương tác duy nhất của dòng vẫn là cả
+thẻ `role="button"`: bấm cả dòng, `Enter`/`Space`, `aria-label` và vùng bấm rộng
+giữ nguyên; bấm đúng vào nhãn đỏ vẫn mở form vì sự kiện nổi lên thẻ (không cần
+`stopPropagation` nữa). Bản tiếng Anh cũng chỉ còn một: `aria-label` dịch thành
+"View details: {title}" nên vẫn khớp `name: 'View Detail'`.
+
+**Một assertion còn lỗi thời.** Dòng chờ heading `Open positions` sau khi chuyển
+sang tiếng Anh: `8728dcc` ("78 khoá không còn trả về tiếng Việt, 30 giá trị trùng
+được tách") đã đổi `"Vị trí đang tuyển dụng"` từ "Open positions" thành
+"Positions hiring now", vì "Open positions" nay thuộc khoá "Vị trí đang mở".
+Assertion đổi sang bản dịch đang dùng — vẫn là "heading phải đổi ngôn ngữ",
+không phải bỏ kiểm.
+
+**Kiểm đã chạy.** `npm run build` OK; `npm run type-check` OK;
+`node tests/careers-public.e2e.cjs` → in dòng OK. Kiểm ngược theo AGENTS §3: gỡ
+sửa trang ra (trả lại `Button`), build lại, chạy bài → đỏ đúng dòng 79 với
+`actual: 2, expected: 1`; trả sửa lại → xanh.
+`node --test tests/test-manifest.test.cjs` → 5/5 pass. Chuyển bài sang `GREEN`
+trong `e2e-manifest.cjs` (RED còn 3 bài).
+
+**Chưa kiểm.** 3 bài RED còn lại (`intake-ui`, `ux-metrics`, `ux04-sticky-viewer`);
+job CI trên runner; luồng thật với backend (bài chỉ mock `/v1`); và chưa xem
+trực quan trang `/careers` sau khi đổi nhãn CTA — chỉ kiểm bằng DOM/roles trong
+trình duyệt headless.
+
 ## 2026-11-29 — `test-data-purge-mock` chuyển RED → GREEN: mock đủ 10 route cấu hình AI của `/admin`
 
 **Vấn đề.** `/admin` chỉ render cụm `Tabs` khi `config && options`. Mock của bài

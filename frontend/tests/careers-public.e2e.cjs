@@ -80,7 +80,9 @@ async function installCareersApi(context) {
   assert.match(await page.locator('body').innerText(), /Chỉ kiểm thử với CV và thông tin tổng hợp/);
 
   await page.getByRole('button', { name: 'English' }).click();
-  await page.getByRole('heading', { name: 'Open positions' }).waitFor();
+  // 8728dcc tách khoá trùng nên "Vị trí đang tuyển dụng" không còn dịch thành
+  // "Open positions" (giá trị đó nay thuộc "Vị trí đang mở"). Kiểm bản dịch đang dùng.
+  await page.getByRole('heading', { name: 'Positions hiring now' }).waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.lang), 'en', '<html lang> must follow the switch');
   assert.equal(await page.getByRole('button', { name: 'View Detail' }).count(), 1);
   assert.match(await page.locator('body').innerText(), /Synthetic CVs and details only/);

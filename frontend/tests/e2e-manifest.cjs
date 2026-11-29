@@ -27,6 +27,7 @@ const GREEN = [
   'by-criterion-confirm-all.e2e.cjs',
   'by-criterion-double-confirm.e2e.cjs',
   'capabilities.e2e.cjs',
+  'careers-public.e2e.cjs',
   'criterion-queue.e2e.cjs',
   'deadline-work-queue-mock.e2e.cjs',
   'docx-preview.e2e.cjs',
@@ -71,7 +72,6 @@ const GREEN = [
  * assertion nào bị nới, và mỗi bài vẫn tự đỏ nếu route đó biến mất.
  */
 const RED = [
-  { file: 'careers-public.e2e.cjs', why: 'mock thiếu /v1/careers/filters làm trang nổ client-side (đã thêm route rỗng); còn lại đếm 2 nút "Xem chi tiết" vì thẻ DIV role=button lồng BUTTON cùng nhãn' },
   { file: 'intake-ui.e2e.cjs', why: 'TimeoutError, kể cả khi đặt HRA_E2E_SYNTHETIC=1' },
   { file: 'ux-metrics.e2e.cjs', why: 'assert "leaving the profile records the leave event" sai' },
   { file: 'ux04-sticky-viewer.e2e.cjs', why: 'tiêu đề CV phải thoát thanh dính 143px, đo được 118px' },
