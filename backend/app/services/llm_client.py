@@ -891,6 +891,26 @@ RULES:
                 })
         return parsed
 
+    @staticmethod
+    def _safe_rubric(rubric: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Rubric đã khử định danh, giữ nguyên `description`.
+
+        Tách thành hàm riêng để kiểm được mà không cần gọi mô hình: đây là
+        ranh giới giữa "HR viết gì" và "mô hình được đọc gì", và nó từng bỏ sót
+        đúng trường quan trọng nhất.
+        """
+        safe: List[Dict[str, Any]] = []
+        for criterion in rubric:
+            clean = redact_payload(criterion)
+            clean["name"] = redact_text(str(criterion.get("name") or ""))
+            description = str(criterion.get("description") or "").strip()
+            if description:
+                # Cắt độ dài: mô tả HR/AI sinh có thể dài, và prompt đã chật.
+                # 600 ký tự đủ cho ba tới bốn câu hướng dẫn.
+                clean["description"] = redact_text(description[:600])
+            safe.append(clean)
+        return safe
+
     async def match_criterion_evidence(
         self,
         cv_text: str,
@@ -922,16 +942,23 @@ EVALUATION RULES:
    - If no verbatim quote exists in the supplied evidence, you CANNOT assign "MATCH" or "STRONG_MATCH".
 4. A NO_MATCH also requires a verbatim quote that explicitly contradicts the criterion; otherwise use UNCLEAR.
 5. Reasoning must be concise, objective, and neutral. Do not assume or extrapolate.
-6. Return JSON with candidate_identifier, rubric_version, and findings (one entry per criterion). Each finding must have criterion_id, outcome, confidence (number 0 to 1), confidence_band (HIGH, MEDIUM, or LOW), reasoning, and evidence: {verbatim_quote, page_number, chunk_id}. Use an empty quote, null page and null chunk_id for UNCLEAR when no evidence exists.
+6. Each rubric entry may carry a `description`. Treat it as the hiring team's
+   own definition of what to look for in that criterion: it tells you which
+   concrete things count as evidence. Judge only against evidence present in the
+   CV; never invent evidence the description suggests might exist.
+7. Return JSON with candidate_identifier, rubric_version, and findings (one entry per criterion). Each finding must have criterion_id, outcome, confidence (number 0 to 1), confidence_band (HIGH, MEDIUM, or LOW), reasoning, and evidence: {verbatim_quote, page_number, chunk_id}. Use an empty quote, null page and null chunk_id for UNCLEAR when no evidence exists.
 """
 
         # Preserve criterion names, which are job requirements rather than a
         # candidate's identity. Drop identity-like fields from the profile.
-        safe_rubric = []
-        for criterion in rubric:
-            clean = redact_payload(criterion)
-            clean["name"] = redact_text(str(criterion.get("name") or ""))
-            safe_rubric.append(clean)
+        #
+        # `description` phải được giữ: đó là chỗ HR viết *cần tìm gì*. Trước đây
+        # nó bị bỏ, nên mô hình chỉ nhận một cụm danh từ ghép ("Testing and Team
+        # Collaboration") và không biết "collaboration" nghĩa là gì để tìm trong
+        # CV. Mô hình không đoán được nên trả UNCLEAR — và mỗi lần như vậy là
+        # thêm một việc cho HR. Bỏ mô tả là lỗi rẻ nhất trong toàn bộ đường
+        # chấm điểm, và cũng là lỗi tốn nhiều thời gian HR nhất.
+        safe_rubric = self._safe_rubric(rubric)
 
         prompt_payload: Dict[str, Any] = {
             "candidate_identifier": candidate_identifier,

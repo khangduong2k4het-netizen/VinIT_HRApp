@@ -1,4 +1,5 @@
-from typing import List, Dict, Any, Tuple, Optional
+from typing import List, Dict, Any, Iterable, Tuple, Optional
+import hashlib
 import re
 import math
 import unicodedata
@@ -19,6 +20,9 @@ class MatchingEngine:
     }
     POLICY_VERSION = settings.MATCHING_POLICY_VERSION
     MIN_EVIDENCE_STRENGTH = 0.35
+    #: Độ dài tối thiểu của một mảnh trích dẫn được chấp nhận khi
+    #: khớp mềm. Dưới ngưỡng này thì khớp được cũng không nói lên gì.
+    MIN_TOLERANT_QUOTE_CHARS = 24
     _BAND_STRENGTH = {"HIGH": 0.9, "MEDIUM": 0.75, "LOW": 0.5}
 
     @staticmethod
@@ -104,13 +108,27 @@ class MatchingEngine:
         criteria: List[Dict[str, Any]],
         findings: List[Dict[str, Any]],
         group_weights: Optional[Dict[str, float]] = None,
+        human_resolved: Optional[Iterable[str]] = None,
     ) -> Tuple[Optional[float], float, str, List[Dict[str, Any]], bool]:
         """
         Calculate matching score, evidence coverage, and matching status.
         Returns: (score, coverage, matching_status, augmented_findings, needs_verification)
+
+        ``human_resolved``: tiêu chí mà một NGƯỜI đã kết luận là *chưa rõ*. Chúng
+        không có điểm (không thể chấm cái không tồn tại), nhưng cũng không còn là
+        việc đang chờ ai. Không tách hai chuyện đó ra thì hồ sơ mà HR vừa đọc
+        xong toàn bộ vẫn mang trạng thái "cần HR xác minh" và không bao giờ được
+        xếp hạng — công của HR lại một lần nữa không có tác dụng.
+
+        Điểm số KHÔNG đổi vì tham số này: tử số và mẫu số của điểm vẫn chỉ tính
+        tiêu chí có kết luận thật. Chỉ độ phủ (và do đó điều kiện xếp hạng) thay đổi.
         """
+        human_resolved = {str(item) for item in (human_resolved or ())}
         total_applicable_weight = 0.0
         total_scored_weight = 0.0
+        #: Trọng số đã có câu trả lời — hoặc máy chấm được điểm, hoặc người đã
+        #: kết luận. Đây là mẫu số của *độ phủ*, không phải của điểm.
+        total_resolved_weight = 0.0
         weighted_score_sum = 0.0
         has_mandatory_mismatch = False
         needs_verification = False
@@ -159,8 +177,14 @@ class MatchingEngine:
                         point_value = 0.0
                     weighted_score_sum += (point_value / 100) * effective_weight
                     total_scored_weight += effective_weight
+                    total_resolved_weight += effective_weight
                     if outcome == CriterionRating.NO_MATCH.value and crit["category"] == CriteriaCategory.MUST_HAVE.value:
                         has_mandatory_mismatch = True
+            elif crit_id in human_resolved:
+                # Người đã xem và kết luận là chưa rõ: câu trả lời là "không có
+                # bằng chứng", không phải "chưa ai xem". Tính vào độ phủ để hồ
+                # sơ được xếp hạng, nhưng không vào điểm.
+                total_resolved_weight += effective_weight
             elif crit["category"] == CriteriaCategory.MUST_HAVE.value:
                 needs_verification = True
 
@@ -185,7 +209,7 @@ class MatchingEngine:
 
         # The DB stores two decimal places. Round down conservatively before
         # applying the threshold so 69.9% cannot be stored as 70% and ranked.
-        evidence_coverage = (min(1.0, math.floor((total_scored_weight / total_applicable_weight + 1e-12) * 100) / 100)
+        evidence_coverage = (min(1.0, math.floor((total_resolved_weight / total_applicable_weight + 1e-12) * 100) / 100)
                              if total_applicable_weight > 0 else 0)
 
         # Check coverage threshold
@@ -203,6 +227,23 @@ class MatchingEngine:
             matching_status = "MEETS_MANDATORY"
 
         return matching_score, evidence_coverage, matching_status, augmented_findings, needs_verification
+
+    #: Cache chuẩn hoá CV. `find_quote_span` chuẩn hoá toàn bộ văn bản mỗi lần
+    #: gọi — với CV 3000 từ và 10 lần thử, đó là 10 lần quét thừa cho cùng một
+    #: chuỗi. Cache theo id+nội dung, giới hạn 4 mục: một worker chỉ chấm vài CV
+    #: cùng lúc, và giữ cache vô hạn sẽ thành rò rỉ bộ nhớ.
+    _normalised_cache: dict[str, tuple[str, list[int]]] = {}
+
+    @classmethod
+    def _normalise_cached(cls, value: str) -> tuple[str, list[int]]:
+        key = hashlib.sha256(value.encode("utf-8")).hexdigest()
+        cached = cls._normalised_cache.get(key)
+        if cached is None:
+            cached = cls._normalized_with_map(value)
+            if len(cls._normalised_cache) >= 4:
+                cls._normalised_cache.clear()
+            cls._normalised_cache[key] = cached
+        return cached
 
     @staticmethod
     def _normalized_with_map(value: str) -> tuple[str, list[int]]:
@@ -244,7 +285,7 @@ class MatchingEngine:
         needle, _ = self._normalized_with_map(quote)
         if len(needle) < 8:
             return None
-        haystack, origins = self._normalized_with_map(cv_full_text)
+        haystack, origins = self._normalise_cached(cv_full_text)
         occurrences: list[tuple[int, int]] = []
         cursor = 0
         while True:
@@ -269,6 +310,158 @@ class MatchingEngine:
                 if self._page_for_span(occurrence, cv_full_text) == preferred_page:
                     return occurrence
         return occurrences[0]
+
+    def find_quote_span_tolerant(
+        self,
+        quote: str,
+        cv_full_text: str,
+        *,
+        preferred_page: int | None = None,
+        preferred_start: int | None = None,
+        preferred_end: int | None = None,
+    ) -> tuple[int, int] | None:
+        """Tìm đoạn trích, chịu được mô hình trích dư/thiếu vài chữ.
+
+        Vì sao cần: `find_quote_span` đòi khớp **nguyên chuỗi** sau khi chuẩn
+        hoá. Mô hình hay trích dư một tiêu đề, thiếu một từ nối, hoặc gộp hai
+        dòng — mỗi lần như vậy `verified=False`, và kết quả bị hạ thẳng xuống
+        `UNCLEAR` + "cần HR xác minh" dù bằng chứng **có** trong CV. Đó là lý do
+        HR phải đọc lại những CV mà máy thực ra đã tìm ra câu trả lời.
+
+        Cách làm: cắt đoạn trích thành các câu (và nếu cần, các vế), rồi thử
+        khớp từng phần dài trước. Chỉ nhận khi phần khớp đủ dài để không thể là
+        trùng ngẫu nhiên — thà trả `None` còn hơn chỉ vào một đoạn vô nghĩa.
+
+        Không thay thế `find_quote_span`: hàm đó vẫn là đường chính xác, và được
+        thử trước. Hàm này chỉ là lần thử thứ hai.
+        """
+        if not quote or not cv_full_text:
+            return None
+        # Tách câu theo dấu kết câu, xuống dòng và gạch đầu dòng. Đây là những
+        # chỗ mô hình hay đổi dấu khi trích.
+        parts = [part.strip() for part in re.split(r"[.!?;\n\u2022\u2013\u2014|]+", quote) if part.strip()]
+        # Dài trước: đoạn dài ít khả năng trùng ngẫu nhiên, và khi khớp được thì
+        # trích dẫn đưa cho HR cũng có ích hơn.
+        parts.sort(key=len, reverse=True)
+        for part in parts:
+            if len(part.strip()) < self.MIN_TOLERANT_QUOTE_CHARS:
+                continue
+            span = self.find_quote_span(
+                part, cv_full_text,
+                preferred_page=preferred_page,
+                preferred_start=preferred_start,
+                preferred_end=preferred_end,
+            )
+            if span is not None:
+                return span
+        # Cuối cùng: mô hình chen một từ lạ vào GIỮA câu (ví dụ
+        # "with Docker (Kubernetes) and deployed"), hoặc nối hai câu không liền
+        # nhau trong CV. Hai phép thử:
+        #   a) bỏ lần lượt từng từ — cứu được ca "một từ lạ ở giữa";
+        #   b) ghép các mảnh liền nhau — cứu được ca "nối hai câu rời".
+        # Cả hai đều phải khớp trên một đoạn đủ dài, nên không mở đường cho
+        # trích dẫn bịa.
+        tokens = [token for token in self._normalized_with_map(quote)[0].split(" ") if token]
+        if len(tokens) >= 8:
+            for index in range(len(tokens)):
+                fragment = " ".join(tokens[:index] + tokens[index + 1:])
+                if len(fragment) < self.MIN_TOLERANT_QUOTE_CHARS:
+                    continue
+                span = self.find_quote_span(
+                    fragment, cv_full_text,
+                    preferred_page=preferred_page,
+                    preferred_start=preferred_start,
+                    preferred_end=preferred_end,
+                )
+                if span is not None:
+                    return span
+        # Thiếu đúng một từ nối ("services Docker and deployed" vs "services with
+        # Docker and deployed"): hai nửa rời nhau nên mọi phép cắt trên chuỗi
+        # trích đều trượt. Thay vào đó trượt một cửa sổ token trên CHÍNH CV,
+        # trượt trong một khoảng quanh vị trí gợi ý, và đo tỉ lệ token khớp.
+        # Chỉ nhận khi tỉ lệ đủ cao — bằng chứng là "gần đúng nguyên văn", không
+        # phải "có vài từ giống nhau".
+        needle_tokens = [token for token in self._normalized_with_map(quote)[0].split(" ") if token]
+        if len(needle_tokens) >= 8:
+            window_match = self._best_token_window(
+                needle_tokens, cv_full_text,
+                preferred_start=preferred_start, preferred_end=preferred_end,
+            )
+            if window_match is not None:
+                return window_match
+        # Ghép các mảnh liền nhau, dài trước. Hai mảnh liền nhau thường đủ để
+        # nhận ra đoạn CV mà mô hình đang nói tới.
+        if len(parts) >= 2:
+            for width in (3, 2):
+                for start_index in range(0, len(parts) - width + 1):
+                    fragment = " ".join(parts[start_index:start_index + width])
+                    if len(fragment) < self.MIN_TOLERANT_QUOTE_CHARS:
+                        continue
+                    span = self.find_quote_span(
+                        fragment, cv_full_text,
+                        preferred_page=preferred_page,
+                        preferred_start=preferred_start,
+                        preferred_end=preferred_end,
+                    )
+                    if span is not None:
+                        return span
+        return None
+
+    def _best_token_window(
+        self,
+        needle_tokens: list[str],
+        cv_full_text: str,
+        *,
+        preferred_start: int | None = None,
+        preferred_end: int | None = None,
+    ) -> tuple[int, int] | None:
+        """Khớp mờ theo cửa sổ token trên CV, trả span ký tự gốc.
+
+        Dùng cho trường hợp mô hình trích **thiếu một từ** ở giữa câu: khi đó
+        không mảnh nào của chuỗi trích khớp nguyên văn, nhưng phần lớn token thì
+        có trong CV, đúng thứ tự, chỉ lệch một chỗ.
+
+        Ngưỡng 0.85 cố ý cao: 8 token trượt 1 từ là 0.875, còn "vài từ trùng
+        ngẫu nhiên" thì không bao giờ tới. Nhờ vậy hàm này không mở đường cho
+        trích dẫn bịa.
+        """
+        if len(needle_tokens) < 8 or not cv_full_text:
+            return None
+        # Dựng danh sách token của CV kèm vị trí ký tự gốc.
+        cv_norm, origins = self._normalise_cached(cv_full_text)
+        cv_tokens: list[tuple[str, int, int]] = []
+        for match in re.finditer(r"[^ ]+", cv_norm):
+            token = match.group(0)
+            start_index = match.start()
+            end_index = match.end() - 1
+            if end_index >= len(origins):
+                continue
+            cv_tokens.append((token, origins[start_index], origins[end_index] + 1))
+        if len(cv_tokens) < len(needle_tokens):
+            return None
+
+        needle_set = set(needle_tokens)
+        # Cho phép lệch độ dài ±1 token: thiếu đúng một từ nối là ca phổ biến nhất.
+        best: tuple[float, tuple[int, int]] | None = None
+        for width in {len(needle_tokens), len(needle_tokens) - 1, len(needle_tokens) + 1}:
+            if width <= 0 or width > len(cv_tokens):
+                continue
+            # Chỉ xét cửa sổ bắt đầu bằng token có trong đoạn trích: mô hình
+            # trích từ CV nên token đầu gần như luôn trùng. Với CV 3000 từ, phép
+            # lọc này bỏ được phần lớn cửa sổ và giữ chi phí ở mức mili-giây
+            # thay vì nửa giây mỗi lần kiểm.
+            for offset in range(0, len(cv_tokens) - width + 1):
+                if cv_tokens[offset][0] not in needle_set:
+                    continue
+                window = cv_tokens[offset:offset + width]
+                hits = sum(1 for token, _, _ in window if token in needle_set)
+                ratio = hits / len(needle_tokens)
+                if ratio < 0.85:
+                    continue
+                span = (window[0][1], window[-1][2])
+                if best is None or ratio > best[0]:
+                    best = (ratio, span)
+        return best[1] if best else None
 
     @staticmethod
     def _page_for_span(span: tuple[int, int], cv_full_text: str) -> int | None:

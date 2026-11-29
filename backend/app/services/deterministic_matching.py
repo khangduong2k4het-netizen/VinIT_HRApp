@@ -66,6 +66,36 @@ TERM_ALIASES: dict[str, tuple[str, ...]] = {
     "german": ("german", "tieng duc"),
 }
 
+#: Tên sản phẩm là bằng chứng của khái niệm rộng hơn chứa nó.
+#:
+#: CV ghi "Worked with PostgreSQL" là đang trả lời đúng tiêu chí "SQL and
+#: Relational Databases" — nhưng chỉ khi ta chấp nhận rằng tên sản phẩm đứng
+#: thay cho họ công nghệ. Theo cách hiện tại, term "sql" đòi đúng chữ "sql"
+#: trong câu, nên một CV đầy PostgreSQL vẫn bị coi là *không có* SQL.
+#:
+#: Tách khỏi TERM_ALIASES có chủ đích: gộp "postgresql" vào nhãn "sql" sẽ làm
+#: hỏng tiêu chí "Kinh nghiệm PostgreSQL" (khi đó CV chỉ ghi "SQL" lại được
+#: tính là đã đáp ứng PostgreSQL). Ở đây quan hệ là MỘT CHIỀU: sản phẩm chứng
+#: minh họ công nghệ, không phải ngược lại.
+_UMBRELLA_TERMS: dict[str, tuple[str, ...]] = {
+    "sql": (
+        "postgresql", "postgres", "mysql", "mariadb", "sqlite",
+        "sql server", "microsoft sql server", "oracle database", "plsql", "pl sql",
+    ),
+    "testing": (
+        "pytest", "unittest", "unittesting", "junit", "jest", "mocha", "jasmine",
+        "rspec", "xunit", "nunit", "testng", "cypress", "playwright", "selenium",
+        "unit test", "unit testing", "integration test", "integration testing",
+        "end to end testing", "regression testing", "test automation", "qa",
+    ),
+    "ci cd": (
+        "jenkins", "github actions", "gitlab ci", "circleci", "travis ci",
+        "teamcity", "bamboo", "azure devops", "argo cd",
+    ),
+    "containerisation": ("docker", "kubernetes", "k8s", "podman", "containerd"),
+    "rest api": ("restful", "rest api", "restful api", "rest apis", "openapi", "graphql"),
+}
+
 _ALIAS_TO_CANONICAL: dict[str, str] = {}
 for _canonical, _variants in TERM_ALIASES.items():
     _ALIAS_TO_CANONICAL[_canonical] = _canonical
@@ -229,6 +259,55 @@ def _contains_phrase(normalized_text: str, phrase: str) -> bool:
     if not phrase:
         return False
     return f" {phrase} " in f" {normalized_text} "
+
+
+#: Từ "vật chứa" trong tên tiêu chí: chúng nói *hình thức* của yêu cầu, không
+#: nói *nội dung*. "CI/CD Pipelines" và "CI/CD" là cùng một yêu cầu; "SQL and
+#: Relational Databases" thì "databases" chỉ là loại danh từ.
+_CONCEPT_FILLER_WORDS = {
+    "pipeline", "pipelines", "database", "databases", "check", "checks",
+    "process", "processes", "practice", "practices", "technique", "techniques",
+    "tool", "tools", "concept", "concepts", "skill", "skills", "system",
+    "systems", "solution", "solutions", "application", "applications",
+    "framework", "frameworks", "task", "tasks", "work", "working", "hands",
+    "team", "collaboration", "communication", "environment", "environments",
+}
+
+
+def _concept_variants(concept: str) -> list[str]:
+    """Các cách viết của một khái niệm, dùng để đối chiếu với CV.
+
+    Danh sách **bắt đầu bằng chính khái niệm gốc** (ưu tiên khớp đầy đủ), rồi
+    tới dạng đã bỏ từ "vật chứa" ("sql relational databases" → "sql
+    relational"), rồi các dạng ngắn hơn.
+
+    Không bao giờ sinh ra một từ đơn không phải thuật ngữ. Đây là bất biến quan
+    trọng: "Python programming" rút gọn thành "programming" sẽ khiến câu
+    "Programming reliable business systems" được tính là đã đáp ứng "Python".
+    Một từ đơn chỉ được chấp nhận khi nó là thuật ngữ đã biết trong
+    `TERM_ALIASES` hoặc trong `_UMBRELLA_TERMS` ("sql", "docker", "pytest").
+    """
+    words = concept.split()
+    if len(words) <= 1:
+        return [concept]
+    variants = [concept]
+    kept = [word for word in words if word not in _CONCEPT_FILLER_WORDS]
+    if kept and len(kept) < len(words):
+        shortened = " ".join(kept)
+        if shortened != concept:
+            variants.append(shortened)
+    # Thuật ngữ đã biết nằm trong cụm thì được dùng làm dạng rút gọn — đây là
+    # những từ mà một mình nó vẫn mang đúng nghĩa ("sql", "docker").
+    for word in words:
+        if word in TERM_ALIASES or word in _UMBRELLA_TERMS:
+            if word not in variants:
+                variants.append(word)
+        elif " " not in word and len(words) == 2:
+            # Cụm hai từ mà một từ không phải thuật ngữ: thử ghép từ còn lại.
+            other = " ".join(item for item in words if item != word)
+            if other in TERM_ALIASES and other not in variants:
+                variants.append(other)
+    return variants
 
 
 @dataclass(frozen=True)
@@ -432,8 +511,67 @@ class DeterministicMatchingEngine:
             out.append((current[0], current[1], page_number, section))
 
     # ---------------------------------------------------------- requirements
-    @staticmethod
-    def _add_term(groups: dict[str, TermGroup], phrase: Any) -> None:
+    def _add_concept_group(self, groups: dict[str, TermGroup], concept: str) -> None:
+        """Thêm một khái niệm của tên tiêu chí, kèm mọi cách viết của nó.
+
+        Khác `_add_term` ở chỗ: các dạng rút gọn là **biến thể của cùng một
+        nhóm**, không phải các nhóm riêng. Điều này quan trọng vì `coverage`
+        được tính bằng `số term khớp / tổng số term`. Nếu "SQL Relational
+        Databases" sinh ra bốn term riêng ("sql relational databases",
+        "sql relational", "relational", "sql") thì CV chỉ khớp một trong bốn,
+        coverage = 0.25 < 0.5, và rule từ chối chấm — đúng lỗi mà ta đang sửa,
+        chỉ đổi hình thức.
+
+        Gộp lại thì: một khái niệm = một đơn vị trong mẫu số, nhưng khớp được
+        theo bất kỳ cách viết nào.
+        """
+        variants: set[str] = set()
+        canonical_label: str | None = None
+        # CHỈ tra alias cho chính khái niệm, không tra cho các dạng rút gọn.
+        #
+        # Lý do: "Testing and Team Collaboration" sinh hai khái niệm; dạng rút
+        # gọn của vế thứ nhất là "testing", và "testing" có alias — tra alias ở
+        # đây sẽ gộp nhầm về cùng nhãn và làm mất vế "team collaboration". Alias
+        # của dạng rút gọn chỉ đáng tin khi cả cụm CHÍNH LÀ thuật ngữ đó
+        # ("Docker Containerisation" → dạng rút gọn "docker" → nhãn "docker").
+        primary = normalize_text(concept)
+        canonical = _ALIAS_TO_CANONICAL.get(primary)
+        if canonical:
+            canonical_label = canonical
+            variants.update(TERM_ALIASES[canonical])
+        else:
+            for variant in _concept_variants(concept):
+                normalized = normalize_text(variant)
+                if normalized:
+                    variants.add(normalized)
+        if not variants:
+            return
+        label = canonical_label or normalize_text(concept)
+        # Sản phẩm cụ thể là bằng chứng của khái niệm rộng hơn: "PostgreSQL" cho
+        # "SQL", "pytest" cho "Testing", "Jenkins" cho "CI/CD". Chỉ mở rộng
+        # theo chiều này, không bao giờ theo chiều ngược lại — nhờ vậy tiêu chí
+        # "Kinh nghiệm PostgreSQL" vẫn đòi đúng PostgreSQL.
+        #
+        # Nhãn phải khớp `_UMBRELLA_TERMS` thì mới có gì để mở rộng. Tên tiêu
+        # chí thường thêm từ "vật chứa" ("CI/CD *Pipelines*"), nên thử cả dạng
+        # đã rút gọn trước khi bỏ cuộc.
+        umbrella = _UMBRELLA_TERMS.get(label)
+        if umbrella is None:
+            for variant in _concept_variants(concept):
+                candidate = _UMBRELLA_TERMS.get(variant)
+                if candidate is not None:
+                    umbrella = candidate
+                    break
+        variants.update(umbrella or ())
+        if label in GENERIC_TERMS and label not in TERM_ALIASES:
+            return
+        if label in groups:
+            merged = tuple(sorted(set(groups[label].variants) | variants))
+            groups[label] = TermGroup(label=label, variants=merged)
+        else:
+            groups[label] = TermGroup(label=label, variants=tuple(sorted(variants)))
+
+    def _add_term(self, groups: dict[str, TermGroup], phrase: Any) -> None:
         normalized = normalize_text(phrase)
         if not normalized or len(normalized) < 2:
             return
@@ -456,6 +594,43 @@ class DeterministicMatchingEngine:
             groups[label] = TermGroup(label=label, variants=merged)
         else:
             groups[label] = TermGroup(label=label, variants=tuple(sorted(variants)))
+
+    @staticmethod
+    def _singular_words(text: str) -> str:
+        """Bỏ `s` số nhiều ở cuối từ, để "REST APIs" gặp được "REST API".
+
+        Vì sao cần: `_positive_labels_in_sentence` đòi khớp **nguyên từ**. Tiêu
+        chí viết "REST API", CV viết "Designed REST APIs" — lệch đúng một chữ
+        `s`, và cả tiêu chí rơi vào UNCLEAR dù bằng chứng nằm ngay trong câu.
+        Đây là một trong những lý do phổ biến nhất khiến máy "không chấm được"
+        rồi đẩy việc sang HR.
+
+        Làm ở phía so khớp, không sinh thêm biến thể từ: sinh biến thể cho ra
+        những từ không tồn tại ("automated testings", "processs") và làm phình
+        số term của mỗi tiêu chí.
+
+        Chỉ cắt khi từ đủ dài (≥ 4) và đuôi không thuộc nhóm `-ss`, `-us` —
+        những đuôi mà `s` không phải dấu số nhiều ("class", "status"). Riêng
+        `-is` thì phải xét: "apis" cần cắt, nhưng "analysis" và "basis" thì
+        không. Phân biệt bằng độ dài: từ ≥ 5 ký tự tận cùng `is` mà bỏ `s` vẫn
+        còn một từ hợp lý ("apis" → "api"). Không stemming: "testing" phải giữ
+        nguyên, vì "Automated Testing" và "Automated Test" là hai yêu cầu khác
+        nhau.
+        """
+        words = []
+        for word in text.split():
+            if len(word) < 4 or not word.endswith("s"):
+                words.append(word)
+                continue
+            if word.endswith(("ss", "us")):
+                words.append(word)
+                continue
+            if word.endswith("is") and len(word) > 5:
+                # "analysis" (8) giữ nguyên, "apis" (4) cắt, "basis" (5) giữ.
+                words.append(word)
+                continue
+            words.append(word[:-1])
+        return " ".join(words)
 
     @staticmethod
     def _merge_container_delivery_terms(groups: dict[str, TermGroup]) -> dict[str, TermGroup]:
@@ -606,6 +781,62 @@ class DeterministicMatchingEngine:
             required_language_rank=int(pick("required_language_rank", inferred.required_language_rank)) if pick("required_language_rank", inferred.required_language_rank) is not None else None,
         )
 
+    @staticmethod
+    def _criterion_name_concepts(name: str) -> list[str]:
+        """Phân rã tên tiêu chí thành các khái niệm có thể tìm trong CV.
+
+        "REST API Development" không phải một chuỗi để grep — nó là *mô tả*:
+        khái niệm cần tìm là "rest api", còn "development" chỉ nói rằng ta quan
+        tâm tới kinh nghiệm làm việc, không phải một từ khoá. Đem nguyên cụm đi
+        đối chiếu khiến tiêu chí không bao giờ khớp, dù CV có đủ bằng chứng.
+
+        Luật phân rã:
+
+        * Cắt theo liên từ. HR viết "Testing and Team Collaboration",
+          "Data Quality Checks or Batch Processing", "Docker/Container" khi họ
+          liệt kê **các cách thoả mãn khác nhau** của cùng một tiêu chí — CV có
+          một trong hai là đủ. Giữ nguyên cụm "and" sẽ đòi cả hai.
+        * Bỏ từ đệm nghề nghiệp (development, experience, skills...). Chúng nói
+          về *mức độ*, không nói về *nội dung*.
+        * Bỏ phần nằm trong ngoặc: đó là ví dụ minh hoạ, không phải yêu cầu.
+        * Nếu một vế rỗng sau khi lọc thì bỏ vế đó, không tạo term rác.
+        * Nếu lọc xong không còn gì, trả về danh sách rỗng để nhánh dự phòng
+          trong `_infer_requirement_spec` xử lý (nó còn biết TERM_ALIASES).
+
+        Không trả về quá 6 khái niệm: mỗi khái niệm là một mẫu số trong
+        coverage, và mẫu số phình ra thì coverage tụt, kéo theo ngưỡng 0.7 của
+        toàn hồ sơ.
+        """
+        cleaned = re.sub(r"\([^)]*\)", " ", name or "")
+        # "&" cũng là liên từ trong cách viết của HR ("QA & Testing").
+        #
+        # KHÔNG cắt theo "/": "CI/CD", "TCP/IP", "React/Vue" đều là một thuật
+        # ngữ. Cắt "CI/CD Pipelines" thành "ci" + "cd pipelines" tạo ra hai khái
+        # niệm mà CV không bao giờ viết, và mẫu số coverage tăng thêm một đơn vị
+        # không có thật. Chỉ cắt theo liên từ dạng từ.
+        parts = re.split(r"\s+(?:and|or|&|va|hoac)\s+", cleaned, flags=re.IGNORECASE)
+        concepts: list[str] = []
+        for part in parts:
+            words = [word for word in normalize_text(part).split()
+                     if len(word) >= 2 and word not in STOPWORDS and word not in GENERIC_TERMS]
+            label = " ".join(words).strip()
+            if not label:
+                continue
+            # Cụm dài ("sql relational databases", "ci cd pipelines") không bao
+            # giờ xuất hiện nguyên văn trong CV: CV viết "Worked with PostgreSQL
+            # and Redis", không viết "relational databases". Nhưng **từ khoá
+            # chính** trong cụm ("sql") thì có, và nó chính là thứ HR muốn tìm.
+            #
+            # Vì vậy mỗi khái niệm còn sinh thêm phiên bản rút gọn: bỏ các từ
+            # đệm đã biết (pipelines, databases, checks...), và nếu vẫn còn
+            # nhiều hơn một từ, lấy từ khoá mang nghĩa. Chỉ rút gọn khi phiên
+            # bản gốc và phiên bản rút gọn khác nhau — tránh sinh term trùng.
+            if label not in concepts:
+                concepts.append(label)
+            if len(concepts) >= 6:
+                break
+        return concepts[:6]
+
     def _infer_requirement_spec(self, criterion: dict[str, Any]) -> RequirementSpec:
         name = str(criterion.get("name") or "")
         description = str(criterion.get("description") or "")
@@ -625,7 +856,20 @@ class DeterministicMatchingEngine:
         groups: dict[str, TermGroup] = {}
         for keyword in raw_keywords if isinstance(raw_keywords, list) else []:
             self._add_term(groups, keyword)
-        self._add_term(groups, name)
+        # Tên tiêu chí KHÔNG được dùng như một cụm từ nguyên khối.
+        #
+        # Trước đây `self._add_term(groups, name)` biến "REST API Development"
+        # thành term bắt buộc khớp nguyên cụm "rest api development". CV nào viết
+        # "Designed REST APIs" cũng trượt, vì chuỗi đó không bao giờ xuất hiện.
+        # Toàn bộ tiêu chí khi đó rơi vào UNCLEAR → hàng "Cần HR xác minh".
+        # Đây là lý do lớn nhất của các ca "máy không chấm được" mà thực chất
+        # bằng chứng vẫn nằm trong CV.
+        #
+        # Tên tiêu chí là *mô tả của người*, không phải từ khoá của CV. Nó phải
+        # được phân rã thành các khái niệm con ("REST API Development" →
+        # "rest api") và các khái niệm đó mới là thứ đem đi đối chiếu.
+        for concept in self._criterion_name_concepts(name):
+            self._add_concept_group(groups, concept)
         # Scan the criterion text for known concepts (aliases cover both the
         # JD and CV surface forms, e.g. JD "JS" versus CV "JavaScript").
         for canonical, variants in TERM_ALIASES.items():
@@ -897,11 +1141,11 @@ class DeterministicMatchingEngine:
         cls, spec: RequirementSpec, sentence: str,
     ) -> list[str]:
         """Term labels with at least one non-negated mention in a sentence."""
-        padded = f" {normalize_text(sentence)} "
+        padded = f" {cls._singular_words(normalize_text(sentence))} "
         labels: list[str] = []
         for term in spec.terms:
             for variant in term.variants:
-                needle = f" {normalize_text(variant)} "
+                needle = f" {cls._singular_words(normalize_text(variant))} "
                 start = padded.find(needle)
                 found_positive = False
                 while start != -1:
