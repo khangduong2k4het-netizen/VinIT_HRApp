@@ -415,8 +415,22 @@ def execute(db, *, scopes: list[str], confirmation: str, actor_user_id: str) -> 
                 500,
             )
 
-    # Đánh số lại để dữ liệu mới không nhảy cóc.
-    db.execute(text("UPDATE app_private.departments SET next_sequence = 1"))
+    # Đánh số lại để vị trí mới bắt đầu từ IT-0001 thay vì nhảy cóc theo dữ
+    # liệu vừa xoá — NHƯNG chỉ khi phạm vi này thật sự xoá `positions`.
+    #
+    # Chạy vô điều kiện là lỗi: phạm vi CV không xoá vị trí nào, mà vẫn đặt
+    # `next_sequence = 1`. Vị trí đang có giữ nguyên `department_sequence`
+    # (ví dụ 1), nên vị trí TẠO SAU lấy lại số 1 và đụng UNIQUE index
+    # `idx_positions_department_sequence`:
+    #
+    #   duplicate key value violates unique constraint
+    #   "idx_positions_department_sequence"
+    #   Key (department_id, department_sequence)=(..., 1) already exists.
+    #
+    # Tức là dọn dữ liệu test CV xong thì HR không tạo được vị trí mới — hỏng
+    # một tính năng không liên quan gì tới việc họ đang dọn.
+    if "positions" in tables:
+        db.execute(text("UPDATE app_private.departments SET next_sequence = 1"))
 
     # Đặt lại chuỗi audit — CHỈ khi bảng audit thật sự đã trống.
     #

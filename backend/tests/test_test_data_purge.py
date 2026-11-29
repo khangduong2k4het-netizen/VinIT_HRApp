@@ -349,6 +349,22 @@ def test_sequence_reset_and_dept_reset_are_included():
     assert "audit_event_chain_seq', 1, false" in joined
 
 
+def test_department_sequence_is_not_reset_when_positions_survive():
+    """Phạm vi CV không xoá vị trí nào, nên không được đụng `next_sequence`.
+
+    Đo trên PostgreSQL thật: đặt `next_sequence = 1` trong khi một vị trí vẫn
+    giữ `department_sequence = 1` khiến vị trí tạo sau đụng UNIQUE index
+    `idx_positions_department_sequence` — HR không tạo được vị trí mới sau khi
+    dọn dữ liệu test CV.
+    """
+    db = RecordingDB()
+    purge.execute(db, scopes=["CV"], confirmation=CONFIRMATION_PHRASE, actor_user_id="u1")
+    joined = " ".join(s for s, _p in db.sql)
+    assert "next_sequence = 1" not in joined, (
+        "Phạm vi CV không xoá positions nên không được đặt lại next_sequence"
+    )
+
+
 def test_audit_sequence_drop_default_before_restart():
     """Một lần INSERT tiêu HAI số sequence: DEFAULT nextval + trigger nextval.
 

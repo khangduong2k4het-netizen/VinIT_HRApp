@@ -54,10 +54,17 @@ def cv_world():
             "INSERT INTO auth.users (id, email) VALUES (:id, :email)"
         ), {"id": ids["user"], "email": f"purge-{ids['user']}@example.com"})
         conn.execute(text(
+            # Vị trí tạo qua app mang `department_sequence` do `departments.next_sequence`
+            # cấp, và next_sequence được đẩy lên sau đó. Dựng đúng trạng thái ấy:
+            # vị trí giữ số 1, phòng ban đã cấp tới 2.
             "INSERT INTO app_private.positions "
-            "(position_id, department_id, title, position_code, status, created_by) "
-            "VALUES (:id, :dept, 'Backend Engineer', 'IT-9001', 'OPEN', :user)"
+            "(position_id, department_id, title, position_code, status, created_by, "
+            " department_sequence) "
+            "VALUES (:id, :dept, 'Backend Engineer', 'IT-9001', 'OPEN', :user, 1)"
         ), {"id": ids["pos"], "dept": dept, "user": ids["user"]})
+        conn.execute(text(
+            "UPDATE app_private.departments SET next_sequence = 2 WHERE department_id = :d"
+        ), {"d": dept})
         conn.execute(text(
             # created_by bắt buộc trừ khi source_code là một trong các mã demo
             # (ràng buộc application_actor_source_check).
@@ -169,3 +176,37 @@ def test_cv_purge_writes_its_own_audit_row(cv_world):
     assert len(rows) == 1, "Phải ghi đúng một dòng audit cho lần purge"
     assert "CV" in (rows[0].scopes or "")
     assert rows[0].chain_sequence is not None
+
+
+def test_positions_can_still_be_created_after_a_cv_purge(cv_world):
+    """Sau khi dọn dữ liệu test CV, HR vẫn phải tạo được vị trí mới.
+
+    Lỗi thứ hai cùng đoạn code: `UPDATE departments SET next_sequence = 1` chạy
+    vô điều kiện. Phạm vi CV không xoá vị trí, nên vị trí cũ vẫn giữ số thứ tự
+    1; vị trí tạo sau lấy lại số 1 và đụng UNIQUE index
+    `idx_positions_department_sequence`.
+    """
+    from app.services import test_data_purge as purge
+
+    with engine.begin() as conn:
+        purge.execute(conn, scopes=["CV"], confirmation="OK", actor_user_id=str(cv_world["user"]))
+
+    # Mô phỏng đúng thao tác của HR: tạo vị trí mới sau khi dọn dữ liệu.
+    with engine.begin() as conn:
+        dept = conn.execute(text("SELECT department_id FROM app_private.departments LIMIT 1")).scalar()
+        seq = conn.execute(
+            text("SELECT next_sequence FROM app_private.departments WHERE department_id = :d"),
+            {"d": dept},
+        ).scalar()
+        conn.execute(text(
+            "INSERT INTO app_private.positions "
+            "(position_id, department_id, title, position_code, status, created_by, department_sequence) "
+            "VALUES (:id, :dept, 'Vị trí tạo sau khi purge', :code, 'OPEN', :user, :seq)"
+        ), {
+            "id": uid(), "dept": dept, "code": f"POST-PURGE-{seq}",
+            "user": cv_world["user"], "seq": seq,
+        })
+        created = conn.execute(text(
+            "SELECT count(*) FROM app_private.positions WHERE title = 'Vị trí tạo sau khi purge'"
+        )).scalar()
+    assert created == 1, "Tạo vị trí mới sau purge CV phải thành công"
