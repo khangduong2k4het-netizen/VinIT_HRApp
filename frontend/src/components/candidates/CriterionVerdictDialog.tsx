@@ -154,7 +154,7 @@ export default function CriterionVerdictDialog({
         {error && <Alert severity="error" sx={{ mt: 2, py: 0, fontSize: 12 }}>{error}</Alert>}
       </DialogContent>
       <DialogActions sx={{ px: 3, py: 2 }}>
-        <Button onClick={onCancel} disabled={saving} size="small">{t('Huỷ')}</Button>
+        <Button onClick={onCancel} disabled={saving} size="small">{t('Hủy')}</Button>
         <Button
           variant="contained"
           size="small"

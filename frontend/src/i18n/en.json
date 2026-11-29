@@ -2080,7 +2080,7 @@
   "Đã tiếp nhận hồ sơ; CV sẽ được xử lý và chấm điểm theo bộ tiêu chí của vị trí. Gửi lại cùng yêu cầu không tạo thêm hồ sơ.": "Application received; the CV will be processed and scored against the position’s criteria. Resending the same request does not create another application.",
   "Địa chỉ email không hợp lệ": "That email address is not valid.",
   "Chưa chấm": "Not scored",
-  "Chưa chấm được": "Not scored",
+  "Chưa chấm được": "Could not score any criterion",
   "Chưa chấm được tiêu chí nào: chưa có bằng chứng để kết luận. Đây không phải điểm 0.": "No criterion could be scored: there was no evidence to reach a verdict. This is not a score of zero.",
   "CV không đọc được": "CV could not be read",
   "CV không đọc được nội dung — cần ứng viên gửi lại bản có lớp văn bản.": "No text could be read from the CV — ask the candidate for a version with a text layer.",
