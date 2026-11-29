@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Dựng một PostgreSQL dùng-một-lần để chạy 174 integration test.
+# Dựng một PostgreSQL dùng-một-lần để chạy các integration test.
 #
 # Vì sao có script này: cách dựng trước đây nằm trong backend/tests/README.md
 # và trong CI, hai chỗ khác nhau và đều phải nhớ một chi tiết dễ quên —
@@ -22,6 +22,11 @@ NAME=hra_phase1_test
 USER=postgres
 EXPORT_ONLY=0
 
+# Điều kiện đạt là **0 skipped**, không phải một số passed cụ thể. Số test tăng
+# theo thời gian (đã đi qua 671 → 732 → 919 → …), nên ghim số tuyệt đối chỉ làm
+# người chạy tưởng mình dựng DB sai khi thấy số khác. Còn dòng `skipped` nào là
+# DB chưa dựng đúng, không phải test hỏng. Môi trường đo in ở cuối script.
+
 while [ $# -gt 0 ]; do
   case "$1" in
     --port) PORT="$2"; shift 2 ;;
@@ -29,7 +34,9 @@ while [ $# -gt 0 ]; do
     --name) NAME="$2"; shift 2 ;;
     --user) USER="$2"; shift 2 ;;
     --export) EXPORT_ONLY=1; shift ;;
-    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    # 2,16: hết khối comment đầu file. Dải cũ 2,22 in cả `set -euo pipefail`
+    # và bốn biến cấu hình, tức là đọc --help thấy code shell.
+    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
     *) echo "Tham số lạ: $1" >&2; exit 2 ;;
   esac
 done
@@ -104,4 +111,10 @@ echo "Xong. Chạy test bằng:"
 echo "  export TEST_DATABASE_URL='${URL}'"
 echo "  python -m pytest backend/tests -q"
 echo
-echo "Kỳ vọng: 671 passed, 0 skipped (nếu còn skipped thì DB chưa dựng đúng)."
+echo "Kỳ vọng: 0 skipped (còn skipped là DB chưa dựng đúng, không phải test hỏng)."
+echo "Không export TEST_DATABASE_URL thì mọi test cần DB đều bị skip."
+echo "Số test tăng theo thời gian — đừng lấy một con số passed cũ làm chuẩn."
+echo "Đo trên DB trắng vừa dựng bởi chính script này (lần ghi gần nhất: 2026-11-28):"
+echo "  PostgreSQL 16.2 + pgvector 0.6.2 của bundle pgserver (scripts/local-pg.sh), cục bộ."
+echo "CI chạy PostgreSQL 17 + pgvector 0.8.x nên số passed có thể lệch — khi hai bên"
+echo "khác nhau, log job backend-integration là chuẩn, không phải dòng này."

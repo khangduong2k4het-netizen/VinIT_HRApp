@@ -492,9 +492,22 @@ export default function ApplicantDetailPage() {
   useEffect(() => {
     const openedAt = Date.now();
     recordUxEvent({ type: 'PROFILE_OPENED', at: openedAt, application_id: applicantId });
-    return () => {
+    // Rời hồ sơ không chỉ có một đường: bấm link trong app (React unmount) **hoặc**
+    // đóng tab, dán URL, bấm Back ra khỏi app (điều hướng cả trang). Đường thứ hai
+    // không chạy cleanup của React — trước đây mọi lượt rời kiểu đó mất event, nên
+    // thời gian ở trong hồ sơ chỉ đếm được khi HR đi vòng trong app. `pagehide` là
+    // sự kiện cuối còn ghi kịp vào localStorage; cờ `closed` để không ghi hai lần.
+    let closed = false;
+    const recordClosed = () => {
+      if (closed) return;
+      closed = true;
       const closedAt = Date.now();
       recordUxEvent({ type: 'PROFILE_CLOSED', at: closedAt, application_id: applicantId, duration_ms: closedAt - openedAt });
+    };
+    window.addEventListener('pagehide', recordClosed);
+    return () => {
+      window.removeEventListener('pagehide', recordClosed);
+      recordClosed();
     };
   }, [applicantId]);
 
@@ -1433,13 +1446,17 @@ function scoreForOutcome(outcome: string): number | null {
         {/* top must clear BOTH the fixed 64px header and the sticky queue bar
             (76px + 67px ≈ 143px). At top:88 the bar covered the "CV gốc" heading
             entirely — the viewer was on screen but its own title was not. */}
-        {/* A sticky element stops at its container's bottom edge, and the item's
-            bottom is pinned to that edge — so adding padding here makes the panel
-            climb HIGHER, not lower (measured: 71px before padding, -89px after).
-            The only lever that works is making the panel short enough to fit the
-            space that is left at the last criterion; see card height in
-            CVDocumentViewer. */}
-        <Grid item xs={12} md={6} sx={{ position: { md: 'sticky' }, top: { md: 152 }, alignSelf: { md: 'flex-start' }, pb: { md: 4 } }}>
+        {/* A sticky element stops at its container's bottom edge: it can only travel
+            through the gap between its own height and the container's, so at the
+            last criterion its position is `container bottom - item height`, not
+            `top: 152`. Đo trên 1440×900: container kết thúc ở 695px, item cao 606px
+            → item dừng ở 89px và tiêu đề "CV gốc" thành 118px, tức vẫn nằm dưới
+            thanh hàng đợi (hết ở 143px). Trong 606px đó có 32px padding-bottom nằm
+            **bên trong** item dính — khoảng trống chết, chỉ làm item cao thêm và
+            đi được ít hơn. Bỏ nó (cùng việc hạ chiều cao thẻ trong CVDocumentViewer)
+            là hai nguồn duy nhất của phép tính này. Thêm padding vào đây sẽ làm
+            tiêu đề tụt lên, đúng như lần đo trước (−89px), nên đừng thêm lại. */}
+        <Grid item xs={12} md={6} sx={{ position: { md: 'sticky' }, top: { md: 152 }, alignSelf: { md: 'flex-start' } }}>
           <CVDocumentViewer
             cvUrl={cvUrl}
             cvError={cvError}

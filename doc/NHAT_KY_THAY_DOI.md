@@ -9,6 +9,807 @@ nhánh đang làm, (3) push lên nhánh đó. Nhánh chung duy nhất của dự
 `freebuff/1434fda45407dc1a68600843` (nhánh `feature/ux-finish-application` đã được
 bỏ; nội dung của nó nằm trọn trong nhánh chung).
 
+## 2026-11-29 — Bỏ số test ghim ở `AGENTS.md` §1.1 và `scripts/test-db.sh`
+
+**Vấn đề.** Hai chỗ ghim `919 passed` (và `732 passed, 187 skipped`). Số đó lệch
+đúng một test chỉ vì vừa thêm một test, và lần trước còn là 671 — ghim số tuyệt
+đối nghĩa là mỗi lần thêm test lại phải sửa tài liệu, còn ai đọc thấy số khác thì
+tưởng mình dựng DB sai.
+
+**Sửa.** Đổi sang điều kiện kiểm được: **`0 skipped`**. Còn `skipped` nghĩa là DB
+chưa dựng đúng (hoặc `TEST_DATABASE_URL` chưa vào đúng shell, hoặc tên DB không
+kết thúc `_test`) — không phải test hỏng. Giữ môi trường đo (PostgreSQL 16.2 +
+pgvector 0.6.2 của bundle `pgserver`) và ngày đo (2026-11-28), giữ ghi chú CI dùng
+PG 17 + pgvector 0.8.x nên số `passed` có thể lệch, và ghi rõ số test tăng theo
+thời gian nên đừng lấy số cũ làm chuẩn. `EXPECTED_PASSED` trong script bị bỏ hẳn.
+
+**Sửa kèm.** `--help` của script in dải `sed -n '2,22p'` — dải này chạm cả
+`set -euo pipefail` và bốn biến cấu hình, nên đọc help thấy code shell. Thu về
+`2,16p` (hết khối comment đầu file).
+
+**Kiểm đã chạy.** `bash -n scripts/test-db.sh` OK; `bash scripts/test-db.sh
+--help` in đúng khối comment; `bash scripts/test-db.sh --export` in đúng
+`TEST_DATABASE_URL`. `grep` lại hai file: không còn số `passed` ghim nào (chỉ còn
+các số trong câu "đã đi qua 671 → 732 → 919 → …" để giải thích vì sao không ghim).
+
+**Chưa kiểm.** Chưa dựng DB thật rồi chạy `pytest` trong lượt này — thay đổi chỉ
+là văn bản và dải `sed`, không đụng bước tạo DB hay áp migration.
+
+## 2026-11-29 — `ux04-sticky-viewer` + `ux-metrics` RED → GREEN: item dính không đi đủ xa, và event rời hồ sơ mất khi rời cả trang
+
+**UX-04 — nguyên nhân bố cục.** Đo trên 1440×900: cột CV là `position: sticky`
+với `top: 152px`, nhưng sticky chỉ đi được trong khoảng `đáy container − chiều cao
+item`. Container kết thúc ở **695px**, item cao **606px** → item dừng ở **89px**
+(ngay dưới header 64px) và tiêu đề "CV gốc" thành **118px**, tức vẫn nằm dưới
+thanh hàng đợi (hết ở 143px). Nó không "bị che vì top sai" — `top` không bao giờ
+được dùng tới tại tiêu chí cuối.
+
+Trong 606px đó có **32px `padding-bottom` nằm bên trong chính item dính**: khoảng
+trống chết, chỉ làm item cao thêm nên đi được ít hơn. Bỏ nó → tiêu đề lên
+**150px** (qua 143 nhưng chỉ dư 7px). Hạ thêm chiều cao thẻ CV từ `100vh−400px`
+xuống `100vh−440px` → **181px**, dư 38px cho font/zoom khác. Kiểm ngược: trả
+chiều cao thẻ về 500px (giữ đã bỏ padding) thì bài **vẫn xanh** — nên nguyên nhân
+thật là 32px padding; phần hạ thẻ chỉ là dư địa. Trạng thái trước khi sửa (cả hai
+còn nguyên) đo được 118px và assertion đỏ, đúng như lúc bắt đầu lượt này.
+
+**UX-04 — kiểm ngược.** Gỡ cả hai thay đổi → 118px, đỏ ở đúng assertion `got
+118px` (đo đầu lượt). Không đổi assertion nào: ngưỡng 143px giữ nguyên.
+
+**UX-metrics — nguyên nhân.** `PROFILE_CLOSED` chỉ được ghi trong cleanup của
+`useEffect`. Cleanup đó chạy khi React unmount (điều hướng trong app), nhưng
+**không** chạy khi rời **cả trang**: đóng tab, dán URL, bấm Back ra khỏi app.
+Lúc đó context JS bị huỷ trước khi React kịp gọi cleanup, nên mọi lượt rời kiểu
+đó mất event và thời gian ở trong hồ sơ chỉ đếm được khi HR đi vòng trong app —
+lỗi đo thật, không phải lỗi test. Sửa: ghi thêm ở `pagehide` (sự kiện cuối còn
+kịp ghi localStorage), cờ `closed` chống ghi hai lần khi unmount sau đó.
+
+**Kiểm đã chạy.** `npm run type-check` OK; `npm run build` OK;
+`node tests/ux04-sticky-viewer.e2e.cjs` → OK với **181px**;
+`node tests/ux-metrics.e2e.cjs` → OK. Sáu bài xanh khác cũng đi qua trang hồ sơ
+(`sticky-bar-height`, `sticky-review-actions`, `ux02-review`,
+`profile-lazy-panels`, `prefetch-next-profile`, `capabilities`) vẫn PASS sau khi
+đổi bố cục. `node --test tests/test-manifest.test.cjs` → 5/5 pass. Chuyển cả hai
+sang `GREEN`; nhóm RED nay **rỗng**.
+
+**Chưa kiểm.** Job CI thật trên runner; luồng với backend thật (hai bài chỉ mock
+`/v1`); và chưa xem trực quan trang hồ sơ — kết luận "thoát thanh" dựa trên số
+đo DOM (`getBoundingClientRect`) trong trình duyệt headless, không phải ảnh chụp.
+
+## 2026-11-29 — `intake-ui` chuyển RED → GREEN: nút "Ứng tuyển thử nghiệm" không bị chặn, nó đã bị bỏ
+
+**Giả thuyết cần kiểm.** Yêu cầu đặt ra là nút "Ứng tuyển thử nghiệm" bị chặn
+bởi một điều kiện nào đó (route mock thiếu, cờ cấu hình, hay điều kiện dữ liệu).
+Kiểm lại: `grep` toàn `frontend/src` **không có** chuỗi đó — nó chỉ còn trong
+`en.json` và test. `2a7090a` ("xử lý bốn điểm phản hồi sau lượt test đầu") đã bỏ
+nút trên từng tin và chuyển sang bấm cả dòng (`role="button"`, nhãn
+`Xem chi tiết {title}`). Không cờ nào, mock nào hay điều kiện dữ liệu nào bật
+được nút đó — nó không còn tồn tại. Giả thuyết sai, lần thứ ba trong chuỗi này.
+
+**Sửa (test, không nới assertion).** Trỏ về điều khiển đang có: dòng tin
+`Xem chi tiết` ở ngữ cảnh tiếng Việt, `View details` ở ngữ cảnh tiếng Anh — cả
+nhánh tiếng Anh trước đó còn dùng nhãn Việt cho các ô (`Tên tổng hợp`,
+`Gửi hồ sơ thử nghiệm`), trong khi trang đã dịch, nên đổi theo `Synthetic name`
+/ `Send test application`. Ba route mà trang/khung trang thật sự gọi được thêm
+vào mock: `/v1/careers/filters` (gọi khi mount; trước đây rơi vào nhánh 500 và bị
+g ghi vào `errors`), `/v1/notifications` và `/v1/dashboard/work-queue`
+(`AppLayout` hỏi ở mọi trang đã đăng nhập).
+
+**Một chỗ nối thiếu ở CI.** `tests/run-e2e.cjs` spawn từng bài mà **không** đặt
+`HRA_E2E_SYNTHETIC`, và job `frontend-e2e` cũng không — nên chỉ chuyển bài sang
+GREEN là CI đỏ ngay ở dòng guard của bài. Runner nay đặt cờ đó khi spawn (nó đã
+là nơi chỉ nhận server cục bộ dùng một lần), không đổi cấu hình CI.
+
+**Kiểm đã chạy.** `node tests/intake-ui.e2e.cjs` → cả bốn dòng OK (careers retry +
+withdrawal, gmail retry + identity, talent pool, thông báo lỗi theo ngôn ngữ).
+Kiểm ngược: gỡ 3 route mock vừa thêm → đỏ với `Unexpected API: GET
+/v1/careers/filters`, `/v1/notifications`, `/v1/dashboard/work-queue`; trả lại →
+xanh. Chạy đúng đường CI: `node tests/run-e2e.cjs --group green --only intake`
+với `HRA_E2E_SYNTHETIC` **chưa** đặt → `PASS intake-ui.e2e.cjs 10.2s`.
+`node --test tests/test-manifest.test.cjs` → 5/5 pass. Chuyển bài sang `GREEN`
+trong `e2e-manifest.cjs` (RED còn 2 bài). Không đụng mã nguồn nên không chạy lại
+`build`/`type-check` cho lượt này.
+
+**Chưa kiểm.** 2 bài RED còn lại (`ux-metrics`, `ux04-sticky-viewer`); job CI thật
+trên runner; luồng thật với backend (bài chỉ mock `/v1` trong trình duyệt).
+
+## 2026-11-29 — `careers-public` chuyển RED → GREEN: mỗi dòng tin chỉ còn một điều khiển "Xem chi tiết"
+
+**Vấn đề.** Mỗi dòng tin trên `/careers` là một `Box role="button"` có
+`aria-label = t('Xem chi tiết {0}', title)`, bên trong lại là một `Button` MUI
+nhãn `Xem chi tiết`. Playwright so tên theo kiểu **chứa chuỗi**, nên
+`getByRole('button', { name: 'Xem chi tiết' })` khớp cả hai phần tử — đếm ra **2**.
+Đây cũng là lỗi a11y thật: hai điều khiển lồng nhau cùng một hành động, trình
+đọc màn hình đọc hai lần.
+
+**Sửa (ở trang, không sửa assertion).** Nhãn CTA đổi từ `Button` thành `Box
+component="span"` chỉ để nhìn. Điều khiển tương tác duy nhất của dòng vẫn là cả
+thẻ `role="button"`: bấm cả dòng, `Enter`/`Space`, `aria-label` và vùng bấm rộng
+giữ nguyên; bấm đúng vào nhãn đỏ vẫn mở form vì sự kiện nổi lên thẻ (không cần
+`stopPropagation` nữa). Bản tiếng Anh cũng chỉ còn một: `aria-label` dịch thành
+"View details: {title}" nên vẫn khớp `name: 'View Detail'`.
+
+**Một assertion còn lỗi thời.** Dòng chờ heading `Open positions` sau khi chuyển
+sang tiếng Anh: `8728dcc` ("78 khoá không còn trả về tiếng Việt, 30 giá trị trùng
+được tách") đã đổi `"Vị trí đang tuyển dụng"` từ "Open positions" thành
+"Positions hiring now", vì "Open positions" nay thuộc khoá "Vị trí đang mở".
+Assertion đổi sang bản dịch đang dùng — vẫn là "heading phải đổi ngôn ngữ",
+không phải bỏ kiểm.
+
+**Kiểm đã chạy.** `npm run build` OK; `npm run type-check` OK;
+`node tests/careers-public.e2e.cjs` → in dòng OK. Kiểm ngược theo AGENTS §3: gỡ
+sửa trang ra (trả lại `Button`), build lại, chạy bài → đỏ đúng dòng 79 với
+`actual: 2, expected: 1`; trả sửa lại → xanh.
+`node --test tests/test-manifest.test.cjs` → 5/5 pass. Chuyển bài sang `GREEN`
+trong `e2e-manifest.cjs` (RED còn 3 bài).
+
+**Chưa kiểm.** 3 bài RED còn lại (`intake-ui`, `ux-metrics`, `ux04-sticky-viewer`);
+job CI trên runner; luồng thật với backend (bài chỉ mock `/v1`); và chưa xem
+trực quan trang `/careers` sau khi đổi nhãn CTA — chỉ kiểm bằng DOM/roles trong
+trình duyệt headless.
+
+## 2026-11-29 — `test-data-purge-mock` chuyển RED → GREEN: mock đủ 10 route cấu hình AI của `/admin`
+
+**Vấn đề.** `/admin` chỉ render cụm `Tabs` khi `config && options`. Mock của bài
+(patch riêng, không dùng `fixtures/hr-screens.cjs`) trả `{}` cho mọi route lạ, nên
+`active.data.config` là `undefined` → cả cụm `Tabs` không render → tab
+"Dọn dữ liệu test" không tồn tại và `getByRole('tab', …)` hết giờ chờ. Lỗi nằm ở
+mock, không ở trang.
+
+**Sửa.** Thêm 10 route đúng shape thật lấy từ `backend/app/api/admin.py`:
+`ai/active-config` (có `config`), `worker/health`, `ai/options`, `ai/config`,
+`ai/auxiliary-drafts`, `ltr/models`, `ai/bge/route-set`, `ai/ltr/selection`,
+`ai/reranker`, `ai/usage-summary`. Hai chỗ dễ sai: `auxiliary-drafts` và
+`ltr/models` **phải là mảng** vì `auxDrafts.filter(...)` và `ltrModels.map(...)`
+nằm ngoài nhánh `hidden` của tab, trả `{}` là nổ `map is not a function`; còn
+`active-config` phải có `config.provider = 'local'` để trang đi nhánh
+`options.models` / `options.endpoints` chứ không đòi API key.
+
+**Hai lỗi nữa lộ ra sau khi Tabs render được**, cả hai đều là lỗi thật của test/
+trang, không phải chỗ để nới assertion:
+
+1. Bài chờ `getByText(/không tách rời được/)` — câu đó **đã bị gỡ** ở `2958e25`,
+   nơi cảnh báo mở rộng phạm vi đổi sang `scope_note` do máy chủ soạn
+   (`services/test_data_purge.py::_scope_note`: "Phạm vi được mở rộng sang: … khoá
+   ngoại chặn …"). Mock nay trả đúng `scope_note` đó; assertion kiểm tiêu đề UI
+   ghép từ `implied_scopes` + vế lý do trong câu của máy chủ. Không nới: vẫn là
+   hai lần chờ "phải báo ra", chỉ đổi sang câu đang tồn tại.
+2. `data-testid="purge-confirm-input"` nằm trên `FormControl` bọc ngoài nên
+   `fill()` báo "Element is not an `<input>`". Chuyển vào `inputProps` để nó rơi
+   đúng thẻ `<input>` (`TestDataPurge.tsx`).
+
+**Kiểm đã chạy.** `npm run build` OK; `npm run type-check` OK; mock ban đầu để
+nguyên thì bài đỏ đúng chỗ (chờ tab) — đo lại ngay trong lượt này trước khi sửa;
+sau khi sửa: `node tests/test-data-purge-mock.e2e.cjs` → `purge e2e: OK`;
+`node --test tests/test-manifest.test.cjs` → 5/5 pass (gồm ràng buộc "nhóm xanh
+phải được CI gọi thật"). Chuyển bài sang `GREEN` trong `e2e-manifest.cjs`, RED
+còn 4 bài.
+
+**Chưa kiểm.** 4 bài RED còn lại (`careers-public`, `intake-ui`, `ux-metrics`,
+`ux04-sticky-viewer`); job CI (chạy trên runner khác); test backend cần DB; và
+luồng thật với backend — bài này chỉ mock `/v1` trong trình duyệt, nên nó chứng
+minh giao diện phản ứng đúng với shape đã mock, **không** chứng minh
+`/admin/test-data/*` của máy chủ chạy đúng.
+
+## 2026-11-28 — Soát 5 bài e2e RED: không bài nào thiếu `/v1/notifications`, mỗi bài một nguyên nhân khác
+
+**Giả thuyết cần kiểm.** Yêu cầu đặt ra là "5 bài RED chết vì
+`fixtures/hr-screens.cjs` thiếu route `/v1/notifications`". Kiểm lại thì fixture
+dùng chung **đã có** route đó từ `df9a63c` (`hr-screens.cjs:433`, trả
+`{ items: [], unread_count: 0 }`), cùng `work-queue` (429) và
+`duplicate-signals` (445). Cả 5 bài trong RED cũng không dùng fixture chung —
+mỗi bài tự `context.route('**/v1/**')`. Nên giả thuyết sai; sửa fixture không
+làm bài nào xanh.
+
+**Đo lại nhóm đỏ** (Next 15.5.29 đã build, cổng 3100, Chromium headless shell):
+**0/5 xanh, 71,7s**. Năm nguyên nhân, đo bằng cách chạy từng bài và probe trang:
+
+| Bài | Lỗi thật | Nguyên nhân |
+| --- | --- | --- |
+| `careers-public` | `TimeoutError` chờ heading `Vị trí đang tuyển dụng` | trang gọi thêm `/v1/careers/filters`; mock trả `{}` → `filters.job_families` là `undefined` → `undefined.filter` → trang trắng |
+| `test-data-purge-mock` | `TimeoutError` chờ tab `Dọn dữ liệu test` | tab nằm trong `config && options` của `/admin`; mock trả `{}` nên `active.data.config` là `undefined` → cả cụm `Tabs` không render |
+| `intake-ui` | `TimeoutError` chờ nút `Ứng tuyển thử nghiệm` | nút không xuất hiện, kể cả khi đặt `HRA_E2E_SYNTHETIC=1` |
+| `ux-metrics` | `AssertionError: leaving the profile records the leave event` | sự kiện rời hồ sơ không được ghi |
+| `ux04-sticky-viewer` | `AssertionError: … got 118px` | tiêu đề CV không thoát thanh dính 143px |
+
+**Đã sửa một chỗ, đúng loại "mock thiếu route".** `careers-public` gọi
+`/v1/careers/filters` (`app/careers/page.tsx:84`) mà mock của bài không trả lời,
+rơi vào nhánh cuối `json({})`. Thêm route trả `{ employment_types: [],
+job_families: [] }` vào `installCareersApi` — **không sửa assertion nào**. Kết
+quả: trang hết trắng, đi được tới bước kiểm ngôn ngữ.
+
+Nhưng bài đó **vẫn đỏ**, vì lý do khác và thật: trang render **2** phần tử khớp
+`getByRole('button', { name: 'Xem chi tiết' })` — thẻ nghề nghiệp là `DIV
+role=button` với `aria-label` "Xem chi tiết {title}" (`careers/page.tsx:241`)
+lồng một `BUTTON` cùng nhãn (dòng 263). Đây là lỗi a11y của trang (điều khiển
+tương tác lồng nhau), không phải lỗi mock. Muốn xanh phải sửa trang (bỏ một
+trong hai) hoặc nới assertion — cả hai đều ngoài phạm vi một sửa mock, nên
+**không làm**. Lý do trong RED đã cập nhật theo đúng lỗi quan sát được.
+
+**Không bài nào được chuyển sang GREEN.** RED vẫn 5, GREEN vẫn 38.
+
+**Đã chẩn đoán, chưa sửa** (mỗi cái là một việc riêng, không phải một route):
+`test-data-purge-mock` cần mock `/v1/admin/ai/active-config` (có `config`),
+`/v1/admin/ai/options`, `/v1/admin/worker/health`, `/v1/admin/ai/config`,
+`/v1/admin/ai/auxiliary-drafts`, `/v1/admin/ltr/models`,
+`/v1/admin/ai/bge/route-set`, `/v1/admin/ai/ltr/selection`,
+`/v1/admin/ai/reranker`, `/v1/admin/ai/usage-summary` — thiếu `route_set`,
+`selection`, `config` là trang nổ hoặc ẩn tab. `intake-ui` cần xem vì sao nút
+"Ứng tuyển thử nghiệm" không render. `ux-metrics` và `ux04-sticky-viewer` là lỗi
+hành vi/bố cục thật, không liên quan mock.
+
+**Chưa kiểm.** Chưa chạy lại `npm run test:e2e:green` sau khi sửa `careers-public`
+— thay đổi chỉ thêm một nhánh route vào mock của một bài đang RED, không ảnh
+hưởng nhóm xanh, nhưng chưa đo lại để nói chắc.
+
+## 2026-11-28 — Đồng bộ số test backend ở `AGENTS.md` và `scripts/test-db.sh`: 919 / 187
+
+**Vấn đề.** Hai chỗ người mới đọc trước khi chạy test vẫn ghi số cũ: `AGENTS.md`
+§1.1 (`# kỳ vọng: 671 passed`) và tiêu đề §1.1 (`174 skipped`). `scripts/test-db.sh`
+đã được sửa trước đó nhưng ghim **918**, trong khi lượt sửa ngay sau đó thêm một
+test nên số thật là **919** — tức chính bản sửa cũng đã lệch. Người chạy thấy số
+khác tài liệu sẽ tưởng mình dựng DB sai hoặc tưởng thiếu test.
+
+**Số đo, ngày 2026-11-28, PostgreSQL 16.2 + pgvector 0.6.2 của bundle `pgserver`
+(`scripts/local-pg.sh`), DB trắng do `scripts/test-db.sh` dựng:**
+
+| Trạng thái | Kết quả |
+| --- | --- |
+| Đã export `TEST_DATABASE_URL` | **919 passed, 0 skipped** |
+| Chưa export (hoặc tên DB không kết thúc `_test`) | **732 passed, 187 skipped** |
+
+187 là số test **cần** DB, không phải test hỏng — đó là con số phải thấy khi quên
+dựng DB, nên tiêu đề §1.1 nay ghi 187 thay vì 174.
+
+**Sửa.** `AGENTS.md` §1.1: tiêu đề `174 skipped` → `187 skipped`, dòng lệnh
+`671 passed` → `919 passed`, thêm bảng hai trạng thái kèm môi trường đo và câu
+"số cũ 671 là của thời ít test hơn". `scripts/test-db.sh`: `EXPECTED_PASSED`
+918 → 919, tiêu đề file `174 integration test` → `187`, comment nói thêm trường
+hợp không có DB (`732 passed, 187 skipped`), và dòng in cuối ghi ngày đo.
+
+Cả hai file vẫn giữ câu "CI dùng PostgreSQL 17 + pgvector 0.8.x nên số có thể
+lệch; khi lệch thì log job `backend-integration` là chuẩn" — để không ai lấy số
+của máy áp cho CI.
+
+**Kiểm.** `bash -n scripts/test-db.sh` sạch; chạy lại phần cuối script in ra đúng
+`Kỳ vọng: 919 passed, 0 skipped` kèm môi trường đo. `grep 671` trong hai file chỉ
+còn ở hai câu giải thích lịch sử (cố ý giữ). Hai con số 919 và 732/187 đều là kết
+quả chạy thật trong lượt này, không suy đoán.
+
+**Chưa kiểm.** Chưa chạy trên CI (PG 17 + pgvector 0.8.x) nên **chưa biết** số ở
+đó là bao nhiêu — vì vậy tài liệu chỉ định log CI làm chuẩn. Các tài liệu khác
+còn nhắc 671 (`doc/PLAN_4_AGENT.md`, `doc/TICKETS_AGENT.md`,
+`doc/CHECKLIST_DEPLOY_LAN_DAU.md`, `doc/RA_SOAT_*.md`) **không** sửa trong mục
+này: chúng là ghi chép tại thời điểm của chúng, không phải hướng dẫn chạy test.
+
+## 2026-11-28 — Soát nhiễm trạng thái giữa hai lần chạy: chỉ `audit_events` còn nhiễm
+
+**Vấn đề.** Commit `b84d617` đã sửa một ca nhiễm (`app_settings` giữ
+`deadline_soon_days = 14` sau khi test PATCH), nhưng đó là ca *tình cờ gặp*: chạy
+hai lần liền trên cùng DB thì đỏ, chứ không có cách nào biết còn bảng nào khác
+đang giữ trạng thái. Cần soát có hệ thống, và ghi lại đã soát bảng nào để lần sau
+không soát lại từ đầu.
+
+**Cách soát.** Chạy **toàn bộ** suite backend 4 lượt liên tiếp trên **cùng một DB**
+(`hra_fixnum_test`, cổng 55441, không dựng lại giữa các lượt). Sau mỗi lượt, chụp
+cả 68 bảng của `app_private`, `auth`, `public`: số dòng + md5 của toàn bộ nội dung
+sau khi **che các cột `uuid` và thời gian** — nếu không che, mọi bảng đều "đổi"
+mỗi lượt chỉ vì id và `created_at` mới, và phép so sánh thành vô dụng. Với những
+bảng còn khác, dump từng dòng (vẫn che cột biến động) rồi đọc giá trị thật để
+tách "giá trị sinh mỗi lượt" khỏi "trạng thái mang sang". Cũng soát `pg_sequences`:
+chỉ **một** sequence có giá trị (`app_private.audit_event_chain_seq`).
+
+**Kết quả soát 68 bảng.**
+
+| Nhóm | Số bảng | Kết luận |
+| --- | --- | --- |
+| Không đổi cả số dòng lẫn giá trị | 58 | sạch |
+| Chỉ đổi ở cột sinh mỗi lượt | 9 | sạch (xem cột gây đổi bên dưới) |
+| Nhiễm thật | 1 | `audit_events` |
+
+Số dòng **không đổi** ở mọi bảng qua cả 4 lượt — không bảng nào tích luỹ dữ liệu;
+nếu chỉ so số dòng thì sẽ kết luận sai là không có nhiễm, nên phải so cả giá trị.
+
+9 bảng "đổi mà sạch", kèm cột gây đổi (đều là giá trị sinh ngẫu nhiên mỗi lượt):
+
+| Bảng | Cột đổi giữa hai lượt |
+| --- | --- |
+| `ai_auxiliary_config_drafts` | `api_key_ciphertext` (Fernet, IV ngẫu nhiên), `model_version` |
+| `ai_configuration_versions` | `api_key_ciphertext`, `fallback_config_ids` (uuid) |
+| `bge_route_sets` | `route_config_ids` (uuid) |
+| `deletion_events` | `application_opaque_id` (sha256 của application id) |
+| `ltr_managed_selections` | `model_version`, `artifact_sha256` |
+| `ltr_model_review_events` | `model_version`, `artifact_sha256` |
+| `ltr_model_versions` | `model_version`, `artifact_sha256` |
+| `positions` | `position_code` (uuid) |
+| `talent_pool_consents` | `token_hash` (token ngẫu nhiên) |
+
+Bảng thứ 10 có đổi giá trị là `audit_events` (`event_hash`, `previous_event_hash`
+băm cả `event_id`/`created_at` nên luôn khác), nhưng nó không sạch: xem ngay dưới.
+
+**Bảng nhiễm thật: `app_private.audit_events`.** Không phải dòng dữ liệu — dòng bị
+xoá đúng — mà là **sequence** `app_private.audit_event_chain_seq`. Fixture dùng
+`TRUNCATE app_private.positions CASCADE`; CASCADE xoá `audit_events` (nó có FK tới
+`positions`), nhưng PostgreSQL chỉ đặt lại sequence của bảng được truncate **trực
+tiếp**, không đặt lại sequence của bảng bị xoá qua cascade. Trigger
+`set_audit_event_hash` luôn `nextval`, nên event đầu tiên của lần chạy sau nối
+tiếp số của lần trước — **đo được 2998, 3000 ở lượt trước và 3748, 3750 ở lượt
+sau**. Không test nào đỏ vì chưa test nào ghim số này, nhưng chuỗi hash "mới"
+không còn bắt đầu ở số nhỏ, và mọi phép kiểm dựa vào `chain_sequence` (đối chiếu
+`previous_event_hash`, đếm event của một ca) sẽ phụ thuộc vào việc đã chạy bao
+nhiêu lượt trước đó.
+
+**Sửa.** Thêm `RESTART IDENTITY` vào đúng ba fixture có truncate kéo theo
+`audit_events`:
+
+- `backend/tests/test_phase1_integration.py` — fixture `seed` (positions CASCADE)
+- `backend/tests/test_interviews_list_permissions_db.py` — fixture `calendar` (positions CASCADE)
+- `backend/tests/test_accounts.py` — `reset_disposable_database` (auth.users CASCADE; `audit_events` cũng có FK tới `auth.users`)
+
+Cú pháp phải là `TRUNCATE … RESTART IDENTITY CASCADE`, **không** phải
+`… CASCADE RESTART IDENTITY` (sai thứ tự là lỗi cú pháp).
+
+**Test ghim.** `test_audit_chain_restarts_after_fixture_clears_audit_events` trong
+`test_phase1_integration.py` khẳng định sau fixture: sequence ở trạng thái đã đặt
+lại (`last_value = 1`, `is_called = false`), event thử có `previous_event_hash
+IS NULL` và `chain_sequence <= 2`. Không khẳng định `== 1` vì cột có DEFAULT
+`nextval` **và** trigger cũng `nextval` — một INSERT tiêu hai số (đã ghim ở
+`test_test_data_purge.py`), nên event đầu là 2 khi DEFAULT còn, là 1 khi luồng
+purge đã gỡ DEFAULT.
+
+**Kiểm ngược.** Gỡ `RESTART IDENTITY` khỏi fixture `seed` rồi chạy riêng test:
+**đỏ** với `assert (2, True) == (1, False)` — tức sequence nối tiếp thay vì đặt
+lại. Khôi phục thì **xanh 2 lượt liền** trên cùng DB.
+
+**Kết quả toàn bộ suite trên cùng DB `hra_fixnum_test` (không dựng lại):**
+
+| Lượt | Kết quả |
+| --- | --- |
+| 1–4 (trước khi sửa) | 918 passed mỗi lượt |
+| 5 (sau khi sửa, có test mới) | **919 passed, 118,01s** |
+| 6 (lượt liền sau, cùng DB) | **919 passed, 126,39s** |
+
+Sau khi sửa, `audit_events` vẫn còn trong nhóm "đổi giá trị" nhưng chỉ vì
+`event_hash` băm cả `event_id`/`created_at`; số chuỗi thì đã đúng: lượt cuối có
+`chain_sequence` 2 và 4, `previous_event_hash` của event đầu là `NULL`.
+
+**68 bảng đã soát** (`app_private` 67 bảng + `auth.users`):
+
+```
+account_initialization, ai_auxiliary_config_drafts, ai_configuration_versions,
+ai_policy_versions, ai_runtime_controls, app_settings, application_documents,
+application_identities, application_private_notes, application_retention_cases,
+application_status_events, applications, assessment_policy_versions, assessment_runs,
+audit_events, bge_route_sets, careers_intake_receipts, criteria_approval_events,
+criteria_items, criteria_versions, criterion_assessment_results, cv_batch_items,
+cv_batches, cv_chunk_embeddings, deletion_events, deletion_jobs, departments,
+document_processing_runs, duplicate_signals, evidence_items, gmail_test_messages,
+hr_criterion_reviews, interview_notifications, interview_participants, interviews,
+jd_versions, job_families, llm_usage_attempts, ltr_managed_selections,
+ltr_model_review_events, ltr_model_versions, operation_recovery_events, operations,
+position_access_grants, position_assignments, position_create_requests,
+position_status_events, positions, profile_facts, profile_versions, ranking_items,
+ranking_runs, reranker_selections, retention_policy_versions, rubric_template_items,
+rubric_template_versions, rubric_templates, scorecard_reopen_events,
+shortlist_feedback, shortlist_scorecard_criteria, shortlist_scorecards,
+shortlist_share_items, shortlist_shares, talent_pool_consents,
+talent_pool_demo_consents, user_profiles, user_role_assignments, auth.users
+```
+
+**Chưa kiểm.** (1) Chưa chạy trên CI (PG 17 + pgvector 0.8.x) — số test và hành vi
+`RESTART IDENTITY` ở đó chỉ suy ra từ tài liệu PostgreSQL, chưa đo. (2) Phép soát
+chỉ thấy trạng thái **lộ ra qua dữ liệu trong DB**: một bảng giữ nguyên giá trị
+nhưng đổi *ý nghĩa* (ví dụ cờ "đã xử lý" mà không test nào đọc) sẽ không bị phát
+hiện. (3) Trạng thái ngoài DB — file trong `LOCAL_STORAGE_PATH` (mỗi test dùng
+`tmp_path`), hàng đợi/Redis/LLM giả lập — không nằm trong phép soát này. (4) Bảng
+thêm sau này không tự động được soát; muốn soát lại thì chạy hai lượt liền trên
+cùng DB và so fingerprint đã che cột `uuid`/thời gian như mô tả ở trên.
+
+## 2026-11-28 — `scripts/test-db.sh` in "kỳ vọng 671 passed": số cũ, và không nói đo trên DB nào
+
+**Vấn đề.** Dòng cuối của `scripts/test-db.sh` — dòng người chạy đọc ngay trước
+khi gõ `pytest` — ghi cứng `671 passed`. Bộ test backend nay là **918**. Một
+người dựng DB trắng, thấy `918 passed, 0 skipped` sẽ tưởng mình dựng sai (có thể
+đi tìm DB khác, hoặc tệ hơn là bỏ qua `skipped`), trong khi thực ra mọi thứ
+đúng. Con số cũ nằm lại vì nó không gắn với thứ gì kiểm được: không ai sửa nó
+khi thêm test, và nó không nói mình đo ở đâu — PG 16.2 cục bộ hay PG 17 trên CI
+cũng có thể lệch số.
+
+**Sửa.** Đưa số thành hằng `EXPECTED_PASSED=918` ở đầu script (một chỗ để sửa,
+có comment nói rõ sửa khi nào), và in kèm **môi trường đã đo**: DB trắng do
+chính script tạo, PostgreSQL 16.2 + pgvector 0.6.2 của bundle `pgserver`
+(`scripts/local-pg.sh`), cục bộ. Thêm một câu: CI chạy PG 17 + pgvector 0.8.x
+nên số có thể lệch, khi hai bên khác nhau thì **log job `backend-integration`
+là chuẩn**, không phải dòng này. Không đổi hành vi dựng DB: cùng migration,
+cùng bỏ qua `00035`, cùng chặn host/tên DB.
+
+**Kiểm.** Dựng lại từ `/tmp` trắng: `bash scripts/local-pg.sh --port 55441
+--name hra_fixnum_test` (tạo venv, bundle PG 16.2, hai shim extension, DB, áp
+migration), rồi `pytest backend/tests -q` với `TEST_DATABASE_URL` trỏ vào DB đó
+→ **918 passed, 22 warnings, 0 skipped, 143,08s**. Đúng bằng số in ra, nên dòng
+kỳ vọng nay kiểm ngược được: sửa `EXPECTED_PASSED` thành số khác là thấy ngay
+nó lệch với lần chạy thật. `bash -n scripts/test-db.sh` sạch; chạy lại phần
+cuối script in ra đúng 918.
+
+**Chưa kiểm.** Chưa chạy lại trên CI (PG 17 + pgvector 0.8.x) nên **chưa biết**
+CI ra đúng 918 hay lệch — vì vậy dòng mới nói rõ log CI là chuẩn. `AGENTS.md`
+§1.1 (dòng 32) vẫn ghi "kỳ vọng: 671 passed"; mục này **không** sửa file đó —
+cần người điều phối đồng ý vì nó là quy ước chung của 4 agent.
+
+## 2026-11-28 — Sáu bài e2e đỏ vì mock riêng thiếu route của khung trang
+
+**Vấn đề.** Nhóm RED của `tests/e2e-manifest.cjs` có 6 bài đỏ cùng một lý do:
+mock của chúng trả 500 cho `/v1/notifications`, `/v1/dashboard/work-queue` và
+`/v1/positions/p1/duplicate-signals`. Ba route này không thuộc trang mà bài kiểm
+— chúng do `AppLayout` (chuông thông báo, thẻ hàng đợi việc) và màn danh sách ứng
+viên gọi ngay khi mount. Test đếm mọi request ngoài danh sách là lỗi, nên một
+route mới của khung trang làm đỏ cả một nhóm không liên quan.
+
+Điểm dễ chẩn đoán sai: fixture dùng chung `tests/fixtures/hr-screens.cjs` **đã**
+có hai route đầu (từ `df9a63c`). Sáu bài này không dùng `installMockApi` — mỗi
+bài tự `context.route('**/v1/**')` với danh sách route riêng, nên sửa fixture
+chung không mở khoá được gì. Phải sửa đúng mock của từng bài.
+
+**Sửa.** Thêm route trả **dữ liệu rỗng** vào mock riêng của từng bài:
+`{ items: [], unread_count: 0 }` cho `/v1/notifications`, `[]` cho
+`/v1/dashboard/work-queue` và `/v1/positions/p1/duplicate-signals`. Không đổi
+một assertion nào, không nới điều kiện nào: các bài vẫn khẳng định
+`unexpected == []`, nên route biến mất là đỏ lại ngay.
+
+**Kết quả `npm run test:e2e -- --group red`** (Next 15.5.29 dựng bằng
+`npm run build`, cổng 3100, Chromium headless shell 156):
+
+| Trước khi sửa | Sau khi sửa |
+| --- | --- |
+| 0/11 xanh, 122,4s | **6/11 xanh, 5 đỏ, 123,4s** |
+
+6 bài xanh: `a11y-mock`, `applicants-large-list-mock`, `draft-back-guard-mock`,
+`retention-ui`, `shortlist-filter-mock`, `shortlist-workspace-mock`. 5 bài còn
+đỏ giữ nguyên lý do cũ (`careers-public`, `test-data-purge-mock`, `intake-ui`,
+`ux-metrics`, `ux04-sticky-viewer`) — không đụng vào.
+
+**Manifest.** 6 bài chuyển từ RED sang GREEN, danh sách GREEN sắp theo tên
+(32 → **38 bài**); RED còn 5 dòng. `npm run test:unit` = **237 pass** (gồm 5 test
+canh manifest: file nào cũng có trong manifest, không khai file ma, không khai
+trùng nhóm, và CI thật sự gọi nhóm xanh).
+
+**Nhóm xanh (CI chạy đúng nhóm này).** `npm run test:e2e:green` = **38/38 xanh,
+328,0s** trên cùng server vừa build — 6 bài mới không những xanh riêng lẻ mà còn
+xanh khi chạy chung nhóm.
+
+**Kiểm ngược.** Chính là lần chạy "trước khi sửa" ở bảng trên: gỡ route thì bài
+đỏ đúng ở dòng `unexpected == []` với tên route vừa gỡ, nên test kiểm đúng thứ
+nó nói chứ không phải xanh vì bị nới.
+
+**Chưa kiểm.** Chưa chạy trên Chromium của CI (job `frontend-e2e` cài bằng
+`--with-deps`); máy này thiếu thư viện hệ thống nên Chromium chạy bằng
+`LD_LIBRARY_PATH` trỏ tới các gói giải nén trong `/tmp` — nếu CI đỏ, nghi thứ tự
+này trước.
+
+## 2026-11-27 — Nhiễm trạng thái giữa hai lần chạy: `seed` phải đặt lại ngưỡng HR
+
+**Vấn đề.** `test_hr_settings_round_trip_and_reach_the_work_queue` PATCH
+`deadline_soon_days` thành 14 rồi khẳng định `previous_value == 7` và
+"với ngưỡng 7 thì chưa có việc" — nhưng nó **không trả ngưỡng về 7**. Fixture
+`seed` chỉ truncate `app_private.positions` và `departments`; `app_settings` không
+nằm trong CASCADE của bảng nào nên giá trị 14 sống sót sang lần chạy sau trên
+cùng DB. Lần thứ hai đỏ ngay ở `assert deadline_items() == []`, và thông điệp
+không hề nói "DB bẩn" nên rất dễ bị đọc thành lỗi flaky.
+
+Vì sao không ai thấy: mỗi lần chạy thường dựng DB mới (`scripts/test-db.sh` từ
+chối tạo lại DB đã có), còn CI luôn có container trắng. Chỉ khi chạy lại trên
+**cùng** DB — đúng thứ vừa làm được nhờ `scripts/local-pg.sh` — lỗi mới lộ.
+
+**Sửa.** Trong fixture `seed`: đặt lại hai dòng về giá trị migration 00033 đã seed
+(7) bằng upsert `ON CONFLICT ... DO UPDATE SET value_int = 7, updated_by = NULL`.
+Chọn upsert chứ không `TRUNCATE app_private.app_settings`:
+
+* TRUNCATE cũng làm test xanh (vì `load_settings` tự trả mặc định từ code khi bảng
+  rỗng), nhưng khi đó phép kiểm "mặc định đọc lên **từ migration**, không phải
+  hằng số trong code" vẫn xanh mà **không còn chứng minh điều nó nói** — đúng kiểu
+  test yếu đi trong im lặng.
+* Upsert giữ nguyên dòng do migration tạo, chỉ trả giá trị về mặc định, nên cả hai
+  phép kiểm đều đúng nghĩa.
+
+**Kiểm ngược (cùng một DB, cổng 55441).** DB đang ở trạng thái bẩn
+(`deadline_soon_days = 14`):
+
+| Lần chạy | Có dòng đặt lại | Kết quả |
+| --- | --- | --- |
+| 1 | có | **1 passed** |
+| 2 | có | **1 passed** |
+| 1 | gỡ dòng (ngưỡng đặt tay về 7) | 1 passed — và để lại 14 |
+| 2 | gỡ dòng | **1 failed**: `assert ['POSITION_DEADLINE_SOON'] == []` |
+
+Gỡ dòng sửa là đỏ, giữ dòng là xanh — test kiểm đúng thứ nó nói.
+
+**Đã chạy (cùng DB, không dựng lại).** `pytest backend/tests/test_phase1_integration.py`
+**3 lần liên tiếp: 94 passed** mỗi lần (81,9s / 72,6s / 68,8s); sau đó
+`pytest backend/tests -q` = **918 passed**; `ruff --select F` trên file vừa sửa:
+All checks passed. Đọc lại bảng sau khi chạy: cả hai ngưỡng = 7.
+
+**Chưa kiểm.** Mới soát `app_settings`. Chưa rà các bảng khác mà fixture không
+truncate và test có ghi (`ai_runtime_controls` được fixture bật/tắt lại,
+`llm_usage_attempts` được truncate tại chỗ trong một test) — nếu còn bảng nào giữ
+trạng thái thì triệu chứng sẽ y hệt và cách tìm cũng y hệt: chạy hai lần trên cùng
+DB. `scripts/test-db.sh` vẫn in "kỳ vọng 671 passed" (số cũ, thực tế 918).
+
+## 2026-11-27 — `scripts/local-pg.sh`: dựng PostgreSQL cục bộ bằng một lệnh
+
+**Vấn đề.** Bước dựng PostgreSQL để chạy integration test chỉ nằm trong đầu người
+vừa làm: cài `pgserver`, tìm bundle `pginstall`, tự viết hai file extension shim,
+`initdb`, `pg_ctl` với cổng riêng, rồi mới gọi `scripts/test-db.sh`. `/tmp` không
+sống qua archive, nên phiên sau mất trắng và phải mò lại — mò sai một bước thì
+triệu chứng rất khó đọc (Chromium báo thiếu font, test báo "Target page closed",
+psql báo thiếu extension…).
+
+**Script làm gì.** `bash scripts/local-pg.sh [--port 55433] [--name hra_agent_test]`
+— bốn bước, mỗi bước kiểm trước khi làm:
+
+1. Venv + `pgserver`: bundle PostgreSQL tự chứa, không cần root, không đụng
+   PostgreSQL hệ thống (`/tmp/venv` mặc định).
+2. Hai **shim extension** thuần SQL, kèm chú thích vì sao chúng trung thực:
+   - `uuid-ossp`: `uuid_generate_v4()` → `gen_random_uuid()` của core (cùng là
+     UUID v4 ngẫu nhiên; bundle không có libuuid).
+   - `pgcrypto`: `digest(data, algo)` trên `sha256/sha384/sha512/sha224/md5` của
+     core. PG 16 buộc pgcrypto phải có OpenSSL, mà máy chỉ có header OpenSSL 3.5
+     (của Node) lệch ABI với libcrypto 3.0.13 — không dựng được bản thật. Cùng
+     thuật toán, cùng byte đầu ra, nhưng **không** có `crypt()`/`pgp_sym_encrypt()`;
+     nếu migration sau này cần chúng thì shim không đủ.
+3. `initdb` + `pg_ctl` trên cổng riêng theo agent, socket riêng, log riêng; chờ
+   `pg_isready` thay vì `sleep` mù.
+4. Giao phần schema cho `scripts/test-db.sh` — vẫn là nguồn duy nhất của role
+   stub, `schema auth` và danh sách migration (không chép sang đây).
+
+`--stop` tắt server, giữ dữ liệu. Chạy lại khi server đang chạy thì chỉ tạo DB mới,
+không khởi động lại và không ghi lại shim.
+
+**Khác biệt với CI (PG 17 + `pgvector/pgvector:pg17`).** Ghi ở đầu script:
+
+| | Máy (script này) | CI |
+| --- | --- | --- |
+| PostgreSQL | **16.2** (bundle `pgserver`, wheel tự chứa) | **17** (service container) |
+| pgvector | **0.6.2** (dựng sẵn trong bundle) | **0.8.x** |
+| contrib (`uuid-ossp`, `pgcrypto`) | không có → shim SQL | có thật |
+| socket / auth | tự đặt `-k /tmp/pgsock`, `auth=trust`, chỉ `127.0.0.1` | service mặc định |
+| locale | `C` (initdb) | mặc định image |
+
+Hệ quả thực tế: test nào dựa vào cú pháp/opclass mới của pgvector ≥ 0.7 có thể
+xanh trên CI mà đỏ ở máy (hoặc ngược lại); test nào dựa vào `crypt()` sẽ đỏ ở máy
+vì shim không có. Khi nghi ngờ thì CI là chuẩn.
+
+**Đã đo, từ `/tmp` trắng** (venv mới `/tmp/pgscript-venv`, data mới
+`/tmp/pgscript-data`, cổng 55441):
+
+- dựng xong DB trong một lần chạy (pip tải bundle, initdb 16.2, 2 shim, migration);
+- `pytest backend/tests -q` trên DB đó: **918 passed, 0 skipped** (118,76s);
+- chạy lại khi server đang chạy → tạo DB thứ hai, không khởi động lại;
+- `--stop` → `server stopped`; chạy lại → tự `pg_ctl start` và tạo DB thứ ba.
+
+**Chưa kiểm.** Chưa chạy trên macOS/Windows (script dùng `bash`, `awk`, `seq`).
+Lần đầu cần mạng để `pip install pgserver`; máy không có mạng thì phải chép bundle
+sẵn. `pgserver` bản mới có thể đổi bundle/đường dẫn — script thoát với thông báo
+rõ nếu không thấy `pg_ctl`. Nhánh lỗi "server đang chạy ở cổng khác" mới chỉ được
+viết, chưa dựng lại để thử. `AGENTS.md` §1.1 vẫn ghi "671 passed" (số cũ, thực tế
+918) — sửa ở lần đụng file đó, không gộp vào đây.
+
+## 2026-11-27 — 45 bài e2e: 15 bài không ai chạy, và một job CI chỉ chạy nhóm đang xanh
+
+**Vấn đề đo được.** `frontend/tests` có **45 file `*.e2e.cjs`**. Đọc `package.json`
+bằng máy: **15 file không được script nào nhắc tới** (con số 13 trong yêu cầu là
+đếm thiếu — đo lại ra 15: `by-criterion-confirm-all`,
+`by-criterion-double-confirm`, `careers-demo`, `criterion-queue`,
+`duplicate-compare`, `finish-direct-advance`, `mandatory-fail-finish`,
+`measure-review-loop`, `prefetch-next-profile`, `profile-lazy-panels`,
+`review-auto-advance`, `review-double-confirm`, `sticky-bar-height`,
+`sticky-review-actions`, `test-data-purge-mock`). `test-manifest.test.cjs` chỉ
+canh `*.test.cjs`, nên không ai thấy. CI cũng **không có job e2e nào**.
+
+**Cách sửa — ba mảnh.**
+
+1. `tests/e2e-manifest.cjs`: danh sách duy nhất của cả 45 bài, chia **xanh / đỏ /
+   cần stack thật**, mỗi bài đỏ có lý do đã quan sát (không phải "chắc là flaky").
+2. `tests/run-e2e.cjs` + `npm run test:e2e` (cả bộ) và `npm run test:e2e:green`
+   (đúng nhóm CI chạy). Mỗi bài một tiến trình riêng, có trần thời gian, in
+   `PASS`/`FAIL` từng file, kết thúc bằng `x/45 xanh, y đỏ` và exit code thật.
+   Runner kiểm server một lần trước khi chạy để không đẻ ra 32 lỗi giả
+   "Target page has been closed".
+3. Job `frontend-e2e` trong `.github/workflows/ci.yml`: cài Chromium khớp
+   `playwright-core` (`npx playwright-core install --with-deps chromium`), build,
+   dựng `next start` và chờ tới khi trả lời, rồi chạy **chỉ nhóm xanh**.
+
+**Không sửa test nào để làm xanh.** 11 bài đỏ nằm nguyên trong nhóm RED kèm lý do:
+nhóm lớn nhất (5 bài) chết vì fixture mock trong `fixtures/hr-screens.cjs` thiếu
+`/v1/notifications` — header gọi endpoint đó ở mọi trang đã đăng nhập; sửa một
+chỗ trong fixture sẽ mở khoá cả nhóm. Còn lại: `retention-ui` đếm request và coi
+`/v1/notifications` + `/v1/dashboard/work-queue` là bất thường; `careers-public`,
+`test-data-purge-mock`, `intake-ui` timeout chờ phần tử; `ux-metrics` sai ở
+"leaving the profile records the leave event"; `ux04-sticky-viewer` đo tiêu đề CV
+118px trong khi thanh dính 143px. Hai bài cần stack thật (`careers-demo`,
+`synthetic-ui`) không thể chạy bằng mock.
+
+**Đo lại bằng runner, không bằng niềm tin.**
+
+| Nhóm | Kết quả | Thời gian |
+| --- | --- | --- |
+| xanh (`npm run test:e2e:green`) | **32/32 xanh** | 201,7s |
+| đỏ (`--group red`) | **0/11 xanh, 11 đỏ**, exit 1 | 109,8s |
+
+**Kiểm ngược manifest test** (2 lần, mỗi lần phục hồi rồi chạy lại):
+xoá một file khỏi manifest → `moi file e2e deu co trong e2e-manifest` đỏ; đổi
+bước CI `npm run test:e2e:green` thành `echo skipped` → `nhom e2e xanh phai duoc
+CI goi that` đỏ. Phục hồi: 5/5 xanh.
+
+**Đã chạy.** `test:unit` **237 pass** (234 cũ + 3 test manifest mới);
+`test:i18n` 6 pass; `test:e2e:green` 32/32; `test:e2e --group red` báo đúng 11 bài.
+
+**Chưa kiểm.** Job CI **chưa chạy thật** trên GitHub (mới kiểm cú pháp YAML bằng
+mắt và bằng test canh chuỗi lệnh) — lần push đầu sẽ là lần chạy đầu. Runner ở
+máy chạy Chromium 156 (headless shell) với thư viện/font cài trong `/tmp`, còn CI
+cài Chromium bằng `--with-deps`; chênh lệch môi trường đó chỉ lộ ra ở job thật.
+`npm run test:e2e` (cả bộ) **chưa chạy một lượt trọn vẹn**: 2 bài cần stack thật
+sẽ đỏ, và 11 bài đỏ đã đo riêng.
+
+## 2026-11-27 — Từ điển i18n: 78 khoá trả về tiếng Việt, 30 giá trị trùng, và hai test chặn
+
+**Vấn đề.** `test:i18n` chỉ kiểm *có entry*, không kiểm entry nói gì, nên hai lỗi
+im lặng cùng tồn tại:
+
+1. **78 khoá** có giá trị y nguyên khoá tiếng Việt → giao diện tiếng Anh vẫn hiện
+tiếng Việt. Con số thật lớn hơn con số đã báo trước đó (69): regex dùng bộ ký tự
+thiếu (thiếu `ộ`, `ẽ`, `ậ`…) nên bỏ sót 9 khoá; test mới dùng bộ ký tự đầy đủ của
+bộ test hiện có và lộ ra.
+2. **30 nhóm giá trị tiếng Anh trùng** giữa các khoá → `translate` dựng bảng nghịch
+Anh → Việt nên hai khoá cùng một bản dịch làm dịch ngược chọn sai khoá.
+
+**Hai test mới** (`tests/i18n.test.cjs`, tổng 6 test):
+
+| Test | Bắt gì |
+| --- | --- |
+| `không có khoá nào trả về y nguyên tiếng Việt…` | value === key và khoá có dấu tiếng Việt |
+| `giá trị tiếng Anh là duy nhất…` | hai khoá cùng một bản dịch |
+| `dịch ngược trả lại đúng khoá…` | chốt chặn: dịch vòng tròn 40 mẫu phải về đúng khoá gốc |
+
+Hai danh sách miễn trừ có sẵn nhưng **để trống**: mỗi dòng thêm vào là một chỗ
+người dùng tiếng Anh vẫn đọc tiếng Việt, hoặc một chỗ dịch ngược nhập nhằng —
+phải kèm lý do cụ thể (tên riêng/mã).
+
+**Sửa.** 2090 → **2081 entry**:
+
+- **78 dòng dịch thật** (không phải `"X": "X"`), gồm cả các câu dài về rubric mẫu,
+tiêu chí AI, nhóm vị trí, loại việc làm, cảnh báo tệp chưa quét virus.
+- **30 nhóm trùng** được tách bằng bản dịch khác nghĩa: `Đang chờ`/`Chờ xử lý` →
+`Pending`/`Queued`, `Điểm`/`Chấm điểm` → `Score`/`Grading`, `Sửa`/`Chỉnh sửa` →
+`Edit`/`Modify`, `Vị trí tuyển dụng`/`Danh sách vị trí tuyển dụng` → `Recruitment
+positions`/`Recruitment positions list`, …
+- **9 khoá bị bỏ**: 2 khoá rác có khoảng trắng đầu (`"                      Đã xử
+lý"`), 2 khoá chết (`Từ khóa bằng chứng`, `Shortlist chia sẻ`), và 5 khoá gộp về
+một lối viết trong mã: `Huỷ`→`Hủy`, `Xoá tiêu chí`→`Xóa tiêu chí`, `Thêm vào
+Shortlist`→`Thêm vào shortlist`, `Xem chi tiết & phản hồi`→`Xem chi tiết và phản
+hồi`, `Giờ`→`Thời gian`. Gộp chứ không dịch khác nhau: cùng một từ mà hai lối
+viết thì bản dịch phải giống nhau, nếu không bảng nghịch không thể vừa ý cả hai.
+
+**Kiểm ngược.** Chèn thử một khoá chưa dịch và một khoá trùng giá trị → đúng **2
+test đỏ** (hai test mới), 4 test còn xanh; phục hồi thì xanh lại.
+
+**Đã chạy.** `test:i18n` **6 pass**; `test:unit` **234 pass**; `tsc` exit 0;
+`next build` exit 0. Đo trực tiếp trên từ điển: `leak 0, dup 0, 2081 entry`.
+
+**Chưa kiểm.** Chưa mở giao diện tiếng Anh để đọc bằng mắt. Bản dịch do mình
+viết; vài chỗ phải chọn từ khác nghĩa để phá trùng (`Chấm điểm`→`Grading`,
+`Chỉnh sửa`→`Modify`, `Mở`/`Đang mở`→`Open`/`Currently open`) — đúng nghĩa gần
+nhất nhưng **nên có người duyệt nội dung** trước khi coi là bản dịch cuối.
+
+## 2026-11-27 — Chuỗi lỗi "bằng cấp": cờ `threshold_pending` phải tắt được, và script đếm dữ liệu cũ
+
+**Trạng thái khi bắt đầu.** Arena đã sửa hai phần trong `eb48521`: bỏ
+`required_degree_level or 3` (giờ trả `unresolved`), và giữ spec DEGREE trong
+response kèm cờ `threshold_pending` thay vì bỏ hẳn spec. Dead code
+`required_degree = None` cũng đã biến mất. Hướng được chọn: **schema giữ chặt**,
+cờ "cần xem lại" nằm ở response — không nới schema.
+
+**Lỗi còn lại, đo được bằng cách đọc mã.** Cờ đó chỉ được máy chủ tính lại khi tải
+trang. `patchSpec`, `changeKind` và `resync` trong `RubricItemEditor.tsx` chỉ gửi
+`requirement_spec`, không đụng `threshold_pending` trong state. Nên: HR chọn xong
+bậc bằng → `missingThreshold()` vẫn thấy `items[i].threshold_pending === true` →
+vẫn chặn lưu với câu "chưa có ngưỡng"; tải lại trang thì máy chủ đọc ngưỡng cũ
+trong DB nên vẫn đánh cờ. **Ngõ cụt: không lưu được, cũng không thoát ra được.**
+
+**Sửa.** Thêm `pendingAfterEdit(spec)` vào `lib/requirementSpec.ts` — tính cờ từ
+chính spec vừa sửa, đúng hai loại có ngưỡng bắt buộc (`YEARS`, `DEGREE`, khớp
+`_PENDING_FILL` của máy chủ). Ba đường sửa spec trong editor đều truyền cờ đã
+tính lại. Chốt chặn ở trang rubric giữ nguyên: item chưa ai sửa thì cờ vẫn đúng.
+
+**Test mới.** `frontend/tests/requirement-spec-pending.test.cjs` (4 test, đã khai
+trong `test:unit`): xét đúng hai ngưỡng, và cả ba đường sửa spec đều truyền cờ.
+
+**Kiểm ngược (cả hai đầu chuỗi).**
+
+| Gỡ dòng sửa | Kết quả |
+| --- | --- |
+| trả `patchSpec` về `onChange({ requirement_spec: next })` | đúng 1 test đỏ (`patchSpec tính lại cờ…`), 3 test còn xanh |
+| trả `_evaluate_degree` về `spec.required_degree_level or 3` | đúng 1 test đỏ (`test_degree_without_a_level_never_decides_anything`), 7 test còn xanh |
+
+Cả hai đã phục hồi mã.
+
+**Script chỉ đọc.** `backend/scripts/audit_degree_specs.py` đếm tiêu chí DEGREE
+đang thiếu bậc trong DB đã có, phân theo trạng thái bộ tiêu chí và theo vị trí;
+có `--json`. Chỉ chạy `SELECT`, không tạo migration. Đo thật trên DB cục bộ:
+
+```
+DB trắng : DEGREE 0, thiếu bậc 0
+Sau khi chèn 2 tiêu chí DEGREE (1 thiếu bậc, 1 có bậc 3):
+  DEGREE 2, thiếu bậc 1 — DRAFT 1/2 — PROBE-DEGREE 1
+Sau khi dọn: về 0
+```
+
+Tức script đếm đúng cả hai chiều, không đếm nhầm tiêu chí đã có bậc.
+
+**Đã chạy.** `tsc` sạch; `test:unit` **234 pass** (230 + 4 test mới); `test:i18n`
+pass; `next build` exit 0; `pytest backend/tests` trên PostgreSQL cục bộ **918
+passed, 0 skipped**; ruff đúng phạm vi CI (`--select F` trên danh sách file trong
+`ci.yml`) — All checks passed.
+
+**Chưa kiểm.** Chưa mở giao diện bấm thử luồng "HR điền bậc rồi Lưu": sửa này
+kiểm bằng test cấu trúc + đọc mã, không phải bằng thao tác thật. Ruff ngoài phạm
+vi CI còn 2 lỗi F401 có sẵn trong `backend/app/api/notifications.py` (file của
+arena, `datetime` và `HTTPAuthorizationCredentials` không dùng) — chưa sửa.
+
+## 2026-11-27 — Quyền `GET /interviews`: test mức DB, và một lỗi 500 lộ ra theo
+
+**Vấn đề.** Audit `doc/AUDIT_2026-11-27_NANG_CAP_GAN_DAY.md` mục 1 tìm ra `GET
+/interviews` không tham số trả lịch của **mọi** vị trí kèm tên ứng viên. Arena đã vá
+trong `eb48521` (403 khi không có `position_id`/`application_id`/`mine`; thêm đường
+`application_id`; `InterviewPanel` gọi theo hồ sơ). Nhưng bộ test đi kèm dùng DB giả
+nên chỉ kiểm **quyết định**, và không có test nào chứng minh `mine=true` trả đúng
+buổi của mình.
+
+**Sửa.** Thêm `backend/tests/test_interviews_list_permissions_db.py` — 5 test chạy
+trên PostgreSQL thật, tự dựng hai buổi của hai người phỏng vấn khác nhau:
+
+| Test | Khoá điều gì |
+| --- | --- |
+| `test_bare_list_is_forbidden_for_an_interviewer` | người phỏng vấn gọi không tham số → 403, thân lỗi không có tên ứng viên |
+| `test_mine_true_returns_only_my_own_sessions` | `mine=true` → 200, đúng 1 buổi của mình, không có buổi của người kia |
+| `test_hr_still_sees_the_whole_position_calendar` | đối chứng: HR của vị trí thấy cả hai buổi (để 403 trên không phải vì chặn tất cả) |
+| `test_application_scoped_list_returns_only_that_application` | lọc theo hồ sơ trả đúng buổi của hồ sơ đó |
+| `test_application_scoped_list_is_forbidden_for_an_interviewer` | người phỏng vấn không phải HR của vị trí → 403 |
+
+**Lỗi thật lộ ra khi viết test.** `_INTERVIEW_SELECT` và hai câu khác trong
+`backend/app/api/interviews.py` đọc `a.status`, nhưng `app_private.applications` chỉ
+có `a.application_status` (từ commit arena `f835e5a`). Trên DB thật, **mọi** đường
+đọc lịch phỏng vấn — list, chi tiết một buổi, và màn scorecard — ném
+`UndefinedColumn` → 500. Không test nào bắt được vì tất cả dùng DB giả; đường 403
+còn che mất lỗi vì nó chặn trước câu SELECT. Sửa cả ba chỗ thành
+`a.application_status`.
+
+**Kiểm ngược.** Đổi chốt 403 thành `if False and ...` rồi chạy lại: đúng 1 test đỏ
+(`test_bare_list_is_forbidden_for_an_interviewer`), 4 test còn lại vẫn xanh — tức
+phép kiểm bám đúng chốt chặn, không xanh nhờ may. Đã phục hồi mã.
+
+**Đo lại `profile-transition-requests`** (server 3000, mock API, build hiện tại):
+
+| Lần chuyển | `totalGet` | `paths` |
+| --- | --- | --- |
+| 1 | 2 | `/v1/interviews` 1, `/v1/applications/app-2` 1 |
+| 2 | 2 | `/v1/interviews` 1, `/v1/applications/app-8` 1 |
+| 3 | 1 | `/v1/interviews` 1 |
+
+URL thật ghi được: `?application_id=app-5` khi mở hồ sơ, `?application_id=app-0` sau
+khi bấm `n`. Nói thẳng: **số request không giảm** (vẫn 1 `GET /v1/interviews` mỗi lần
+chuyển, như trước khi vá) — cái đổi là **phạm vi**: trước là `list({})` kéo tới 200
+buổi của mọi vị trí rồi lọc ở client, nay máy chủ lọc theo hồ sơ và trả vài dòng. Hai
+request `/v1/applications/app-N` còn lại là tải trước hồ sơ **sau nữa** trong hàng đợi
+(script cho phép, và nó không phải chi tiết của hồ sơ đích).
+
+**Đã chạy.** `pytest backend/tests -q` trên PostgreSQL cục bộ dựng lại từ
+`scripts/test-db.sh`: **918 passed, 0 skipped** (913 trước + 5 test mới). 5 file test
+liên quan phỏng vấn: 83 passed. Đo `profile-transition-requests`: pass toàn bộ
+assertion.
+
+**Chưa kiểm.** Chưa chạy e2e nào khác ngoài script đo trên; chưa thử ba endpoint vừa
+sửa cột bằng tay trên giao diện (mới kiểm qua test HTTP + DB thật). PostgreSQL dùng
+để đo là bản 16.2 của bundle `pgserver`, CI dùng 17.
+
 ## 2026-11-27 — Vá mock của 5 test arena làm đỏ: 18 → 13 test đỏ
 
 **Vấn đề.** Mục trước đo được 5 test pass trước merge mà đỏ sau merge, tất cả vì mock **riêng của

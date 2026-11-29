@@ -336,9 +336,8 @@ export default function TestDataPurge() {
             onChange={event => setTyped(event.target.value)}
             placeholder={phrase}
             disabled={!preview || running}
-            inputProps={{ 'aria-label': t('Chuỗi xác nhận'), autoComplete: 'off', spellCheck: false }}
+            inputProps={{ 'data-testid': 'purge-confirm-input', 'aria-label': t('Chuỗi xác nhận'), autoComplete: 'off', spellCheck: false }}
             sx={{ mb: 2, maxWidth: 360 }}
-            data-testid="purge-confirm-input"
           />
 
           <Button

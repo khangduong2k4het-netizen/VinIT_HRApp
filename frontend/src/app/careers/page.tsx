@@ -270,14 +270,21 @@ export default function CareersPage() {
               <Typography sx={{ fontWeight: 700, color: '#0A2B57' }}>{item.title}</Typography>
               <Typography variant="body2" color="text.secondary">{item.work_location || item.org_unit || ''}</Typography>
               <Typography variant="body2" color="text.secondary">{t('Hạn')}: {formatDeadline(item.application_deadline_at)}</Typography>
-              <Button
-                variant="contained"
-                size="small"
-                sx={{ minHeight: 40, backgroundColor: '#A6192E', '&:hover': { backgroundColor: '#8A1538' } }}
-                onClick={event => { event.stopPropagation(); selectJob(item); }}
+              {/* Nhãn CTA chỉ để nhìn, không phải điều khiển thứ hai: điều khiển
+                  tương tác duy nhất của dòng là cả thẻ role=button bên trên. Một
+                  <button> thật lồng trong role=button là hai điều khiển cùng nhãn
+                  "Xem chi tiết" — trình đọc màn hình đọc hai lần và e2e đếm được
+                  hai nút. Bấm vào nhãn này vẫn mở form vì sự kiện nổi lên thẻ. */}
+              <Box
+                component="span"
+                sx={{
+                  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                  minHeight: 40, px: 2, borderRadius: 1, backgroundColor: '#A6192E',
+                  color: '#fff', fontWeight: 600, fontSize: 14, '&:hover': { backgroundColor: '#8A1538' },
+                }}
               >
                 {t('Xem chi tiết')}
-              </Button>
+              </Box>
             </Box>
           </Box>)}
         </Box>

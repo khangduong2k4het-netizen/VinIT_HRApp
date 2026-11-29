@@ -21,7 +21,7 @@ Code định danh (tên hàm, biến, route) giữ tiếng Anh theo khuôn sẵn
 | Build | `cd frontend && npm run build` | |
 | Ruff (phạm vi CI) | xem lệnh đầy đủ trong `.github/workflows/ci.yml` | Chỉ một số file, không phải toàn repo |
 
-### 1.1. `174 skipped` nghĩa là bạn chưa dựng DB — không phải bình thường
+### 1.1. Còn `skipped` nghĩa là bạn chưa dựng DB — không phải bình thường
 
 Test tích hợp **tự skip** khi không có `TEST_DATABASE_URL`. Một dòng là đủ:
 
@@ -29,8 +29,30 @@ Test tích hợp **tự skip** khi không có `TEST_DATABASE_URL`. Một dòng l
 # cổng riêng cho từng agent để không đụng nhau
 bash scripts/test-db.sh --port 55433 --name hra_agentx_test
 export TEST_DATABASE_URL='postgresql://postgres@127.0.0.1:55433/hra_agentx_test'
-pytest backend/tests -q     # kỳ vọng: 671 passed, 0 skipped
+pytest backend/tests -q     # điều kiện đạt: 0 skipped
 ```
+
+**Điều kiện kiểm được là `0 skipped`, không phải một con số `passed` cụ thể.**
+Số test tăng theo thời gian — mỗi lần thêm test là số đổi (đã đi qua 671 → 732 →
+919 → …) — nên đừng lấy một con số cũ trong tài liệu này làm chuẩn: thấy nhiều
+hơn là bình thường, còn `skipped` khác 0 mới là dựng DB sai.
+
+Môi trường của lần đo gần nhất (**2026-11-28**): PostgreSQL **16.2 + pgvector
+0.6.2** của bundle `pgserver` (tức `scripts/local-pg.sh`), DB trắng do
+`scripts/test-db.sh` dựng.
+
+| Trạng thái | Điều kiện đạt |
+|---|---|
+| Đã export `TEST_DATABASE_URL` | **0 skipped** — mọi test đều chạy |
+| Chưa export (hoặc tên DB không kết thúc `_test`) | **một loạt `skipped`** — mỗi test cần DB bị bỏ, không phải test hỏng |
+
+CI dùng PostgreSQL 17 + pgvector 0.8.x nên số `passed` có thể lệch với máy; khi
+lệch, log job `backend-integration` là chuẩn, không phải bảng này.
+
+Chưa có PostgreSQL nào chạy trên máy? `bash scripts/local-pg.sh --port 55433 --name hra_agentx_test`
+dựng luôn binary (bundle `pgserver`, không cần root), data dir, hai shim extension rồi gọi
+script trên; `--stop` để tắt. Đầu file đó ghi khác biệt **PG 16.2 ở máy vs PG 17 ở CI**
+(pgvector 0.6.2 vs 0.8.x) — nguyên nhân của những lần "xanh trên máy, đỏ trên CI".
 
 Script này là **nguồn duy nhất** — CI cũng chạy đúng nó, nên máy và CI không
 lệch nhau. Nó tự lo phần dễ sai: tạo role stub, `schema auth`, và **bỏ qua

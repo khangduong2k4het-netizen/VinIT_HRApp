@@ -23,6 +23,12 @@ const stamp = '2026-01-01T12:00:00+00:00';
   await context.route('**/v1/**', async route => {
     const req = route.request(), url = new URL(req.url()), path = url.pathname, method = req.method();
     if (path === '/v1/auth/me') return json(route, { user_id: 'synthetic-user', email: 'hr@example.test', display_name: 'HR giả', must_change_password: false, system_roles: ['HR_LEAD'], position_assignments: [] });
+    // Trang gọi thêm route này khi mount; thiếu thì nó rơi vào nhánh 500 và bị ghi vào `errors`.
+    if (path === '/v1/careers/filters' && method === 'GET') return json(route, { employment_types: [], job_families: [] });
+    // AppLayout hỏi hai route này ở mọi trang đã đăng nhập (/talent-pool, /gmail-test):
+    // chuông thông báo và badge hàng đợi. Trả rỗng — bài này không kiểm chúng.
+    if (path === '/v1/notifications' && method === 'GET') return json(route, { items: [], unread_count: 0 });
+    if (path === '/v1/dashboard/work-queue' && method === 'GET') return json(route, { generated_at: stamp, summary: {}, items: [] });
     if (path === '/v1/careers/jobs' && method === 'GET') return json(route, { items: [{ position_id: position, position_code: 'TEST-01', title: 'Vị trí giả', org_unit: null, work_location: null, work_mode: null, employment_type: null, application_deadline_at: '2099-01-01T00:00:00Z', description: null, can_apply_test: true }], next_cursor: null });
     if (path === `/v1/careers/jobs/${position}/apply` && method === 'POST') { state.submissions.push(req.postData()); if (state.submissions.length === 1) return route.abort('failed'); return json(route, { message: 'Đã nhận' }, 202); }
     if (path === '/v1/talent-pool/withdraw' && method === 'POST') { state.withdrawal = req.postDataJSON(); return json(route, { message: 'Nếu mã hợp lệ' }); }
@@ -69,8 +75,8 @@ const stamp = '2026-01-01T12:00:00+00:00';
     await page.getByRole('button', { name: 'Tìm hồ sơ đủ điều kiện' }).click(); await visible('không có kết quả đủ điều kiện tại thời điểm tìm'); assert.equal(state.scanned, 1);
     console.log('Talent Pool snapshot and empty result: OK');
     // --- The careers error is translated, not just wrapped in t() ------------
-    // Same aborted submit, English UI. Only the message is asserted: the rest of
-    // this public demo page is still intentionally Vietnamese.
+    // Same aborted submit, English UI. Only the message is asserted here; cả
+    // trang đã dịch nên các nhãn dùng để điều hướng cũng là tiếng Anh.
     const english = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     await english.addInitScript(() => {
       localStorage.setItem('hra_access_token', 'fake-hr-test-token');
@@ -80,12 +86,13 @@ const stamp = '2026-01-01T12:00:00+00:00';
       const req = route.request(), path = new URL(req.url()).pathname, method = req.method();
       if (path === '/v1/auth/me') return json(route, { user_id: 'synthetic-user', email: 'hr@example.test', display_name: 'Fake HR', must_change_password: false, system_roles: ['HR_LEAD'], position_assignments: [] });
       if (path === '/v1/careers/jobs' && method === 'GET') return json(route, { items: [{ position_id: position, position_code: 'TEST-01', title: 'Vị trí giả', org_unit: null, work_location: null, work_mode: null, employment_type: null, application_deadline_at: '2099-01-01T00:00:00Z', description: null, can_apply_test: true }], next_cursor: null });
+      if (path === '/v1/careers/filters' && method === 'GET') return json(route, { employment_types: [], job_families: [] });
       if (path === `/v1/careers/jobs/${position}/apply` && method === 'POST') return route.abort('failed');
       return json(route, { detail: 'Unmocked synthetic API' }, 500);
     });
     const englishPage = await english.newPage();
     await englishPage.goto(base + '/careers', { waitUntil: 'networkidle' });
-    await englishPage.getByRole('button', { name: 'View Detail' }).first().click();
+    await englishPage.getByRole('button', { name: 'View details' }).first().click();
     await englishPage.getByLabel('Candidate name').fill('Synthetic Person');
     await englishPage.getByLabel('Email').fill('person@example.test');
     await englishPage.locator('input[type=file]').setInputFiles({ name: 'fake.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-synthetic-only') });

@@ -20,6 +20,10 @@ const PREVIEW = {
   requested_scopes: ['JD'],
   effective_scopes: ['JD', 'POSITIONS'],
   implied_scopes: ['POSITIONS'],
+  // Câu do máy chủ soạn (services/test_data_purge.py::_scope_note), không phải UI.
+  scope_note: 'Phạm vi được mở rộng sang: Vị trí tuyển dụng. Bắt buộc vì hồ sơ ứng viên, '
+    + 'chấm điểm, xếp hạng và shortlist đều tham chiếu tới vị trí — xoá vị trí mà giữ chúng sẽ '
+    + 'bị khoá ngoại chặn. Nói cách khác: muốn xoá vị trí thì phải xoá cả dữ liệu CV đi kèm.',
   tables: [
     { name: 'positions', rows: 6 },
     { name: 'jd_versions', rows: 8 },
@@ -28,6 +32,43 @@ const PREVIEW = {
   total_rows: 23,
   storage: { buckets: [], objects: 0, note: '' },
   protected: [{ table: 'user_profiles', rows: 5 }, { table: 'departments', rows: 2 }],
+};
+
+// Trang /admin nạp 10 route cấu hình AI trước khi render Tabs. Thiếu `config` ở
+// /admin/ai/active-config là cả cụm Tabs (kể cả tab "Dọn dữ liệu test") không render,
+// nên mock phải trả đúng shape thật chứ không phải `{}`.
+const ACTIVE_LLM = {
+  source: 'environment',
+  config_id: null,
+  provider: 'local',
+  provider_name: null,
+  model_name: 'qwen2.5-7b-instruct',
+  api_base: 'http://127.0.0.1:8080/v1',
+  temperature_default: 0.1,
+  input_price_per_million_usd: null,
+  output_price_per_million_usd: null,
+  api_key_configured: false,
+  api_key_hint: null,
+  fallbacks: [],
+  external_api_allowed: false,
+};
+
+const AI_OPTIONS = {
+  models: ['qwen2.5-7b-instruct'],
+  endpoints: ['http://127.0.0.1:8080/v1'],
+  external_api_allowed: false,
+  custom_openai_compatible: { api_key_encryption_configured: false },
+};
+
+const WORKER_HEALTH = {
+  pending: 0, processing: 0, stale_heartbeat: 0, long_running: 0,
+  failed_24h: 0, recoveries_24h: 0, oldest_pending_seconds: 0,
+  stale_after_seconds: 120, long_running_after_seconds: 1800,
+};
+
+const LLM_USAGE = {
+  attempts: 0, priced_attempts: 0, unpriced_attempts: 0, estimated_usd: null,
+  first_observed_at: null, last_observed_at: null, by_config: [],
 };
 
 // Dọn dữ liệu test: ba chốt an toàn phải giữ được, kể cả khi người dùng cố bấm.
@@ -61,6 +102,16 @@ const PREVIEW = {
         storage_error: null,
       });
     }
+    if (p === '/v1/admin/ai/active-config') return json(r, { active: true, source: 'environment', allowed_by_this_process: true, config: ACTIVE_LLM });
+    if (p === '/v1/admin/worker/health') return json(r, WORKER_HEALTH);
+    if (p === '/v1/admin/ai/options') return json(r, AI_OPTIONS);
+    if (p === '/v1/admin/ai/config') return json(r, []);
+    if (p === '/v1/admin/ai/auxiliary-drafts') return json(r, []);
+    if (p === '/v1/admin/ltr/models') return json(r, []);
+    if (p === '/v1/admin/ai/bge/route-set') return json(r, { route_set: null, enabled: false, worker_status: 'unknown', network_policy_external_allowed: false });
+    if (p === '/v1/admin/ai/ltr/selection') return json(r, { selection: null, enabled: false, worker_status: 'unknown' });
+    if (p === '/v1/admin/ai/reranker') return json(r, { enabled: false, selection: null, worker_status: 'unknown' });
+    if (p === '/v1/admin/ai/usage-summary') return json(r, LLM_USAGE);
     return json(r, {});
   });
 
@@ -93,7 +144,11 @@ const PREVIEW = {
   ).first().waitFor();
 
   // Phạm vi thực tế mở rộng phải được BÁO RA, không im lặng xoá thêm.
-  await page.getByText(/không tách rời được/).waitFor();
+  // 2958e25 đổi câu giải thích sang scope_note do máy chủ soạn, nên kiểm theo
+  // tiêu đề UI ghép từ implied_scopes và vế lý do của câu máy chủ trả về.
+  const widened = page.getByTestId('purge-scope-widened');
+  await widened.getByText(/Phạm vi xoá rộng hơn những gì bạn chọn: Vị trí tuyển dụng/).waitFor();
+  await widened.getByText(/khoá ngoại chặn/).waitFor();
 
   // Cái không mất phải hiện rõ.
   await page.getByText('Những thứ KHÔNG bị xoá:').waitFor();

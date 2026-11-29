@@ -44,6 +44,12 @@ async function installCareersApi(context) {
     if (p === '/v1/careers/jobs' && request.method() === 'GET') {
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [JOB], next_cursor: null }) });
     }
+    // Trang gọi thêm route này để dựng bộ lọc. Trả `{}` ở nhánh cuối thì
+    // `filters.job_families` là undefined và trang nổ ngay khi render
+    // (`undefined.filter`) — lỗi client-side, không phải assertion của test.
+    if (p === '/v1/careers/filters' && request.method() === 'GET') {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ employment_types: [], job_families: [] }) });
+    }
     if (/^\/v1\/careers\/jobs\/[^/]+\/apply$/.test(p) && request.method() === 'POST') {
       applications.push({ body: request.postData() || '', contentType: request.headers()['content-type'] || '' });
       return route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ application_id: 'app-careers', status: 'NEW' }) });
@@ -74,7 +80,9 @@ async function installCareersApi(context) {
   assert.match(await page.locator('body').innerText(), /Chỉ kiểm thử với CV và thông tin tổng hợp/);
 
   await page.getByRole('button', { name: 'English' }).click();
-  await page.getByRole('heading', { name: 'Open positions' }).waitFor();
+  // 8728dcc tách khoá trùng nên "Vị trí đang tuyển dụng" không còn dịch thành
+  // "Open positions" (giá trị đó nay thuộc "Vị trí đang mở"). Kiểm bản dịch đang dùng.
+  await page.getByRole('heading', { name: 'Positions hiring now' }).waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.lang), 'en', '<html lang> must follow the switch');
   assert.equal(await page.getByRole('button', { name: 'View Detail' }).count(), 1);
   // Cảnh báo "chỉ dùng dữ liệu tổng hợp" đã bỏ: form nay nhận email thật và
