@@ -602,8 +602,35 @@ def collect_storage_targets(db, scopes: list[str]) -> tuple[list[dict[str, Any]]
     return originals, extracted_paths
 
 
+#: Khoá tư vấn dùng chung cho mọi đường ghi `operations`. Cùng khoá với worker
+#: thì purge và worker không thể chạy xen kẽ nhau.
+OPERATIONS_LOCK_KEY = 740211
+
 def _refuse_if_busy(db) -> None:
-    """Không xoá khi worker đang xử lý: sẽ ghi vào bảng vừa bị xoá dòng."""
+    """Không xoá khi worker đang xử lý: sẽ ghi vào bảng vừa bị xoá dòng.
+
+    Chỉ đếm là KHÔNG đủ. Mức cô lập mặc định là READ COMMITTED và câu đếm không
+    khoá dòng nào, nên một worker có thể tạo operation mới ngay sau lúc đếm mà
+    purge không thấy. Hệ quả: purge xoá `operations` trong khi worker đang ghi
+    vào chính bảng đó — worker nhận lỗi khoá ngoại hoặc, tệ hơn, ghi được dòng
+    mồ côi trỏ tới hồ sơ vừa bị xoá.
+
+    Dùng advisory lock thay vì khoá bảng: `LOCK TABLE operations` sẽ chặn mọi
+    thao tác nghiệp vụ khác trong suốt thời gian purge chạy (tới 120 giây), còn
+    advisory lock chỉ chặn đường ghi `operations`. Lấy khoá theo kiểu "thử,
+    không chờ" để purge thất bại nhanh và nói rõ lý do, thay vì treo request.
+
+    Khoá là loại gắn với transaction (`_xact_`) nên tự nhả khi commit/rollback —
+    không có đường rò rỉ khoá nếu tầng trên quên.
+    """
+    locked = db.execute(
+        text("SELECT pg_try_advisory_xact_lock(:k)"), {"k": OPERATIONS_LOCK_KEY}
+    ).scalar()
+    if not locked:
+        raise PurgeError(
+            "Một tiến trình khác đang ghi dữ liệu vận hành — thử lại sau ít giây", 409
+        )
+
     busy = db.execute(text("""
         SELECT count(*) FROM app_private.operations
         WHERE status IN ('PENDING', 'PROCESSING')

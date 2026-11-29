@@ -22,10 +22,11 @@ from app.services.test_data_purge import (
 class RecordingDB:
     """Session giả: ghi lại mọi câu SQL, trả giá trị cấu hình theo bảng."""
 
-    def __init__(self, counts=None, busy=0, audit_remaining=0):
+    def __init__(self, counts=None, busy=0, audit_remaining=0, lock_taken=True):
         self.counts = dict(counts or {})
         self.busy = busy
         self.audit_remaining = audit_remaining
+        self.lock_taken = lock_taken
         self.sql = []
 
     def execute(self, statement, params=None):
@@ -40,6 +41,9 @@ class _FakeResult:
         self.sql = sql
 
     def scalar(self):
+        # Khoá tư vấn: mặc định lấy được; test riêng cấu hình `lock_taken=False`.
+        if "pg_try_advisory_xact_lock" in self.sql:
+            return self.db.lock_taken
         if "FROM app_private.operations" in self.sql:
             return self.db.busy
         # Số dòng audit còn lại quyết định có đặt lại chuỗi hay không — trả
@@ -586,3 +590,30 @@ def test_chain_sequence_restarts_only_after_audit_is_emptied():
     # mới mang chain_sequence=2.
     assert "setval" in touched[0] and "false" in touched[0].lower(), touched[0]
     assert "RESTART WITH" not in touched[0], touched[0]
+
+
+def test_purge_refuses_when_another_process_holds_the_operations_lock():
+    """Chỉ đếm PENDING/PROCESSING là không đủ — phải giành khoá trước.
+
+    Ở READ COMMITTED, câu đếm không khoá dòng nào, nên worker có thể tạo
+    operation mới ngay sau lúc đếm. Purge khi đó xoá `operations` trong lúc
+    worker đang ghi vào chính bảng đó.
+
+    Khoá lấy thử (không chờ) để purge báo lỗi nhanh thay vì treo 120 giây.
+    """
+    db = RecordingDB(counts={"applications": 2}, lock_taken=False)
+    with pytest.raises(PurgeError) as exc:
+        purge.execute(db, scopes=["CV"], confirmation="OK", actor_user_id="u1")
+    assert exc.value.status_code == 409
+    assert not [sql for sql, _ in db.sql if sql.strip().upper().startswith("DELETE")], \
+        "Chưa giành được khoá thì không được xoá gì"
+
+
+def test_operations_lock_is_taken_before_counting_busy_operations():
+    """Khoá phải lấy TRƯỚC khi đếm: lấy sau thì vẫn còn khe hở."""
+    db = RecordingDB(counts={"applications": 2})
+    purge.execute(db, scopes=["CV"], confirmation="OK", actor_user_id="u1")
+    statements = [sql for sql, _ in db.sql]
+    lock_at = next(i for i, s in enumerate(statements) if "pg_try_advisory_xact_lock" in s)
+    count_at = next(i for i, s in enumerate(statements) if "FROM app_private.operations" in s)
+    assert lock_at < count_at
