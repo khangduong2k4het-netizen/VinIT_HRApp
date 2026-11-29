@@ -418,18 +418,42 @@ def execute(db, *, scopes: list[str], confirmation: str, actor_user_id: str) -> 
     # Đánh số lại để dữ liệu mới không nhảy cóc.
     db.execute(text("UPDATE app_private.departments SET next_sequence = 1"))
 
-    # Vì sao phải DROP DEFAULT rồi SET DEFAULT, không chỉ RESTART:
+    # Đặt lại chuỗi audit — CHỈ khi bảng audit thật sự đã trống.
     #
-    # Cột `chain_sequence` có DEFAULT nextval(...) VÀ trigger set_audit_event_hash()
-    # cũng gọi nextval(...). Một lần INSERT tiêu HAI số của sequence.
-    # RESTART WITH 1 + is_called=false khiến DEFAULT lấy 1, rồi trigger lấy 2 —
-    # dòng đầu tiên của chuỗi mới mang chain_sequence=2 dù đáng lẽ là 1.
-    # Đã kiểm chứng trên DB thật: RESTART một mình cho ra 2; DROP DEFAULT cho ra 1.
+    # `chain_sequence` có UNIQUE index (`idx_audit_events_chain_sequence`).
+    # `ALTER SEQUENCE ... RESTART WITH 1` đặt last_value=1 nhưng để
+    # `is_called = true`, nghĩa là lần nextval kế tiếp trả 2. Trong khi đó
+    # `set_audit_event_hash()` tính `chain_sequence` bằng nextval() của chính
+    # sequence này. Hệ quả: nếu còn bất kỳ dòng audit nào mang chain_sequence
+    # trong khoảng [1, hiện tại] thì dòng TEST_DATA_PURGE sắp ghi sẽ đụng UNIQUE
+    # và **toàn bộ thao tác xoá rollback** — đúng lỗi đã xảy ra trên VPS:
     #
-    # Với DEFAULT đã bỏ, trigger là nguồn duy nhất cấp số, nên chuỗi mới bắt đầu
-    # đúng ở 1 và liền mạch.
-    db.execute(text("ALTER TABLE app_private.audit_events ALTER COLUMN chain_sequence DROP DEFAULT"))
-    db.execute(text("ALTER SEQUENCE app_private.audit_event_chain_seq RESTART WITH 1"))
+    #   duplicate key value violates unique constraint
+    #   "idx_audit_events_chain_sequence"
+    #
+    # Đã kiểm chứng: xoá audit là điều kiện *cần* nhưng chưa *đủ*, vì thứ tự
+    # trong DELETE_ORDER khiến `audit_events` chỉ bị xoá khi phạm vi có
+    # OPERATIONS. Chọn "Hồ sơ ứng viên và CV" KHÔNG xoá audit, nên sequence bị
+    # đặt lại trong khi bảng vẫn còn 8 dòng → mọi lần bấm đều rollback.
+    #
+    # Vì vậy: chỉ đụng tới sequence khi bảng audit đã trống thật. Nếu còn dòng
+    # thì để nguyên sequence — dòng audit của lần xoá này sẽ nối tiếp chuỗi cũ,
+    # đó là hành vi đúng (không có chuỗi "mới" nào để bắt đầu lại).
+    remaining_audit = db.execute(
+        text("SELECT count(*) FROM app_private.audit_events")
+    ).scalar()
+    if not remaining_audit:
+        # Trigger `set_audit_event_hash()` gán NEW.chain_sequence := nextval(...),
+        # nên DEFAULT của cột cũng bị tiêu một số rồi bị ghi đè — một lần INSERT
+        # ăn HAI số. Bỏ DEFAULT đi thì trigger là nguồn cấp số duy nhất.
+        # Đã kiểm chứng trên DB thật: RESTART một mình cho ra 2; bỏ DEFAULT cho ra 1.
+        db.execute(text(
+            "ALTER TABLE app_private.audit_events ALTER COLUMN chain_sequence DROP DEFAULT"
+        ))
+        # `setval(..., false)` là cách duy nhất đặt sequence về "chưa dùng":
+        # RESTART WITH 1 để is_called=true nên lần gọi đầu trả 2, và dòng đầu
+        # tiên của chuỗi mới sẽ mang chain_sequence=2 dù đáng lẽ là 1.
+        db.execute(text("SELECT setval('app_private.audit_event_chain_seq', 1, false)"))
 
     # Ghi lại việc xoá. Đây là dòng audit ĐẦU TIÊN của chuỗi mới, nên
     # chain_sequence = 1 và previous_event_hash = NULL — chuỗi bắt đầu sạch.

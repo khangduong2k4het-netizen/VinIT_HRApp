@@ -22,9 +22,10 @@ from app.services.test_data_purge import (
 class RecordingDB:
     """Session giả: ghi lại mọi câu SQL, trả giá trị cấu hình theo bảng."""
 
-    def __init__(self, counts=None, busy=0):
+    def __init__(self, counts=None, busy=0, audit_remaining=0):
         self.counts = dict(counts or {})
         self.busy = busy
+        self.audit_remaining = audit_remaining
         self.sql = []
 
     def execute(self, statement, params=None):
@@ -41,6 +42,10 @@ class _FakeResult:
     def scalar(self):
         if "FROM app_private.operations" in self.sql:
             return self.db.busy
+        # Số dòng audit còn lại quyết định có đặt lại chuỗi hay không — trả
+        # giá trị cấu hình được để test kiểm được cả hai nhánh.
+        if "FROM app_private.audit_events" in self.sql:
+            return self.db.audit_remaining
         # Câu kiểm trigger trả 'O' = đang bật, giống PostgreSQL thật sau ENABLE.
         if "tgenabled" in self.sql:
             return "O"
@@ -330,7 +335,7 @@ def test_audit_written_after_sequence_reset():
         db, scopes=["OPERATIONS"], confirmation=CONFIRMATION_PHRASE, actor_user_id="u1"
     )
     statements = [s for s, _p in db.sql]
-    reset = next(i for i, s in enumerate(statements) if "RESTART WITH 1" in s)
+    reset = next(i for i, s in enumerate(statements) if "audit_event_chain_seq', 1, false" in s)
     insert = next(i for i, s in enumerate(statements) if "TEST_DATA_PURGE" in s)
     assert reset < insert
 
@@ -338,10 +343,10 @@ def test_audit_written_after_sequence_reset():
 def test_sequence_reset_and_dept_reset_are_included():
     """Vị trí mới phải bắt đầu từ IT-0001, không nhảy cóc theo dữ liệu đã xoá."""
     db = RecordingDB()
-    purge.execute(db, scopes=["CV"], confirmation=CONFIRMATION_PHRASE, actor_user_id="u1")
+    purge.execute(db, scopes=["OPERATIONS"], confirmation=CONFIRMATION_PHRASE, actor_user_id="u1")
     joined = " ".join(s for s, _p in db.sql)
     assert "next_sequence = 1" in joined
-    assert "RESTART WITH 1" in joined
+    assert "audit_event_chain_seq', 1, false" in joined
 
 
 def test_audit_sequence_drop_default_before_restart():
@@ -359,9 +364,11 @@ def test_audit_sequence_drop_default_before_restart():
     drop_default = next(
         (i for i, s in enumerate(statements) if "chain_sequence DROP DEFAULT" in s), None
     )
-    assert drop_default is not None, "Thiếu DROP DEFAULT — chuỗi audit sẽ bắt đầu ở 2, không phải 1"
-    restart = next(i for i, s in enumerate(statements) if "RESTART WITH 1" in s)
-    assert drop_default < restart, "Phải bỏ DEFAULT trước khi restart sequence"
+    assert drop_default is not None, "Thiếu DROP DEFAULT — một INSERT sẽ tiêu 2 số sequence"
+    restart = next(
+        i for i, s in enumerate(statements) if "audit_event_chain_seq', 1, false" in s
+    )
+    assert drop_default < restart, "Phải bỏ DEFAULT trước khi đặt lại sequence"
 
 
 def test_audit_insert_happens_after_restart_and_drop_default():
@@ -371,7 +378,7 @@ def test_audit_insert_happens_after_restart_and_drop_default():
         db, scopes=["OPERATIONS"], confirmation=CONFIRMATION_PHRASE, actor_user_id="u1"
     )
     statements = [s for s, _p in db.sql]
-    restart = next(i for i, s in enumerate(statements) if "RESTART WITH 1" in s)
+    restart = next(i for i, s in enumerate(statements) if "audit_event_chain_seq', 1, false" in s)
     insert = next(i for i, s in enumerate(statements) if "TEST_DATA_PURGE" in s)
     assert restart < insert
 
@@ -526,3 +533,40 @@ def test_interview_notifications_are_deleted_first():
     order = [t for _s, t in DELETE_ORDER]
     assert order.index("interview_notifications") < order.index("interviews")
     assert "app_private.interview_notifications" not in PROTECTED_TABLES
+
+
+def test_chain_sequence_is_left_alone_when_audit_rows_remain():
+    """Lỗi thật trên VPS: chọn "CV" không xoá audit, nhưng code vẫn đặt lại chuỗi.
+
+    `audit_events.chain_sequence` có UNIQUE index. Chọn phạm vi CV thì
+    `audit_events` KHÔNG nằm trong danh sách xoá (nó thuộc OPERATIONS), nên
+    bảng vẫn còn dòng. Đặt lại sequence lúc đó khiến dòng TEST_DATA_PURGE mang
+    chain_sequence đụng dòng cũ → `duplicate key value violates unique
+    constraint "idx_audit_events_chain_sequence"` → cả thao tác rollback.
+    Người dùng thấy "xoá xong vẫn còn dữ liệu".
+
+    Đo trên Supabase thật ngày 2026-11-29: bảng còn 8 dòng, sequence
+    last_value=8, và chỉ có đúng MỘT dòng TEST_DATA_PURGE (từ 26/11) — nghĩa
+    là hai lần bấm sau đó đều đã rollback.
+    """
+    db = RecordingDB(counts={"applications": 2}, audit_remaining=8)
+    purge.execute(db, scopes=["CV"], confirmation="OK", actor_user_id="u1")
+
+    touched = [sql for sql, _ in db.sql if "audit_event_chain_seq" in sql]
+    assert touched == [], (
+        "Còn dòng audit thì không được đụng tới sequence: " + repr(touched)
+    )
+
+
+def test_chain_sequence_restarts_only_after_audit_is_emptied():
+    """Khi audit đã sạch (phạm vi OPERATIONS) thì chuỗi mới phải bắt đầu ở 1."""
+    db = RecordingDB(counts={"applications": 2}, audit_remaining=0)
+    purge.execute(db, scopes=["OPERATIONS"], confirmation="OK", actor_user_id="u1")
+
+    touched = [sql for sql, _ in db.sql if "audit_event_chain_seq" in sql]
+    assert len(touched) == 1, touched
+    # setval(..., 1, false) là cách DUY NHẤT để lần nextval đầu trả 1.
+    # RESTART WITH 1 để is_called=true nên lần đầu trả 2, và dòng đầu của chuỗi
+    # mới mang chain_sequence=2.
+    assert "setval" in touched[0] and "false" in touched[0].lower(), touched[0]
+    assert "RESTART WITH" not in touched[0], touched[0]
