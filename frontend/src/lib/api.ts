@@ -366,6 +366,7 @@ export const interviewsApi = {
   schedule: (applicationId: string, data: {
     round_no: number; title: string; starts_at: string; ends_at: string;
     format: InterviewFormat; location_or_link?: string | null; prep_notes?: string | null;
+    question_notes?: string | null;
     panelists: Array<{ user_id: string; panel_role?: 'LEAD_INTERVIEWER' | 'INTERVIEWER' | 'OBSERVER' }>;
     allow_conflict?: boolean;
   }) => apiClient.post(`/interviews/applications/${applicationId}`, data),

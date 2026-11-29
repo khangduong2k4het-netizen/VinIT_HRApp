@@ -145,8 +145,8 @@ def test_panelist_must_be_active_and_position_eligible_and_prep_brief_queries_ev
         # Create a disabled user who even has a position assignment — must still be rejected.
         inactive_uid = str(uuid4())
         conn.execute(text("""
-            INSERT INTO auth.users (id, email) VALUES (:u, 'disabled-panelist@example.com')
-        """), {"u": inactive_uid})
+            INSERT INTO auth.users (id, email) VALUES (:u, :email)
+        """), {"u": inactive_uid, "email": f"disabled-panelist-{inactive_uid}@example.com"})
         conn.execute(text("""
             INSERT INTO app_private.user_profiles (user_id, display_name, account_status)
             VALUES (:u, 'Suspended Reviewer', 'SUSPENDED')
@@ -183,13 +183,19 @@ def test_panelist_must_be_active_and_position_eligible_and_prep_brief_queries_ev
     )
     assert bad_inactive.status_code == 400
 
-    # Eligible active HM on this position succeeds -> 201, and PATCH also rejects ineligible panelists.
+    # Eligible active HM on this position succeeds -> 201 (also supports optional prefilled question_notes),
+    # and PATCH also rejects ineligible panelists.
     ok = client.post(
         f"/v1/interviews/applications/{app_id}",
         headers=headers(seed["hr"]),
-        json={**base, "panelists": [{"user_id": seed["hm"], "panel_role": "LEAD_INTERVIEWER"}]},
+        json={
+            **base,
+            "panelists": [{"user_id": seed["hm"], "panel_role": "LEAD_INTERVIEWER"}],
+            "question_notes": "1. Hỏi sâu về API gateway\x00\r\n2. Hỏi về xử lý lỗi  ",
+        },
     )
     assert ok.status_code == 201, ok.text
+    assert ok.json()["question_notes"] == "1. Hỏi sâu về API gateway\n2. Hỏi về xử lý lỗi"
     sid = ok.json()["session_id"]
 
     bad_patch = client.patch(

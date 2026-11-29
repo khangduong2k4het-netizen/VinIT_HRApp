@@ -369,11 +369,14 @@ export default function ApplicantsRankingPage() {
     }
   };
 
-  const handleToggleShortlist = async (appId: string, currentlyShortlisted: boolean) => {
+  const handleToggleShortlist = async (appId: string, currentlyShortlisted: boolean, currentStatus?: string) => {
     const newStatus = currentlyShortlisted ? 'IN_REVIEW' : 'SHORTLIST';
     try {
       const decision = await overrideGate.confirm(appId, newStatus);
       if (!decision) return;
+      if (!currentlyShortlisted && currentStatus === 'NEW') {
+        await applicationsApi.updateStatus(appId, 'IN_REVIEW');
+      }
       await applicationsApi.updateStatus(appId, newStatus, undefined, decision.overrideNote, decision.overrideReasonCode);
       await loadRanking();
     } catch (err: any) {
@@ -615,7 +618,7 @@ export default function ApplicantsRankingPage() {
               {!item.is_shortlisted && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>{t("Chuyển hồ sơ sang Shortlist để chọn chia sẻ cho Hiring Manager.")}</Typography>}
               <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1.5 }}>
                 <Button component={Link} href={`/positions/${positionId}/applicants/${item.application_id}`} onClick={storeNavigationContext} variant="outlined" size="small">{t("Xem chi tiết")}</Button>
-                {(item.is_shortlisted || item.application_status === 'IN_REVIEW') && <Button size="small" onClick={() => handleToggleShortlist(item.application_id, !!item.is_shortlisted)}>{item.is_shortlisted ? t("Bỏ shortlist") : t("Thêm vào shortlist")}</Button>}
+                {(item.is_shortlisted || item.application_status === 'IN_REVIEW' || item.application_status === 'NEW') && <Button size="small" onClick={() => handleToggleShortlist(item.application_id, !!item.is_shortlisted, item.application_status)}>{item.is_shortlisted ? t("Bỏ shortlist") : t("Thêm vào shortlist")}</Button>}
               </Box>
             </CardContent>
           </Card>
@@ -780,16 +783,16 @@ export default function ApplicantsRankingPage() {
                     </Box>
                   </TableCell>
                   <TableCell align="center">
-                    <Tooltip title={item.is_shortlisted ? t("Bỏ shortlist") : item.application_status === 'IN_REVIEW' ? t("Thêm vào Shortlist") : t("Chuyển hồ sơ sang Đang xem trước khi shortlist")}>
+                    <Tooltip title={item.is_shortlisted ? t("Bỏ shortlist") : (item.application_status === 'IN_REVIEW' || item.application_status === 'NEW') ? t("Thêm vào Shortlist") : t("Chỉ thêm Shortlist khi hồ sơ ở vòng sàng lọc")}>
                       <span><IconButton
                         color={item.is_shortlisted ? "secondary" : "default"}
                         onClick={(e) => {
                           e.preventDefault();
-                          handleToggleShortlist(item.application_id, !!item.is_shortlisted);
+                          handleToggleShortlist(item.application_id, !!item.is_shortlisted, item.application_status);
                         }}
                         size="small"
                         aria-label={item.is_shortlisted ? t("Bỏ shortlist") : t("Thêm vào shortlist")}
-                        disabled={!item.is_shortlisted && item.application_status !== 'IN_REVIEW'}
+                        disabled={!item.is_shortlisted && item.application_status !== 'IN_REVIEW' && item.application_status !== 'NEW'}
                       >
                         <BookmarkAddOutlinedIcon fontSize="small" />
                       </IconButton></span>

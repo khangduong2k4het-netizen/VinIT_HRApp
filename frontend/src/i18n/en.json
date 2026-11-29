@@ -2122,5 +2122,15 @@
   "Nút Lưu sáng lên khi bạn sửa nội dung.": "The Save button turns on when you edit the text.",
   "Thay thế": "Replace",
   "Giữ nội dung hiện tại": "Keep current text",
-  "Nội dung điền từ gợi ý trùng với bản đã lưu, nên không có gì cần lưu.": "The suggested text is identical to the saved sheet, so there is nothing to save."
+  "Nội dung điền từ gợi ý trùng với bản đã lưu, nên không có gì cần lưu.": "The suggested text is identical to the saved sheet, so there is nothing to save.",
+  "Chỉ thêm Shortlist khi hồ sơ ở vòng sàng lọc": "Shortlisting is available during the screening stage",
+  "Đưa vào Shortlist": "Shortlist",
+  "Loại hồ sơ": "Reject",
+  "Sửa lịch": "Edit schedule",
+  "Sửa lịch phỏng vấn": "Edit interview schedule",
+  "Tự điền phiếu câu hỏi gợi ý từ bằng chứng CV": "Pre-fill the interview question sheet from CV evidence",
+  "Lưu & soạn thư mời": "Save & draft invite",
+  "Không thể cập nhật lịch phỏng vấn.": "Could not update the interview schedule.",
+  "Phiếu câu hỏi": "Question sheet",
+  "Ẩn phiếu câu hỏi": "Hide question sheet"
 }

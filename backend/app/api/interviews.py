@@ -55,6 +55,7 @@ class InterviewCreate(BaseModel):
     format: InterviewFormat = "ONLINE"
     location_or_link: Optional[str] = Field(default=None, max_length=500)
     prep_notes: Optional[str] = Field(default=None, max_length=2000)
+    question_notes: Optional[str] = Field(default=None, max_length=8000)
     panelists: list[PanelistInput] = Field(default_factory=list, max_length=15)
     allow_conflict: bool = False
 
@@ -71,6 +72,11 @@ class InterviewCreate(BaseModel):
         if v is not None and ("\r" in v or "\n" in v):
             raise ValueError("Không được chứa ký tự xuống dòng")
         return v.strip() if isinstance(v, str) else v
+
+    @field_validator("question_notes")
+    @classmethod
+    def _clean_create_notes(cls, v: Optional[str]) -> Optional[str]:
+        return clean_question_notes(v)
 
 
 class InterviewUpdate(BaseModel):
@@ -379,9 +385,11 @@ async def my_schedule(
                 sid = str(r["session_id"])
                 pid = str(r["position_id"])
                 brief = _load_prep_brief(db, str(r["application_id"]))
+                serialized = _serialize_session(dict(r), pmap.get(sid, []), can_manage=_can_manage_position(db, uid, pid), viewer_id=uid)
                 items.append({
-                    **_serialize_session(dict(r), pmap.get(sid, []), can_manage=_can_manage_position(db, uid, pid), viewer_id=uid),
+                    **serialized,
                     "probe_count": brief["probe_count"],
+                    "questions": brief["questions"] if serialized["can_view_question_notes"] else [],
                 })
             return {"items": items}
         finally:
@@ -490,13 +498,14 @@ async def schedule_interview(application_id: UUID, body: InterviewCreate, curren
             try:
                 row = db.execute(text("""
                     INSERT INTO app_private.interview_sessions
-                        (application_id, position_id, round_no, title, starts_at, ends_at, format, location_or_link, prep_notes, created_by)
-                    VALUES (:a, :p, :r, :t, :s, :e, :f, :loc, :notes, :u)
+                        (application_id, position_id, round_no, title, starts_at, ends_at, format, location_or_link, prep_notes, question_notes, created_by)
+                    VALUES (:a, :p, :r, :t, :s, :e, :f, :loc, :notes, :qnotes, :u)
                     RETURNING *
                 """), {
                     "a": str(application_id), "p": pid, "r": body.round_no, "t": body.title,
                     "s": body.starts_at, "e": body.ends_at, "f": body.format,
-                    "loc": body.location_or_link or None, "notes": (body.prep_notes or "").strip() or None, "u": uid,
+                    "loc": body.location_or_link or None, "notes": (body.prep_notes or "").strip() or None,
+                    "qnotes": body.question_notes, "u": uid,
                 }).mappings().one()
             except IntegrityError as exc:
                 db.rollback()
@@ -512,6 +521,7 @@ async def schedule_interview(application_id: UUID, body: InterviewCreate, curren
             _audit(db, uid, "SCHEDULE_INTERVIEW", sid, pid, {
                 "round_no": body.round_no, "format": body.format,
                 "panelist_count": len(panelist_ids), "had_conflict": bool(conflicts),
+                "question_notes_length": len(body.question_notes or ""),
             })
             db.commit()
             pmap = _load_panelists_map(db, [sid])

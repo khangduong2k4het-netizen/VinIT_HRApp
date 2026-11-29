@@ -102,6 +102,8 @@ export default function ApplicantDetailPage() {
   const [selectedPage, setSelectedPage] = useState(1);
   const [selectedEvidenceId, setSelectedEvidenceId] = useState<string | null>(null);
   const [signoffs, setSignoffs] = useState<Record<string, EvidenceSignoff>>({});
+  const [signoffVersion, setSignoffVersion] = useState(0);
+  const [quickBusy, setQuickBusy] = useState(false);
   const [navigationContext, setNavigationContext] = useState<ApplicantNavigationContext | null>(null);
   const [cvUrl, setCvUrl] = useState<string | null>(null);
   const [cvError, setCvError] = useState<string | null>(null);
@@ -275,6 +277,38 @@ export default function ApplicantDetailPage() {
   ) => {
     const res = await evidenceSignoffsApi.signoff(resultId, payload);
     setSignoffs(prev => ({ ...prev, [resultId]: res.data }));
+    setSignoffVersion(v => v + 1);
+  };
+
+  const handleQuickStatus = async (targetStatus: 'SHORTLIST' | 'INTERVIEW') => {
+    if (!application || quickBusy) return;
+    try {
+      setQuickBusy(true);
+      setError(null);
+      const decision = await overrideGate.confirm(applicantId, targetStatus);
+      if (!decision) return;
+      if (application.application_status === 'NEW' && targetStatus === 'SHORTLIST') {
+        await applicationsApi.updateStatus(applicantId, 'IN_REVIEW');
+      }
+      await applicationsApi.updateStatus(applicantId, targetStatus, undefined, decision.overrideNote, decision.overrideReasonCode);
+      setSuccess(true);
+      if (targetStatus === 'INTERVIEW') {
+        setEmailRequest({ applicationId: applicantId, template: 'INTERVIEW_INVITE', trigger: 'STATUS_CHANGE', nonce: Date.now() });
+      }
+      await loadData();
+    } catch (err: any) {
+      setError(err.response?.data?.detail || t("Cập nhật trạng thái không thành công"));
+    } finally {
+      setQuickBusy(false);
+    }
+  };
+
+  const openRejectDialog = (targetStatus: 'REJECTED_SCREENING' | 'REJECTED_INTERVIEW') => {
+    setNewStatus(targetStatus);
+    setStatusReason('');
+    setStatusNote('');
+    setStatusError(null);
+    setStatusDialogOpen(true);
   };
 
   if (loading) {
@@ -326,8 +360,8 @@ export default function ApplicantDetailPage() {
       </Button>
 
       <StickyActionBar>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
-          <Box sx={{ minWidth: 220, flex: 1 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, flexWrap: 'wrap' }}>
+          <Box sx={{ minWidth: 200, flex: 1 }}>
             <Typography variant="body1" fontWeight={700} color="primary.main">{application.identity?.display_name || t("Hồ sơ ứng viên")}</Typography>
             <Typography variant="caption" color="text.secondary">
               {navigationIndex >= 0 && navigationContext
@@ -337,6 +371,30 @@ export default function ApplicantDetailPage() {
               {assessment?.evidence_coverage != null ? ` · ${t("Độ phủ bằng chứng")} ${Math.round(assessment.evidence_coverage * 100)}%` : ''}
             </Typography>
           </Box>
+          {application.can_update_status && (currentStatus === 'NEW' || currentStatus === 'IN_REVIEW') && (
+            <>
+              <Button variant="contained" color="success" size="small" disabled={quickBusy}
+                onClick={() => handleQuickStatus('SHORTLIST')}>
+                {quickBusy ? t("Đang lưu…") : t("Đưa vào Shortlist")}
+              </Button>
+              <Button variant="outlined" color="error" size="small" disabled={quickBusy}
+                onClick={() => openRejectDialog('REJECTED_SCREENING')}>
+                {t("Loại hồ sơ")}
+              </Button>
+            </>
+          )}
+          {application.can_update_status && currentStatus === 'SHORTLIST' && (
+            <>
+              <Button variant="contained" color="primary" size="small" disabled={quickBusy}
+                onClick={() => handleQuickStatus('INTERVIEW')}>
+                {quickBusy ? t("Đang lưu…") : t("Mời phỏng vấn")}
+              </Button>
+              <Button variant="outlined" color="error" size="small" disabled={quickBusy}
+                onClick={() => openRejectDialog('REJECTED_SCREENING')}>
+                {t("Loại hồ sơ")}
+              </Button>
+            </>
+          )}
           {previousApplicantId ? (
             <Tooltip title={t('Phím tắt: K')}>
               <Button component={Link} href={`/positions/${positionId}/applicants/${previousApplicantId}`} variant="outlined" size="small" startIcon={<NavigateBeforeIcon />}>{t("Hồ sơ trước")}</Button>
@@ -571,6 +629,7 @@ export default function ApplicantDetailPage() {
       <InterviewPanel
         key={`interviews-${applicantId}`}
         applicationId={applicantId}
+        refreshTrigger={signoffVersion}
         onInviteEmail={application.can_update_status
           ? (time, place) => setEmailRequest({
               applicationId: applicantId,

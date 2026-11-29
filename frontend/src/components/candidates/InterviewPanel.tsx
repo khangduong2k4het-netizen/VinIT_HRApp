@@ -7,18 +7,19 @@
 import * as React from 'react';
 import { useCallback, useEffect, useState } from 'react';
 import {
-  Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Chip, CircularProgress,
-  Dialog, DialogActions, DialogContent, DialogTitle, Grid, MenuItem, Stack, TextField, Typography,
+  Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Checkbox, Chip, CircularProgress,
+  Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Grid, MenuItem, Stack, TextField, Typography,
 } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import EventAvailableOutlinedIcon from '@mui/icons-material/EventAvailableOutlined';
 import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import MailOutlineIcon from '@mui/icons-material/MailOutline';
 import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import { interviewsApi, type InterviewFormat, type InterviewStatus } from '@/lib/api';
 import { useI18n } from '@/i18n/I18nProvider';
-import InterviewQuestionSheet from './InterviewQuestionSheet';
+import InterviewQuestionSheet, { buildQuestionSheetText } from './InterviewQuestionSheet';
 
 type Panelist = { user_id: string; display_name: string; email: string | null; panel_role: 'LEAD_INTERVIEWER' | 'INTERVIEWER' | 'OBSERVER' };
 type Session = {
@@ -67,11 +68,25 @@ function defaultDateInput(): string {
   return `${y}-${m}-${day}`;
 }
 
+function toVnDateAndTime(iso: string): { date: string; time: string } {
+  const ms = new Date(iso).getTime();
+  if (Number.isNaN(ms)) return { date: defaultDateInput(), time: '09:00' };
+  const vn = new Date(ms + 7 * 3600 * 1000);
+  const y = vn.getUTCFullYear();
+  const m = String(vn.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(vn.getUTCDate()).padStart(2, '0');
+  const hh = String(vn.getUTCHours()).padStart(2, '0');
+  const mm = String(vn.getUTCMinutes()).padStart(2, '0');
+  return { date: `${y}-${m}-${day}`, time: `${hh}:${mm}` };
+}
+
 export default function InterviewPanel({
   applicationId,
+  refreshTrigger = 0,
   onInviteEmail,
 }: {
   applicationId: string;
+  refreshTrigger?: number;
   onInviteEmail?: (slotVn: string, place: string) => void;
 }) {
   const { t } = useI18n();
@@ -83,8 +98,9 @@ export default function InterviewPanel({
   const [panelOptions, setPanelOptions] = useState<PanelOption[]>([]);
   const [expanded, setExpanded] = useState(false);
 
-  // Schedule dialog state
+  // Schedule / Edit dialog state
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [editingSession, setEditingSession] = useState<Session | null>(null);
   const [roundNo, setRoundNo] = useState(1);
   const [title, setTitle] = useState('Phỏng vấn chuyên môn');
   const [dateStr, setDateStr] = useState(defaultDateInput);
@@ -93,6 +109,7 @@ export default function InterviewPanel({
   const [format, setFormat] = useState<InterviewFormat>('ONLINE');
   const [locationOrLink, setLocationOrLink] = useState('');
   const [prepNotes, setPrepNotes] = useState('');
+  const [autoFillQuestions, setAutoFillQuestions] = useState(true);
   const [selectedPanelists, setSelectedPanelists] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -114,11 +131,12 @@ export default function InterviewPanel({
     }
   }, [applicationId, t]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); }, [load, refreshTrigger]);
 
   const openScheduleDialog = () => {
     const activeRounds = sessions.filter(s => s.session_status === 'SCHEDULED' || s.session_status === 'COMPLETED').map(s => s.round_no);
     const nextRound = Math.min(10, (activeRounds.length ? Math.max(...activeRounds) : 0) + 1);
+    setEditingSession(null);
     setRoundNo(nextRound);
     setTitle(nextRound === 1 ? 'Phỏng vấn chuyên môn' : `Phỏng vấn vòng ${nextRound}`);
     setDateStr(defaultDateInput());
@@ -127,43 +145,94 @@ export default function InterviewPanel({
     setFormat('ONLINE');
     setLocationOrLink('');
     setPrepNotes('');
+    setAutoFillQuestions(Boolean(brief?.questions?.length));
     setSelectedPanelists([]);
     setFormError(null);
     setConflicts([]);
     setDialogOpen(true);
   };
 
-  const submitSchedule = async (allowConflict = false) => {
+  const openEditDialog = (session: Session) => {
+    const startVn = toVnDateAndTime(session.starts_at);
+    const endVn = toVnDateAndTime(session.ends_at);
+    setEditingSession(session);
+    setRoundNo(session.round_no);
+    setTitle(session.title);
+    setDateStr(startVn.date);
+    setStartTime(startVn.time);
+    setEndTime(endVn.time);
+    setFormat(session.format);
+    setLocationOrLink(session.location_or_link || '');
+    setPrepNotes(session.prep_notes || '');
+    setAutoFillQuestions(false);
+    setSelectedPanelists(session.panelists.map(p => p.user_id));
+    setFormError(null);
+    setConflicts([]);
+    setDialogOpen(true);
+  };
+
+  const submitSchedule = async (allowConflict = false, openInviteAfter = false) => {
     if (busy) return;
     setBusy(true);
     setFormError(null);
     try {
       const startsAt = `${dateStr}T${startTime}:00+07:00`;
       const endsAt = `${dateStr}T${endTime}:00+07:00`;
-      await interviewsApi.schedule(applicationId, {
-        round_no: roundNo,
-        title: title.trim() || 'Phỏng vấn chuyên môn',
-        starts_at: startsAt,
-        ends_at: endsAt,
-        format,
-        location_or_link: locationOrLink.trim() || null,
-        prep_notes: prepNotes.trim() || null,
-        panelists: selectedPanelists.map((uid, idx) => ({
-          user_id: uid,
-          panel_role: idx === 0 ? 'LEAD_INTERVIEWER' : 'INTERVIEWER',
-        })),
-        allow_conflict: allowConflict,
-      });
+      const panelists = selectedPanelists.map((uid, idx) => ({
+        user_id: uid,
+        panel_role: (idx === 0 ? 'LEAD_INTERVIEWER' : 'INTERVIEWER') as 'LEAD_INTERVIEWER' | 'INTERVIEWER',
+      }));
+      let savedSession: Session;
+      if (editingSession) {
+        const res = await interviewsApi.update(editingSession.session_id, {
+          title: title.trim() || 'Phỏng vấn chuyên môn',
+          starts_at: startsAt,
+          ends_at: endsAt,
+          format,
+          location_or_link: locationOrLink.trim() || null,
+          prep_notes: prepNotes.trim() || null,
+          panelists,
+          allow_conflict: allowConflict,
+        });
+        savedSession = res.data;
+      } else {
+        const initialSheet = autoFillQuestions && brief?.questions?.length
+          ? buildQuestionSheetText(brief.questions, t)
+          : null;
+        const res = await interviewsApi.schedule(applicationId, {
+          round_no: roundNo,
+          title: title.trim() || 'Phỏng vấn chuyên môn',
+          starts_at: startsAt,
+          ends_at: endsAt,
+          format,
+          location_or_link: locationOrLink.trim() || null,
+          prep_notes: prepNotes.trim() || null,
+          question_notes: initialSheet,
+          panelists,
+          allow_conflict: allowConflict,
+        });
+        savedSession = res.data;
+      }
       setDialogOpen(false);
+      setEditingSession(null);
       setConflicts([]);
       await load();
+      if (openInviteAfter && onInviteEmail && savedSession) {
+        onInviteEmail(savedSession.slot_vn, savedSession.location_or_link || t(FORMAT_LABELS[savedSession.format]));
+      }
     } catch (err: any) {
       const detail = err.response?.data?.detail;
       if (err.response?.status === 409 && detail && typeof detail === 'object' && Array.isArray(detail.conflicts)) {
         setConflicts(detail.conflicts);
         setFormError(detail.message || t('Có thành viên hội đồng bị trùng lịch phỏng vấn khác.'));
       } else {
-        setFormError(typeof detail === 'string' ? detail : t('Không thể đặt lịch phỏng vấn.'));
+        setFormError(
+          typeof detail === 'string'
+            ? detail
+            : editingSession
+              ? t('Không thể cập nhật lịch phỏng vấn.')
+              : t('Không thể đặt lịch phỏng vấn.'),
+        );
       }
     } finally {
       setBusy(false);
@@ -330,6 +399,11 @@ export default function InterviewPanel({
                         <Button size="small" variant="outlined" startIcon={<CalendarMonthOutlinedIcon />} onClick={() => downloadIcs(session)}>
                           {t('Tải .ics')}
                         </Button>
+                        {canManage && session.session_status === 'SCHEDULED' && (
+                          <Button size="small" variant="outlined" startIcon={<EditOutlinedIcon />} onClick={() => openEditDialog(session)}>
+                            {t('Sửa lịch')}
+                          </Button>
+                        )}
                         {canManage && onInviteEmail && session.session_status === 'SCHEDULED' && (
                           <Button
                             size="small"
@@ -390,7 +464,9 @@ export default function InterviewPanel({
       </AccordionDetails>
 
       <Dialog open={dialogOpen} onClose={() => !busy && setDialogOpen(false)} maxWidth="sm" fullWidth>
-        <DialogTitle sx={{ fontWeight: 700, color: 'primary.main' }}>{t('Đặt lịch phỏng vấn')}</DialogTitle>
+        <DialogTitle sx={{ fontWeight: 700, color: 'primary.main' }}>
+          {editingSession ? t('Sửa lịch phỏng vấn') : t('Đặt lịch phỏng vấn')}
+        </DialogTitle>
         <DialogContent dividers>
           {formError && <Alert severity={conflicts.length > 0 ? 'warning' : 'error'} sx={{ mb: 2 }}>{t(formError)}</Alert>}
           {conflicts.length > 0 && (
@@ -413,6 +489,7 @@ export default function InterviewPanel({
                 type="number"
                 label={t('Vòng')}
                 value={roundNo}
+                disabled={Boolean(editingSession)}
                 inputProps={{ min: 1, max: 10 }}
                 onChange={e => setRoundNo(Math.max(1, Math.min(10, Number(e.target.value) || 1)))}
               />
@@ -475,19 +552,41 @@ export default function InterviewPanel({
               <TextField fullWidth size="small" multiline minRows={2} label={t('Ghi chú chuẩn bị (tùy chọn)')}
                 value={prepNotes} onChange={e => setPrepNotes(e.target.value)} inputProps={{ maxLength: 2000 }} />
             </Grid>
+            {!editingSession && Boolean(brief?.questions?.length) && (
+              <Grid item xs={12}>
+                <FormControlLabel
+                  control={
+                    <Checkbox
+                      size="small"
+                      checked={autoFillQuestions}
+                      onChange={e => setAutoFillQuestions(e.target.checked)}
+                    />
+                  }
+                  label={<Typography variant="body2">{t('Tự điền phiếu câu hỏi gợi ý từ bằng chứng CV')}</Typography>}
+                />
+              </Grid>
+            )}
           </Grid>
         </DialogContent>
-        <DialogActions sx={{ px: 3, py: 2 }}>
+        <DialogActions sx={{ px: 3, py: 2, flexWrap: 'wrap', gap: 1 }}>
           <Button onClick={() => setDialogOpen(false)} disabled={busy}>{t('Hủy')}</Button>
           {conflicts.length > 0 ? (
-            <Button variant="contained" color="warning" onClick={() => submitSchedule(true)} disabled={busy}>
+            <Button variant="contained" color="warning" onClick={() => submitSchedule(true, false)} disabled={busy}>
               {busy ? <CircularProgress size={18} color="inherit" /> : t('Vẫn đặt lịch')}
             </Button>
           ) : (
-            <Button variant="contained" color="secondary" onClick={() => submitSchedule(false)}
-              disabled={busy || !dateStr || !startTime || !endTime || (format !== 'ONSITE' && !locationOrLink.trim())}>
-              {busy ? <CircularProgress size={18} color="inherit" /> : t('Lưu lịch phỏng vấn')}
-            </Button>
+            <>
+              <Button variant={onInviteEmail && !editingSession ? 'outlined' : 'contained'} color="secondary" onClick={() => submitSchedule(false, false)}
+                disabled={busy || !dateStr || !startTime || !endTime || (format !== 'ONSITE' && !locationOrLink.trim())}>
+                {busy ? <CircularProgress size={18} color="inherit" /> : editingSession ? t('Lưu thay đổi') : t('Lưu lịch phỏng vấn')}
+              </Button>
+              {onInviteEmail && !editingSession && (
+                <Button variant="contained" color="secondary" startIcon={<MailOutlineIcon />} onClick={() => submitSchedule(false, true)}
+                  disabled={busy || !dateStr || !startTime || !endTime || (format !== 'ONSITE' && !locationOrLink.trim())}>
+                  {t('Lưu & soạn thư mời')}
+                </Button>
+              )}
+            </>
           )}
         </DialogActions>
       </Dialog>
