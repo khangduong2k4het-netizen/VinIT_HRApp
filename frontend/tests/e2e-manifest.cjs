@@ -55,7 +55,9 @@ const GREEN = [
   'test-data-purge-mock.e2e.cjs',
   'ux02-review.e2e.cjs',
   'ux03-dashboard.e2e.cjs',
+  'ux04-sticky-viewer.e2e.cjs',
   'ux08-feedback.e2e.cjs',
+  'ux-metrics.e2e.cjs',
   'verify-only.e2e.cjs',
   'vocabulary-locale.e2e.cjs',
   'workflow-create-mock.e2e.cjs',
@@ -73,8 +75,6 @@ const GREEN = [
  * assertion nào bị nới, và mỗi bài vẫn tự đỏ nếu route đó biến mất.
  */
 const RED = [
-  { file: 'ux-metrics.e2e.cjs', why: 'assert "leaving the profile records the leave event" sai' },
-  { file: 'ux04-sticky-viewer.e2e.cjs', why: 'tiêu đề CV phải thoát thanh dính 143px, đo được 118px' },
 ];
 
 /** Không chạy được bằng mock: cần backend/demo/fixture thật. */

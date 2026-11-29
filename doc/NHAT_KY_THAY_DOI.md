@@ -9,6 +9,46 @@ nhánh đang làm, (3) push lên nhánh đó. Nhánh chung duy nhất của dự
 `freebuff/1434fda45407dc1a68600843` (nhánh `feature/ux-finish-application` đã được
 bỏ; nội dung của nó nằm trọn trong nhánh chung).
 
+## 2026-11-29 — `ux04-sticky-viewer` + `ux-metrics` RED → GREEN: item dính không đi đủ xa, và event rời hồ sơ mất khi rời cả trang
+
+**UX-04 — nguyên nhân bố cục.** Đo trên 1440×900: cột CV là `position: sticky`
+với `top: 152px`, nhưng sticky chỉ đi được trong khoảng `đáy container − chiều cao
+item`. Container kết thúc ở **695px**, item cao **606px** → item dừng ở **89px**
+(ngay dưới header 64px) và tiêu đề "CV gốc" thành **118px**, tức vẫn nằm dưới
+thanh hàng đợi (hết ở 143px). Nó không "bị che vì top sai" — `top` không bao giờ
+được dùng tới tại tiêu chí cuối.
+
+Trong 606px đó có **32px `padding-bottom` nằm bên trong chính item dính**: khoảng
+trống chết, chỉ làm item cao thêm nên đi được ít hơn. Bỏ nó → tiêu đề lên
+**150px** (qua 143 nhưng chỉ dư 7px). Hạ thêm chiều cao thẻ CV từ `100vh−400px`
+xuống `100vh−440px` → **181px**, dư 38px cho font/zoom khác. Kiểm ngược: trả
+chiều cao thẻ về 500px (giữ đã bỏ padding) thì bài **vẫn xanh** — nên nguyên nhân
+thật là 32px padding; phần hạ thẻ chỉ là dư địa. Trạng thái trước khi sửa (cả hai
+còn nguyên) đo được 118px và assertion đỏ, đúng như lúc bắt đầu lượt này.
+
+**UX-04 — kiểm ngược.** Gỡ cả hai thay đổi → 118px, đỏ ở đúng assertion `got
+118px` (đo đầu lượt). Không đổi assertion nào: ngưỡng 143px giữ nguyên.
+
+**UX-metrics — nguyên nhân.** `PROFILE_CLOSED` chỉ được ghi trong cleanup của
+`useEffect`. Cleanup đó chạy khi React unmount (điều hướng trong app), nhưng
+**không** chạy khi rời **cả trang**: đóng tab, dán URL, bấm Back ra khỏi app.
+Lúc đó context JS bị huỷ trước khi React kịp gọi cleanup, nên mọi lượt rời kiểu
+đó mất event và thời gian ở trong hồ sơ chỉ đếm được khi HR đi vòng trong app —
+lỗi đo thật, không phải lỗi test. Sửa: ghi thêm ở `pagehide` (sự kiện cuối còn
+kịp ghi localStorage), cờ `closed` chống ghi hai lần khi unmount sau đó.
+
+**Kiểm đã chạy.** `npm run type-check` OK; `npm run build` OK;
+`node tests/ux04-sticky-viewer.e2e.cjs` → OK với **181px**;
+`node tests/ux-metrics.e2e.cjs` → OK. Sáu bài xanh khác cũng đi qua trang hồ sơ
+(`sticky-bar-height`, `sticky-review-actions`, `ux02-review`,
+`profile-lazy-panels`, `prefetch-next-profile`, `capabilities`) vẫn PASS sau khi
+đổi bố cục. `node --test tests/test-manifest.test.cjs` → 5/5 pass. Chuyển cả hai
+sang `GREEN`; nhóm RED nay **rỗng**.
+
+**Chưa kiểm.** Job CI thật trên runner; luồng với backend thật (hai bài chỉ mock
+`/v1`); và chưa xem trực quan trang hồ sơ — kết luận "thoát thanh" dựa trên số
+đo DOM (`getBoundingClientRect`) trong trình duyệt headless, không phải ảnh chụp.
+
 ## 2026-11-29 — `intake-ui` chuyển RED → GREEN: nút "Ứng tuyển thử nghiệm" không bị chặn, nó đã bị bỏ
 
 **Giả thuyết cần kiểm.** Yêu cầu đặt ra là nút "Ứng tuyển thử nghiệm" bị chặn
