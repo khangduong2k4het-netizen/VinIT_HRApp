@@ -244,7 +244,9 @@ def test_unscored_criteria_lists_only_unclear_ones():
     ("   \n\n  ", "EMPTY"),
     ("--- Page 1 ---\n--- Page 2 ---", "EMPTY"),
     ("1234 5678 9012", "NO_ALPHABETIC"),
+    # Quá ngắn để có nội dung nào, dù có chữ cái.
     ("Nguyen Van A", "TOO_SHORT"),
+    ("a", "TOO_SHORT"),
     ("\ufffd\x00\x01" * 300, "NO_ALPHABETIC"),
 ])
 def test_unusable_extraction_is_named(text, reason):
@@ -259,6 +261,10 @@ def test_unusable_extraction_is_named(text, reason):
     "trien khai Docker, viet test voi pytest. Hoc van: Dai hoc Bach khoa Ha Noi.",
     "Senior Backend Engineer with five years building payment APIs in Python and Django. "
     "Containerised with Docker, tested with pytest, deployed via Jenkins.",
+    # CV một dòng vẫn là CV. Ngưỡng cố ý thấp: bộ kiểm này bắt văn bản RỖNG,
+    # không đánh giá CV viết dài hay ngắn. Đoán sai theo hướng "hỏng" sẽ chặn
+    # đúng những hồ sơ cần chấm.
+    "Developed Python systems for five years. Built reliable automated testing systems.",
 ])
 def test_a_real_cv_is_never_rejected_as_unreadable(text):
     """Đoán sai theo hướng 'hỏng' sẽ chặn đúng những CV cần chấm."""

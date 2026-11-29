@@ -26,8 +26,17 @@ import re
 from typing import Any, Dict
 
 #: Dưới ngưỡng này thì không thể rút ra bằng chứng nào đáng tin.
-#: 120 ký tự chữ cái/số là khoảng hai dòng mô tả — một CV thật luôn vượt xa.
-MIN_MEANINGFUL_CHARS = 120
+#:
+#: 30 ký tự là một câu ngắn ("Nguyen Van A. Fresher Python."). Cố ý đặt thấp:
+#: mục tiêu của bộ kiểm này là bắt văn bản RỖNG hoặc rác, không phải đánh giá
+#: CV viết dài hay ngắn. Đoán sai theo hướng "hỏng" sẽ chặn đúng những CV thật
+#: mà hệ thống cần chấm — và người dùng chỉ thấy "CV không đọc được" cho một tệp
+#: hoàn toàn đọc được, nên họ không biết phải làm gì.
+#:
+#: Các trường hợp hỏng thật đều đã bị bắt bởi EMPTY hoặc NO_ALPHABETIC trước khi
+#: tới ngưỡng này: OCR rỗng trả chuỗi trống, PDF chỉ có ảnh trả vài ký tự điều
+#: khiển, tệp mã hoá hỏng trả ký tự thay thế U+FFFD.
+MIN_MEANINGFUL_CHARS = 30
 
 #: Tỉ lệ ký tự "có nghĩa" (chữ, số) trên tổng độ dài. Văn bản trích từ PDF hỏng
 #: thường đầy ký tự điều khiển, dấu thay thế (U+FFFD) và ký tự lạ.
