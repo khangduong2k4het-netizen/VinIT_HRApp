@@ -162,3 +162,23 @@ def test_header_injection_rejected_and_failed_smtp_can_be_retried(client, mail, 
     retried = client.post(f"/v1/candidate-emails/emails/{eid}/retry", headers=headers(mail["hr"]), json={})
     assert retried.status_code == 200 and retried.json()["status"] == "SENT"
     assert len(calls) == 2
+
+
+@pytest.mark.parametrize("stored_name", [
+    "Senior_AI_Engineer_-_VinUniversity", "Senior AI Engineer - VinUniversity", "cv1.docx",
+])
+def test_letters_greet_anh_chi_when_the_stored_name_is_really_a_file_name(client, mail, stored_name):
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE app_private.application_identities SET display_name = :n WHERE application_id = :id"),
+                     {"n": stored_name, "id": mail["app"]})
+    for code in ("ACK_RECEIVED", "INTERVIEW_INVITE", "REJECTION"):
+        body = _compose(client, mail, code).json()["body"]
+        assert "Anh/Chị" in body, (code, body)
+        assert stored_name not in body and "VinUniversity," not in body
+
+
+def test_letters_still_use_a_real_candidate_name(client, mail):
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE app_private.application_identities SET display_name = 'Trần Minh Quân' WHERE application_id = :id"),
+                     {"id": mail["app"]})
+    assert "Trần Minh Quân" in _compose(client, mail, "ACK_RECEIVED").json()["body"]

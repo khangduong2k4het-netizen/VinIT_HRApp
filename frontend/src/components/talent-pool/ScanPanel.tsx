@@ -246,7 +246,7 @@ export default function ScanPanel({ positionId }: { positionId: string }) {
     {active && <Alert severity="info" sx={{ mt: 2 }}>{t('Đang quét ở nền; kết quả sẽ hiện khi hoàn tất.')}</Alert>}
     {scan && scan.status === 'COMPLETED' && <Box sx={{ mt: 2 }}>
       <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mb: 1.5 }}>
-        <Chip label={t('Đủ điều kiện: {0}', scan.eligible_count)} />
+        <Chip label={t('Trong pool: {0}', scan.eligible_count)} />
         <Chip label={t('Đã chấm: {0}', scan.scored_count)} />
         {scan.failed_count > 0 && <Chip color="warning" label={t('Lỗi: {0}', scan.failed_count)} />}
         {Object.entries(scan.skipped_counts || {}).map(([k, v]) => <Chip key={k} variant="outlined" label={`${t(SKIP_REASONS[k] || k)}: ${v}`} />)}

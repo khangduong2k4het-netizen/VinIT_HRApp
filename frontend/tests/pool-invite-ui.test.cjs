@@ -36,3 +36,10 @@ test('the client passes the scan to compose and create', () => {
   assert.match(api, /compose: \(applicationId: string, templateCode: EmailTemplateCode, scanId\?: string\)/);
   assert.match(api, /scan_id\?: string/);
 });
+
+test('Talent Pool scan counts the profiles "in the pool", not "eligible", so the no-result message does not contradict it', () => {
+  const panel = fs.readFileSync(path.join(__dirname, '..', 'src/components/talent-pool/ScanPanel.tsx'), 'utf8');
+  assert.match(panel, /t\('Trong pool: \{0\}', scan\.eligible_count\)/);
+  assert.ok(!/t\('Đủ điều kiện: \{0\}'/.test(panel));
+  assert.ok(require('../src/i18n/en.json')['Trong pool: {0}']);
+});

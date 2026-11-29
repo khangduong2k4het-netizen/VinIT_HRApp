@@ -164,6 +164,12 @@ def test_withdrawn_candidate_disappears_from_results_and_cannot_be_decided(clien
     ("Nguyen_Van_An", "scan.pdf", None),                  # underscores mean a file name
     ("", "cv.docx", None),
     (None, None, None),
+    ("Senior_AI_Engineer_-_VinUniversity", "x.pdf", None),  # CV file name copied into the name
+    ("Senior AI Engineer - VinUniversity", "x.pdf", None),  # spaced hyphen, job title words
+    ("Nguyen Van An - CV", "x.pdf", None),
+    ("Data Engineer Intern", "x.pdf", None),
+    ("Alex 2024", "x.pdf", None),                         # digits are not part of a name
+    ("Trần Minh Quân", "cv.pdf", "Trần Minh Quân"),
     ("Nguyen Van An", "cv.pdf", "Nguyen Van An"),         # a real name different from the file
     ("  Tran Thu Ha ", None, "Tran Thu Ha"),
 ])

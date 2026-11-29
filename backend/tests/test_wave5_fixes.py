@@ -110,7 +110,14 @@ def test_pool_invite_is_blocked_when_consent_no_longer_holds(client, seed, pool,
         else:
             conn.execute(text("UPDATE app_private.talent_pool_marks SET removed_at = NOW() WHERE application_id = :a"), {"a": strong})
     blocked = _compose_pool(client, seed, strong, scan_id)
-    assert blocked.status_code == 409 and "không còn đủ điều kiện Talent Pool" in blocked.json()["detail"]
+    expected = {
+        "withdrawn": "Ứng viên đã rút đồng ý",
+        "expired": "quá thời hạn lưu",
+        "deletion_pending": "đang chờ xóa",
+        "unmarked": "không còn trong Talent Pool",
+    }[how]
+    assert blocked.status_code == 409 and expected in blocked.json()["detail"], blocked.text
+    assert "POOL_" not in blocked.text
     assert "strong.pool" not in blocked.text
     email_id = draft.json()["email_id"]
     sent = client.post(f"/v1/candidate-emails/emails/{email_id}/send", headers=headers(seed["hr2"]), json={"confirmed": True})
@@ -282,3 +289,27 @@ def test_assign_and_ignore_do_not_wait_for_gmail(client, box, monkeypatch):
             VALUES (:a, 'ign-1', 'NEEDS_TRIAGE') RETURNING message_id"""), {"a": account}).scalar_one()
     r = client.post(f"/v1/mailbox/messages/{msg}/ignore", headers=headers(box["hr"]))
     assert r.status_code == 200 and scheduled and scheduled[0][2] == "IGNORED"
+
+
+def test_withdrawing_consent_explains_why_the_pool_invite_is_blocked(client, seed, pool, mail):
+    """After HR records the withdrawal the CONTACT decision is cleared too; the message must still say why."""
+    strong = pool["strong"]
+    scan_id = _ready_scan(client, seed, pool)
+    assert _compose_pool(client, seed, strong, scan_id).status_code == 200
+    with engine.begin() as conn:  # only an HR Lead may record a withdrawal
+        conn.execute(text("INSERT INTO app_private.user_role_assignments(user_id, role_code) VALUES (:u, 'HR_LEAD')"),
+                     {"u": seed["other"]})
+    withdrawn = client.post(f"/v1/talent-pool/applications/{strong}/withdraw-consent", headers=headers(seed["other"]),
+                            json={"reference": "test"})
+    assert withdrawn.status_code == 200, withdrawn.text
+    # Viewing the contact again is refused and clears the scan decision.
+    reveal = client.post(f"/v1/talent-pool/scans/{scan_id}/results/{strong}/contact", headers=headers(seed["hr2"]))
+    assert reveal.status_code == 409 and "Ứng viên đã rút đồng ý" in reveal.json()["detail"], reveal.text
+    # Compose and send keep saying the real reason, not "choose Contact first".
+    composed = _compose_pool(client, seed, strong, scan_id)
+    assert composed.status_code == 409 and "Ứng viên đã rút đồng ý" in composed.json()["detail"], composed.text
+    assert "Cần chọn quyết định" not in composed.text and "strong.pool" not in composed.text
+    sent = _send_pool(client, seed, strong, scan_id)
+    assert sent.status_code == 409 and "Ứng viên đã rút đồng ý" in sent.json()["detail"], sent.text
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT COUNT(*) FROM app_private.candidate_emails WHERE template_code = 'POOL_INVITE'")).scalar_one() == 0

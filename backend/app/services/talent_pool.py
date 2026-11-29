@@ -66,6 +66,22 @@ def eligible_pool(db, now: Optional[datetime] = None) -> list:
     return [dict(r._mapping) for r in rows]
 
 
+POOL_BLOCK_MESSAGES = {
+    "CONSENT_WITHDRAWN": "Ứng viên đã rút đồng ý nên không thể liên hệ hoặc gửi thư mời.",
+    "NO_CONSENT": "Ứng viên chưa đồng ý cho dùng hồ sơ ở vị trí khác nên không thể liên hệ hoặc gửi thư mời.",
+    "RETENTION_EXPIRED": "Hồ sơ đã quá thời hạn lưu trong Talent Pool nên không thể liên hệ hoặc gửi thư mời.",
+    "DELETION_PENDING": "Hồ sơ đang chờ xóa theo chính sách lưu trữ nên không thể liên hệ hoặc gửi thư mời.",
+    "STATUS_NOT_ELIGIBLE": "Hồ sơ không còn ở trạng thái đủ điều kiện của Talent Pool nên không thể liên hệ hoặc gửi thư mời.",
+    "NOT_IN_POOL": "Hồ sơ không còn trong Talent Pool nên không thể liên hệ hoặc gửi thư mời.",
+}
+
+
+def pool_block_message(db, application_id: str) -> str:
+    """Why this profile can no longer be contacted through the Talent Pool. Never repeats candidate data."""
+    state = application_pool_state(db, application_id) or {}
+    return POOL_BLOCK_MESSAGES.get(state.get("reason") or "NOT_IN_POOL", POOL_BLOCK_MESSAGES["NOT_IN_POOL"])
+
+
 def application_pool_state(db, application_id: str, now: Optional[datetime] = None) -> Optional[dict]:
     row = db.execute(text("""
         SELECT a.position_id, a.application_status, a.created_at,

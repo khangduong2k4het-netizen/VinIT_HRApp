@@ -1587,7 +1587,7 @@
   "Đang quét…": "Scanning…",
   "Lượt quét": "Scan",
   "Chấm bằng luật trên tiêu chí đã duyệt của vị trí, không gửi CV cho AI. Tiêu chí luật không xác định được để “Chưa rõ”.": "Scored with rules against the position's approved criteria; no CV is sent to AI. Criteria the rules cannot decide stay “Unclear”.",
-  "Đủ điều kiện: {0}": "Eligible: {0}",
+  "Trong pool: {0}": "In the pool: {0}",
   "Đã chấm: {0}": "Scored: {0}",
   "Không có hồ sơ nào trong pool đủ điều kiện cho vị trí này.": "No pool application is eligible for this position.",
   "Lưu đến": "Kept until",

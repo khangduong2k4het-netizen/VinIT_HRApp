@@ -27,7 +27,7 @@ from app.core.security import get_current_user
 from app.core.logging import get_logger
 from app.db.database import SessionLocal
 from app.services.mailer import MailError, email_enabled, send_email
-from app.services.talent_pool import ELIGIBLE_POOL_SQL, application_pool_state
+from app.services.talent_pool import ELIGIBLE_POOL_SQL, application_pool_state, pool_block_message
 
 router = APIRouter()
 logger = get_logger(__name__)
@@ -128,18 +128,17 @@ def _pool_guard(db, application_id: str, user_id: str, scan_id: Optional[str]) -
         raise HTTPException(status_code=403, detail="Chỉ HR phụ trách vị trí đang tuyển mới gửi thư mời Talent Pool")
     if scan["status"] != "COMPLETED":
         raise HTTPException(status_code=409, detail="Lượt quét chưa hoàn tất")
-    decision = db.execute(text("""SELECT hr_decision FROM app_private.talent_pool_scan_results
-        WHERE scan_id = :s AND application_id = :a"""), {"s": scan_id, "a": application_id}).scalar()
-    if decision != "CONTACT":
-        raise HTTPException(status_code=409, detail="Cần chọn quyết định Liên hệ cho hồ sơ này trong lượt quét trước")
+    # Eligibility first: once consent is withdrawn the CONTACT decision is cleared too, and the reason that matters
+    # to HR is the withdrawal, not a missing decision.
     eligible = db.execute(text(ELIGIBLE_POOL_SQL + " AND a.application_id = :app"),
                           {"now": datetime.now(timezone.utc),
                            "months": settings.TALENT_POOL_RETENTION_MONTHS, "app": application_id}).first()
     if eligible is None:
-        state = application_pool_state(db, application_id) or {}
-        code = state.get("reason") or "NOT_IN_POOL"
-        raise HTTPException(status_code=409, detail=f"Hồ sơ không còn đủ điều kiện Talent Pool nên không thể soạn hoặc gửi "
-                                                    f"thư mời (POOL_{code}).")
+        raise HTTPException(status_code=409, detail=pool_block_message(db, application_id))
+    decision = db.execute(text("""SELECT hr_decision FROM app_private.talent_pool_scan_results
+        WHERE scan_id = :s AND application_id = :a"""), {"s": scan_id, "a": application_id}).scalar()
+    if decision != "CONTACT":
+        raise HTTPException(status_code=409, detail="Cần chọn quyết định Liên hệ cho hồ sơ này trong lượt quét trước")
     revealed = db.execute(text("""SELECT 1 FROM app_private.audit_events WHERE action_type = 'REVEAL_TALENT_POOL_CONTACT'
         AND actor_user_id = :u AND object_id = :a AND metadata ->> 'scan_id' = :s LIMIT 1"""),
                           {"u": user_id, "a": application_id, "s": scan_id}).first()
@@ -409,13 +408,12 @@ async def compose(application_id: UUID, body: ComposeRequest, current_user: dict
                                   {"c": body.template_code}).mappings().first()
             if not template:
                 raise HTTPException(status_code=404, detail="Không tìm thấy mẫu thư")
-            name = (app["display_name"] or "").strip()
-            if pool:  # a file name is not a name: greet "Anh/Chị" unless the CV gave a real one
-                from app.services.talent_pool_scan import usable_candidate_name
-                cv_file = db.execute(text("""SELECT d.original_filename FROM app_private.application_documents d
-                    WHERE d.application_id = :a AND d.document_type = 'CV' ORDER BY d.created_at LIMIT 1"""),
-                                     {"a": str(application_id)}).scalar()
-                name = usable_candidate_name(name, cv_file) or ""
+            # A file name is not a name: greet "Anh/Chị" unless the CV gave a real one.
+            from app.services.talent_pool_scan import usable_candidate_name
+            cv_file = db.execute(text("""SELECT d.original_filename FROM app_private.application_documents d
+                WHERE d.application_id = :a AND d.document_type = 'CV' ORDER BY d.created_at LIMIT 1"""),
+                                 {"a": str(application_id)}).scalar()
+            name = usable_candidate_name((app["display_name"] or "").strip(), cv_file) or ""
             values = {"ho_ten": name or "Anh/Chị", "vi_tri": (pool["target_title"] if pool else app["title"]) or "",
                       "ma_vi_tri": (pool["target_code"] if pool else app["position_code"]) or "",
                       "ngay_nop": app["applied_at"].strftime("%d/%m/%Y") if app["applied_at"] else "",
