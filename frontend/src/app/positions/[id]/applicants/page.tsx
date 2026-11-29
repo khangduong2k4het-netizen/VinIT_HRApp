@@ -78,6 +78,7 @@ import {
 import StatusBadge from '@/components/common/StatusBadge';
 import QueueFilterChips from '@/components/applicants/QueueFilterChips';
 import OperationProgressPanel from '@/components/workflow/OperationProgressPanel';
+import { overallScoreLabel } from '@/lib/scoreDisplay';
 import {
   APPLICANT_CRITERION_OUTCOMES,
   APPLICANT_CRITERION_OUTCOME_LABELS,
@@ -850,6 +851,12 @@ export default function ApplicantsRankingPage() {
   const getMatchingStatusBadge = (item: RankingItem) => {
     if (!inScreening(item.application_status)) return <StatusBadge type="app-new" label={t("Ngoài sàng lọc")} />;
     if (item.matching_status === 'NOT_ASSESSED') return <StatusBadge type="app-new" label={t("Chưa có trong xếp hạng")} />;
+    // CV không đọc được là việc của *tài liệu*, không phải của ứng viên. Nếu
+    // hiện "Cần HR xác minh" thì HR mở hồ sơ, thấy trống, và không có cách nào
+    // đóng mục đó — trong khi việc cần làm chỉ là xin lại một bản CV khác.
+    if (item.matching_status === 'CV_UNREADABLE') {
+      return <StatusBadge type="match-verify" label={t("CV không đọc được")} />;
+    }
     if (item.has_mismatch) {
       return <StatusBadge type="match-mismatch" label={t("Có dấu hiệu miss-match")} />;
     }
@@ -1282,7 +1289,7 @@ export default function ApplicantsRankingPage() {
                 {item.evidence_coverage != null && item.evidence_coverage < COVERAGE_THRESHOLD && <Chip size="small" color="warning" variant="outlined" label={t("Độ phủ thấp — cần xác minh")} />}
               </Box>
               {item.has_duplicate_warning && renderDuplicateCounterparts(item)}
-              <Typography variant="body2" sx={{ mt: 1.5 }}>{t("Điểm: ")}<strong>{item.matching_score == null ? '—' : `${item.matching_score}%`}</strong>{isPartialScore(item) && <Chip size="small" label={t("một phần")} sx={{ height: 20, fontSize: 10, ml: 0.5, backgroundColor: '#FFFAEB', color: '#B54708', fontWeight: 700 }} />}{t("· Độ phủ: ")}<strong>{item.evidence_coverage == null ? '—' : `${Math.round(item.evidence_coverage * 100)}%`}</strong></Typography>
+              <Typography variant="body2" sx={{ mt: 1.5 }}>{t("Điểm: ")}<strong>{overallScoreLabel(item.matching_score)}</strong>{isPartialScore(item) && <Chip size="small" label={t("một phần")} sx={{ height: 20, fontSize: 10, ml: 0.5, backgroundColor: '#FFFAEB', color: '#B54708', fontWeight: 700 }} />}{t("· Độ phủ: ")}<strong>{item.evidence_coverage == null ? '—' : `${Math.round(item.evidence_coverage * 100)}%`}</strong></Typography>
               <Button size="small" onClick={() => toggleExpanded(item.application_id)} endIcon={expandedIds.has(item.application_id) ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />} sx={{ mt: 0.5, px: 0.5 }}>{t("Chi tiết tiêu chí")}</Button>
               {expandedIds.has(item.application_id) && <Box sx={{ mt: 1 }}>{renderCriterionBreakdown(item)}</Box>}
               {inScreening(item.application_status) && <FormControlLabel sx={{ display: 'flex', mt: 0.5 }} control={<Checkbox checked={selectedIds.has(item.application_id)} onChange={() => handleToggleSelect(item.application_id)} inputProps={{ 'aria-label': t("Chọn hồ sơ {0}", item.candidate_name || t("ứng viên")) }} />} label={t("Chọn hồ sơ")} />}
@@ -1415,7 +1422,11 @@ export default function ApplicantsRankingPage() {
                   <TableCell>{getMatchingStatusBadge(item)}</TableCell>
                   <TableCell align="center">
                     {item.matching_score === null || item.matching_score === undefined ? (
-                      <Typography variant="h4" sx={{ fontSize: 20, fontWeight: 'bold', color: 'text.disabled' }}>—</Typography>
+                      <Tooltip title={t("Chưa chấm được tiêu chí nào: chưa có bằng chứng để kết luận. Đây không phải điểm 0.")}>
+                        <Typography variant="caption" sx={{ fontWeight: 700, color: 'text.disabled', display: 'block', maxWidth: 96 }}>
+                          {t("Chưa chấm")}
+                        </Typography>
+                      </Tooltip>
                     ) : (
                       <Tooltip title={isPartialScore(item)
                         ? t("Điểm một phần: chỉ tính trên {0}% trọng số tiêu chí đã có bằng chứng, chưa phải điểm cuối.", Math.round((item.evidence_coverage ?? 0) * 100))

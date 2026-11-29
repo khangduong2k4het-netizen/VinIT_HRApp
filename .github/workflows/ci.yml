@@ -58,6 +58,10 @@ jobs:
           backend/app/services/semantic_diagnostics.py
           backend/app/services/ltr.py
           backend/app/services/matching.py
+          backend/app/services/hr_verdicts.py
+          backend/app/services/assessment_recompute.py
+          backend/app/services/extraction_quality.py
+          backend/app/services/calibration_queue.py
           backend/app/services/retention.py
           backend/app/services/audit_integrity.py
           backend/app/workers/processor.py

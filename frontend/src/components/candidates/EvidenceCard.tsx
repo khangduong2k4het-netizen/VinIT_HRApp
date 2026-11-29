@@ -7,6 +7,8 @@ import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import ReportProblemOutlinedIcon from '@mui/icons-material/ReportProblemOutlined';
 import { useI18n } from '@/i18n/I18nProvider';
 import { determineCriterionAction } from '@/lib/criterionAction';
+import { OUTCOME_LABELS, criterionScoreLabel, isCriterionUnscored } from '@/lib/scoreDisplay';
+import CriterionVerdictDialog, { type CriterionVerdictPayload } from './CriterionVerdictDialog';
 import type { Criterion, CriterionResult, PrivateNote } from '@/types';
 
 const outcomeStyles: Record<string, { borderColor: string; label: string; color: string }> = {
@@ -123,6 +125,13 @@ interface EvidenceCardProps {
   /** Which of these the reviewer may record. Hidden when the profile is read-only. */
   canReview?: boolean;
   onReview?: (resultId: string, decision: 'CONFIRMED' | 'REJECTED', comment?: string) => Promise<void>;
+  /**
+   * HR's own verdict on the outcome — the path that actually moves the score.
+   * `onReview` answers "is the quote right"; this answers "what is the answer".
+   * Kept separate because a reviewer can confirm a quote and still disagree
+   * with the conclusion drawn from it.
+   */
+  onVerdict?: (resultId: string, payload: CriterionVerdictPayload) => Promise<void>;
   onJumpToPage: (page: number, criterionId: string) => void;
   /** Ghi chú riêng tư của đúng tiêu chí này (không phải ghi chú chung). */
   notes?: PrivateNote[];
@@ -130,11 +139,13 @@ interface EvidenceCardProps {
   onAddNote?: (content: string) => Promise<void>;
 }
 
-export default function EvidenceCard({ result, criterion, isPdf, hasCv, selected, active, rejectRequest, canReview, onReview, onJumpToPage, notes, onAddNote }: EvidenceCardProps) {
+export default function EvidenceCard({ result, criterion, isPdf, hasCv, selected, active, rejectRequest, canReview, onReview, onVerdict, onJumpToPage, notes, onAddNote }: EvidenceCardProps) {
   const { t, dateLocale } = useI18n();
   const [savingReview, setSavingReview] = React.useState(false);
   const [reviewError, setReviewError] = React.useState<string | null>(null);
   const [rejectOpen, setRejectOpen] = React.useState(false);
+  const [verdictOpen, setVerdictOpen] = React.useState(false);
+  const [verdictError, setVerdictError] = React.useState<string | null>(null);
   const [rejectReason, setRejectReason] = React.useState('');
   const [noteDraft, setNoteDraft] = React.useState('');
   const [noteSaving, setNoteSaving] = React.useState(false);
@@ -202,7 +213,16 @@ export default function EvidenceCard({ result, criterion, isPdf, hasCv, selected
               />
             )}
           </Box>
-          {result.score !== null && <Typography variant="h6" sx={{ fontSize: 16, fontWeight: 'bold', color: style.color }}>{result.score}%</Typography>}
+          {/* Chưa chấm thì không in số. In "0%" cho một tiêu chí chưa đối
+              chiếu được là nói với HR rằng ứng viên đã trượt tiêu chí đó — một
+              kết luận mà máy chưa hề đưa ra. */}
+          {isCriterionUnscored(result.score) ? (
+            <Typography variant="caption" sx={{ color: style.color, fontWeight: 700, whiteSpace: 'nowrap' }}>
+              {criterionScoreLabel(result.score, result.outcome)}
+            </Typography>
+          ) : (
+            <Typography variant="h6" sx={{ fontSize: 16, fontWeight: 'bold', color: style.color }}>{result.score}%</Typography>
+          )}
         </Box>
 
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
@@ -357,6 +377,44 @@ export default function EvidenceCard({ result, criterion, isPdf, hasCv, selected
           </Box>
         )}
 
+        {/* Đường nâng/hạ cấp. Cố ý nằm NGOÀI khối `requires_verification` ở trên:
+            tiêu chí máy đã kết luận (kể cả MATCH) vẫn có thể sai, và nếu chỉ
+            hiện nút cho tiêu chí bị gắn cờ thì HR không có cách nào sửa một kết
+            luận quá tay. Đó chính là dữ liệu hiệu chuẩn mà việc huấn luyện mô
+            hình cần — một kết luận máy đưa ra, một người sửa lại, kèm lý do. */}
+        {canReview && onVerdict && result.result_id && (
+          <Box sx={{ mt: result.requires_verification ? 1 : 2, pt: result.requires_verification ? 0 : 1.5,
+                     borderTop: result.requires_verification ? 'none' : '1px dashed #E4E7EC' }}
+               data-testid="criterion-verdict-block">
+            {result.hr_verdict ? (
+              <Box>
+                <Typography variant="caption" sx={{ color: '#344054', display: 'block' }} data-testid="criterion-verdict-recorded">
+                  <strong>{t('HR đã kết luận:')}</strong>{' '}
+                  {OUTCOME_LABELS[result.hr_verdict.decided_outcome] || result.hr_verdict.decided_outcome}
+                  {result.hr_verdict.machine_outcome && result.hr_verdict.machine_outcome !== result.hr_verdict.decided_outcome
+                    ? ` · ${t('máy nói')} ${OUTCOME_LABELS[result.hr_verdict.machine_outcome] || result.hr_verdict.machine_outcome}`
+                    : ` · ${t('đồng ý với máy')}`}
+                </Typography>
+                {result.hr_verdict.comment && (
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                    {result.hr_verdict.comment}
+                  </Typography>
+                )}
+                <Button size="small" variant="text" sx={{ fontSize: 12, mt: 0.5, px: 0.5 }}
+                  onClick={() => { setVerdictError(null); setVerdictOpen(true); }}>
+                  {t('Đổi kết luận')}
+                </Button>
+              </Box>
+            ) : (
+              <Button size="small" variant="text" sx={{ fontSize: 12, px: 0.5 }}
+                data-testid="open-verdict-dialog"
+                onClick={() => { setVerdictError(null); setVerdictOpen(true); }}>
+                {t('Kết luận khác với máy')}
+              </Button>
+            )}
+          </Box>
+        )}
+
         {/* Nhận xét gắn với tiêu chí. Một câu như "tiêu chí này nói có chứng chỉ
             X, tôi thấy không đúng" chỉ có nghĩa khi nằm cạnh chính tiêu chí đó,
             thay vì trôi xuống ô ghi chú chung ở cuối trang. */}
@@ -433,6 +491,32 @@ export default function EvidenceCard({ result, criterion, isPdf, hasCv, selected
           >{t('Ghi lại')}</Button>
         </DialogActions>
       </Dialog>
+      <CriterionVerdictDialog
+        open={verdictOpen}
+        criterionName={result.criterion_name}
+        machineOutcome={result.outcome as 'STRONG_MATCH' | 'MATCH' | 'UNCLEAR' | 'NO_MATCH'}
+        isMandatory={result.category === 'MUST_HAVE'}
+        saving={savingReview}
+        error={verdictError}
+        onCancel={() => setVerdictOpen(false)}
+        onSubmit={async payload => {
+          if (!result.result_id || !onVerdict) return;
+          setSavingReview(true);
+          setVerdictError(null);
+          try {
+            await onVerdict(result.result_id, payload);
+            setVerdictOpen(false);
+          } catch (error) {
+            // Thông điệp của backend đã được dịch sang câu người đọc được
+            // (ví dụ "cần nêu lý do khi hạ cấp"), nên hiện nguyên văn thay vì
+            // thay bằng một câu chung chung làm mất thông tin.
+            const detail = (error as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+            setVerdictError(detail || t('Không lưu được kết luận. Vui lòng thử lại.'));
+          } finally {
+            setSavingReview(false);
+          }
+        }}
+      />
     </Card>
   );
 }

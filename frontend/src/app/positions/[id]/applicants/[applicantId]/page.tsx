@@ -75,7 +75,8 @@ import {
   type ApplicantQueue,
   type ApplicantSort,
 } from '@/lib/applicantReview';
-import type { ApplicationWithAssessment, Criterion, CriterionResult, HrCriterionReview, PrivateNote, RankingItem } from '@/types';
+import type { ApplicationWithAssessment, Criterion, CriterionResult, HrCriterionReview, HrCriterionVerdictResponse, PrivateNote, RankingItem } from '@/types';
+import type { CriterionVerdictPayload } from '@/components/candidates/CriterionVerdictDialog';
 import { generalNotes, notesForCriterion, summarizeCriterionNotes } from '@/lib/criterionNotes';
 import { APPLICATION_STATUSES, APPLICATION_TRANSITIONS, isApplicationStatus } from '@/lib/applicationStatus';
 import { readApplicationCapabilities } from '@/lib/applicationCapabilities';
@@ -572,6 +573,72 @@ export default function ApplicantDetailPage() {
       reviewSavingRef.current = null;
       setReviewSaving(null);
     }
+  };
+
+  // HR's decision about the outcome itself — the path that changes the score.
+  //
+  // The response already carries the recomputed score, coverage and status for
+  // the whole application, so the header updates from the same payload. Reloading
+  // the profile would cost seven requests and lose the reviewer's scroll position
+  // for a change that fits in one response.
+/**
+ * Điểm hiển thị cho một kết luận, khớp SCORE_MAP của backend
+ * (STRONG_MATCH=100, MATCH=80, NO_MATCH=0, UNCLEAR=không có điểm).
+ *
+ * Lặp lại bảng ánh xạ ở đây là chấp nhận có chủ ý: con số này chỉ dùng để vẽ
+ * ngay sau khi lưu; lần tải lại kế tiếp sẽ lấy điểm thật từ server. Nếu lệch,
+ * sai lệch tồn tại vài giây thay vì vĩnh viễn.
+ */
+function scoreForOutcome(outcome: string): number | null {
+  if (outcome === 'STRONG_MATCH') return 100;
+  if (outcome === 'MATCH') return 80;
+  if (outcome === 'NO_MATCH') return 0;
+  return null;
+}
+
+  const handleVerdict = async (resultId: string, payload: CriterionVerdictPayload) => {
+    const response = await assessmentsApi.submitCriterionVerdict(resultId, {
+      decided_outcome: payload.decidedOutcome,
+      comment: payload.comment,
+      evidence_quote: payload.evidenceQuote,
+      evidence_page: payload.evidencePage,
+    });
+    const verdict = response.data as HrCriterionVerdictResponse;
+    setApplication(prev => {
+      if (!prev?.latest_assessment) return prev;
+      const results = prev.latest_assessment.criterion_results || [];
+      return {
+        ...prev,
+        latest_assessment: {
+          ...prev.latest_assessment,
+          matching_score: verdict.matching_score ?? prev.latest_assessment.matching_score,
+          evidence_coverage: verdict.evidence_coverage ?? prev.latest_assessment.evidence_coverage,
+          matching_status: verdict.matching_status ?? prev.latest_assessment.matching_status,
+          criterion_results: results.map(result => {
+            if (result.result_id !== resultId) return result;
+            const next = {
+              ...result,
+              // The outcome the reviewer just chose. Without this the card would
+              // still show the machine's label next to the reviewer's reason,
+              // which reads as the save having failed.
+              outcome: verdict.decided_outcome as CriterionResult['outcome'],
+              score: scoreForOutcome(verdict.decided_outcome),
+              requires_verification: false,
+              decision_source: 'HR' as const,
+              hr_verdict: {
+                decided_outcome: verdict.decided_outcome,
+                machine_outcome: verdict.machine_outcome,
+                direction: verdict.direction,
+                comment: verdict.comment ?? null,
+                reviewer_name: verdict.reviewer_name ?? null,
+                created_at: verdict.created_at,
+              },
+            };
+            return next;
+          }),
+        },
+      };
+    });
   };
 
   const handleStatusUpdate = async () => {
@@ -1275,7 +1342,7 @@ export default function ApplicantDetailPage() {
                           assessment.matching_score != null && assessment.matching_score >= 60 ? '#0A2B57' : '#B54708',
                 }}
               >
-                {assessment.matching_score !== null ? `${assessment.matching_score}%` : '-'}
+                {assessment.matching_score !== null ? `${assessment.matching_score}%` : t("Chưa chấm")}
               </Typography>
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }} data-testid="score-explanation">
                 {t("Trên {0} tiêu chí; {1} tiêu chí có trích dẫn đã xác minh", criteriaResults.length, verifiedCriteriaCount)}
@@ -1341,6 +1408,7 @@ export default function ApplicantDetailPage() {
                   rejectRequest={rejectRequest && rejectRequest.criterionId === result.criterion_id ? rejectRequest : null}
                   canReview={canVerifyCriteria && !shareContext && reviewSaving === null}
                   onReview={handleReview}
+                  onVerdict={canVerifyCriteria && !shareContext ? handleVerdict : undefined}
                   onJumpToPage={(page, criterionId) => { setSelectedEvidenceId(criterionId); jumpToPage(page); }}
                   notes={notesForCriterion(notes, result.criterion_id)}
                   onAddNote={caps.manageHrNotes ? (content => addNote(content, result.criterion_id)) : undefined}

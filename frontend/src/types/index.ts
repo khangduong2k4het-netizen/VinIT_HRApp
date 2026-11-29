@@ -277,12 +277,17 @@ export interface RankingItem {
   rank_number: number | null;
   application_id: string;
   candidate_name: string;
-  matching_status: 'NOT_ASSESSED' | 'NEEDS_HR_VERIFICATION' | 'POSSIBLE_MISMATCH' | 'MEETS_MANDATORY';
+  //: CV_UNREADABLE: không trích xuất được chữ từ CV. Khác NEEDS_HR_VERIFICATION —
+  //: ở đó máy đã có ý kiến và cần người xác nhận; ở đây chưa chấm được gì và
+  //: việc cần làm là xin lại CV.
+  matching_status: 'NOT_ASSESSED' | 'NEEDS_HR_VERIFICATION' | 'POSSIBLE_MISMATCH' | 'MEETS_MANDATORY' | 'CV_UNREADABLE';
   matching_score: number | null;
   evidence_coverage: number | null;
   ltr_score?: number | null;
   needs_verification: boolean;
   has_mismatch: boolean;
+  /** Backend-computed: worth re-checking even though the machine was confident. */
+  is_calibration_candidate?: boolean;
   criterion_results?: RankingCriterionResult[];
   file_processing_status?: 'COMPLETED' | 'PROCESSING' | 'NEEDS_HR_REVIEW' | 'UNKNOWN';
   file_error?: string;
@@ -328,6 +333,31 @@ export interface HrCriterionReview {
   created_at: string;
 }
 
+export interface HrCriterionVerdict {
+  decided_outcome: 'STRONG_MATCH' | 'MATCH' | 'UNCLEAR' | 'NO_MATCH';
+  machine_outcome?: string | null;
+  direction?: 'UPGRADE' | 'DOWNGRADE' | 'SAME';
+  comment?: string | null;
+  reviewer_name?: string | null;
+  created_at?: string | null;
+}
+
+/** Quyết định HR trả về từ `POST /assessments/results/{id}/verdict`. */
+export interface HrCriterionVerdictResponse extends HrCriterionVerdict {
+  verdict_id: string;
+  result_id?: string;
+  decided_outcome: 'STRONG_MATCH' | 'MATCH' | 'UNCLEAR' | 'NO_MATCH';
+  machine_outcome: string;
+  direction: 'UPGRADE' | 'DOWNGRADE' | 'SAME';
+  reviewer_user_id: string;
+  created_at: string;
+  //: Điểm và trạng thái của cả hồ sơ sau khi áp quyết định, nên giao diện cập
+  //: nhật được ngay mà không phải gọi lại endpoint hồ sơ.
+  matching_score?: number | null;
+  evidence_coverage?: number | null;
+  matching_status?: string | null;
+}
+
 export interface CriterionResult {
   // Present on GET /assessments/{id}; the review endpoint needs it.
   result_id?: string;
@@ -340,7 +370,10 @@ export interface CriterionResult {
   confidence: number | null;
   reasoning: string | null;
   requires_verification: boolean;
-  decision_source?: 'RULE' | 'LLM' | 'HYBRID' | null;
+  decision_source?: 'RULE' | 'LLM' | 'HYBRID' | 'HR' | null;
+  //: Quyết định của HR trên tiêu chí này, nếu có. Có mặt nghĩa là kết luận
+  //: hiện tại (`outcome`, `score`) đã bị người sửa, không phải máy chấm.
+  hr_verdict?: HrCriterionVerdict | null;
   evidence_strength?: number | null;
   evidence_chunk_id?: string | null;
   rule_version?: string | null;

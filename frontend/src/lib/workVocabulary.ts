@@ -67,6 +67,10 @@ const QUEUE_CLUSTERS: Record<ApplicantQueue, WorkCluster | null> = {
   NOT_ASSESSED: 'ACTION',
   MEETS_MANDATORY: 'DECISION',
   SHORTLIST: 'DONE',
+  // Kiểm lại chất lượng chấm KHÔNG phải "cần tôi xử lý" — không có hồ sơ nào
+  // bị chặn nếu bỏ qua. Đặt nó cùng nhóm quyết định để nó không đội lên đầu
+  // danh sách việc thật, nhưng vẫn có chỗ trong từ vựng công việc.
+  CALIBRATION: 'DECISION',
 };
 
 /** `null` = the unfiltered view, which belongs to no cluster. */

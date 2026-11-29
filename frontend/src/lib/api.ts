@@ -210,6 +210,22 @@ export const assessmentsApi = {
   // verification_status: this records a person, a time and a reason.
   reviewCriterionResult: (resultId: string, decision: 'CONFIRMED' | 'REJECTED', comment?: string) =>
     apiClient.post(`/assessments/results/${resultId}/review`, { decision, comment }),
+  // HR's decision about what the criterion verdict actually is. Unlike the
+  // review above, this changes the score: the response carries the recomputed
+  // score, coverage and status for the whole application.
+  submitCriterionVerdict: (
+    resultId: string,
+    payload: { decided_outcome: string; comment?: string; evidence_quote?: string; evidence_page?: number },
+  ) => apiClient.post(`/assessments/results/${resultId}/verdict`, payload),
+  listCriterionVerdicts: (resultId: string) =>
+    apiClient.get(`/assessments/results/${resultId}/verdicts`),
+  // Applications the machine already scored confidently. Not a to-do list —
+  // a sample to keep the scorer honest, and the raw material for ML labels.
+  getCalibrationQueue: (positionId: string, limit = 10) =>
+    apiClient.get(`/assessments/calibration/${positionId}`, { params: { limit } }),
+  // Every (machine said X, human said Y) pair on this position.
+  exportVerdicts: (positionId: string, includeAgreements = true) =>
+    apiClient.get(`/assessments/verdicts/export`, { params: { position_id: positionId, include_agreements: includeAgreements } }),
 };
 
 export const usersApi = {

@@ -24,7 +24,11 @@ export type ApplicantQueue =
   | 'NEEDS_VERIFICATION'
   | 'POSSIBLE_MISMATCH'
   | 'NOT_ASSESSED'
-  | 'MEETS_MANDATORY';
+  | 'MEETS_MANDATORY'
+  //: Hồ sơ máy đã chấm tự tin và HR nên kiểm lại. Không phải việc tồn đọng —
+  //: đây là mẫu hiệu chuẩn, để một kết luận tự tin mà sai không lặp lại trên
+  //: mọi CV tương tự mà không ai biết.
+  | 'CALIBRATION';
 
 export type ApplicantSort = 'REVIEW_PRIORITY' | 'RANK' | 'SCORE_DESC' | 'COVERAGE_ASC' | 'NEWEST';
 
@@ -48,6 +52,7 @@ export const APPLICANT_QUEUES: ApplicantQueue[] = [
   'POSSIBLE_MISMATCH',
   'NOT_ASSESSED',
   'MEETS_MANDATORY',
+  'CALIBRATION',
 ];
 
 /**
@@ -63,6 +68,7 @@ export const APPLICANT_QUEUE_LABELS: Record<ApplicantQueue, string> = {
   POSSIBLE_MISMATCH: WORK_CONCEPT_LABELS.POSSIBLE_MISMATCH,
   NOT_ASSESSED: WORK_CONCEPT_LABELS.NOT_ASSESSED,
   MEETS_MANDATORY: WORK_CONCEPT_LABELS.MEETS_MANDATORY,
+  CALIBRATION: 'Kiểm lại chất lượng chấm',
 };
 
 export const APPLICANT_SORTS: ApplicantSort[] = [
@@ -131,6 +137,10 @@ export function matchesApplicantQueue(item: RankingItem, queue: ApplicantQueue) 
       return !item.matching_status || item.matching_status === 'NOT_ASSESSED';
     case 'MEETS_MANDATORY':
       return item.matching_status === 'MEETS_MANDATORY' && !item.has_mismatch && !needsVerification(item);
+    case 'CALIBRATION':
+      // Cờ do backend tính (`is_calibration_candidate`), không tính lại ở đây:
+      // luật chọn mẫu phải là một, không phải hai bản gần giống nhau.
+      return Boolean(item.is_calibration_candidate);
     default:
       return true;
   }
