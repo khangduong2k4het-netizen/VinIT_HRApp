@@ -84,12 +84,14 @@ async function installCareersApi(context) {
   // "Open positions" (giá trị đó nay thuộc "Vị trí đang mở"). Kiểm bản dịch đang dùng.
   await page.getByRole('heading', { name: 'Positions hiring now' }).waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.lang), 'en', '<html lang> must follow the switch');
-  assert.equal(await page.getByRole('button', { name: 'View Detail' }).count(), 1);
-  // Cảnh báo "chỉ dùng dữ liệu tổng hợp" đã bỏ: form nay nhận email thật và
-  // câu đồng ý nói về việc lưu hồ sơ 12 tháng.
-  assert.match(await page.locator('body').innerText(), /Free-form CVs and details only/);
+  assert.equal(await page.getByRole('button', { name: 'View details' }).count(), 1);
+  // Cảnh báo "chỉ dùng dữ liệu tổng hợp" đã bỏ: form nay nhận email thật. Câu
+  // đồng ý lưu hồ sơ 12 tháng là bắt buộc, nên nó phải có mặt ngay ở màn hình
+  // ứng tuyển — đây là thứ thay cho cảnh báo cũ, không phải một câu khác.
+  assert.match(await page.locator('body').innerText(),
+    /VinCareer retaining it for 12 months/);
 
-  await page.getByRole('button', { name: 'View Detail' }).click();
+  await page.getByRole('button', { name: 'View details' }).click();
   await page.getByLabel('Candidate name').waitFor();
   assert.equal(await page.getByLabel('Email').count(), 1);
   assert.equal(await page.getByRole('button', { name: 'Submit application' }).count(), 1);
