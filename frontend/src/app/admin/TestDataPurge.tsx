@@ -384,6 +384,14 @@ export default function TestDataPurge() {
                 {(result.storage.sweep?.kept_fresh ?? 0) > 0 &&
                   ` ${t('Giữ lại {0} file vừa tạo trong 15 phút qua — có thể đang được tải lên.', String(result.storage.sweep?.kept_fresh ?? 0))}`}
               </Alert>
+            ) : (result.storage.storage_objects_deleted ?? 0) > 0 ? (
+              // Đã xoá được file theo đường dẫn, chỉ là bước đối soát toàn bucket
+              // không chạy (ví dụ STORAGE_BACKEND=local). Trước đây nhánh này
+              // rơi vào câu "không bao gồm file trên Storage" — sai, vì file
+              // vừa bị xoá thật.
+              <Alert severity="success">
+                {t('Đã xoá {0} file CV trên Storage.', String(result.storage.storage_objects_deleted ?? 0))}
+              </Alert>
             ) : (
               <Alert severity="info">{t('Phạm vi này không bao gồm file trên Storage.')}</Alert>
             )}
@@ -394,8 +402,15 @@ export default function TestDataPurge() {
               </Typography>
             )}
 
+            {/* Chỉ nói "vị trí đánh số lại từ 0001" khi lần xoá này THẬT SỰ xoá
+                vị trí. `rows_deleted` có khoá `positions` đúng khi backend đã
+                xoá bảng đó (kể cả 0 dòng). Trước đây câu này luôn hiện, nên
+                xoá mỗi CV mà vẫn đọc được "vị trí mới sẽ bắt đầu lại" — sai
+                và dễ khiến HR tưởng vị trí đã bị xoá. */}
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1.5 }}>
-              {t('Đã ghi vào nhật ký kiểm toán. Vị trí mới sẽ bắt đầu lại từ mã 0001.')}
+              {Object.prototype.hasOwnProperty.call(result.rows_deleted, 'positions')
+                ? t('Đã ghi vào nhật ký kiểm toán. Vị trí mới sẽ bắt đầu lại từ mã 0001.')
+                : t('Đã ghi vào nhật ký kiểm toán.')}
             </Typography>
           </CardContent>
         </Card>

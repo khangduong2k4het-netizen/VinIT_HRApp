@@ -2105,5 +2105,7 @@
   "Dán đúng câu trong CV. Trích dẫn này thay trích dẫn của máy cho tiêu chí này.": "Paste the exact sentence from the CV. This quote replaces the machine's for this criterion.",
   "Lưu kết luận": "Save verdict",
   "Kiểm lại chất lượng chấm": "Review scoring quality",
-  "Mở": "Open"
+  "Mở": "Open",
+  "Đã ghi vào nhật ký kiểm toán.": "Written to the audit log.",
+  "Đã xoá {0} file CV trên Storage.": "Deleted {0} CV file(s) from Storage."
 }

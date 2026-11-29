@@ -190,7 +190,24 @@ def sweep_orphans(db, *, dry_run: bool = False) -> dict[str, Any]:
             if item["path"] in keep:
                 continue
             created = _parse_created(item.get("created_at"))
-            if created is not None and created > cutoff:
+            if created is None:
+                # Không đọc được thời điểm tạo. Trước đây nhánh này rơi xuống
+                # dưới và file bị XOÁ, tức là lá chắn 15 phút biến mất đúng
+                # lúc ta không biết file cũ hay mới.
+                #
+                # Rủi ro thật: file vừa upload xong nhưng dòng DB chưa commit
+                # trông y hệt file mồ côi. Xoá nó là xoá CV của ứng viên thật —
+                # thứ không lấy lại được, vì Storage không có thùng rác.
+                #
+                # Nguyên tắc của module này là "thà còn rác hơn xoá nhầm"
+                # (xem docstring đầu file). Vậy khi không biết tuổi file thì
+                # phải GIỮ, và ghi lại để còn biết mà dọn tay nếu cần.
+                fresh += 1
+                if not result.get("unaged"):
+                    result["unaged"] = 0
+                result["unaged"] += 1
+                continue
+            if created > cutoff:
                 # Có thể đang được upload; lần dọn sau sẽ xử lý.
                 fresh += 1
                 continue

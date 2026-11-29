@@ -12,6 +12,11 @@ from app.services import storage_purge as sp
 
 FILE = "__file__"  # đánh dấu: giá trị này là file, không phải thư mục con
 
+#: File cũ, đọc được `created_at`. Dùng cho các fixture cần chứng minh file MỒ
+#: CÔI bị dọn — nếu không kèm `created_at`, code sẽ coi là "không rõ tuổi" và
+#: giữ lại (đúng nguyên tắc "thà còn rác hơn xoá nhầm"), khiến test hiểu sai.
+OLD = {"__file__": True, "created_at": "2020-01-01T00:00:00Z"}
+
 
 class FakeProxy:
     """Giả lập bucket proxy của storage3: list() trả MỘT cấp mỗi lần.
@@ -118,7 +123,7 @@ def test_list_walks_nested_folders(monkeypatch):
 
 def test_orphans_are_files_not_referenced_by_db(monkeypatch):
     _install(monkeypatch, {
-        "cv-originals": {"o": {"a": {"keep.docx": {FILE: True}, "orphan.docx": {FILE: True}}}},
+        "cv-originals": {"o": {"a": {"keep.docx": OLD, "orphan.docx": OLD}}},
         "cv-extracted-text": {},
     })
     db = FakeDB(originals=["o/a/keep.docx"])
@@ -198,9 +203,48 @@ def test_non_supabase_backend_is_noop(monkeypatch):
 
 def test_dry_run_reports_without_deleting(monkeypatch):
     storage = _install(monkeypatch, {
-        "cv-originals": {"o": {"a": {"orphan.docx": {FILE: True}}}},
+        "cv-originals": {"o": {"a": {"orphan.docx": OLD}}},
         "cv-extracted-text": {},
     })
     result = sp.sweep_orphans(FakeDB(), dry_run=True)
     assert result["deleted"] == 1
     assert storage.proxies["cv-originals"].removed == [], "Dry run không được xoá thật"
+
+
+def test_file_without_created_at_is_kept_not_deleted(monkeypatch):
+    """Không biết tuổi file thì phải GIỮ, không được xoá.
+
+    Lá chắn "bỏ qua file mới hơn 15 phút" dựa vào `created_at` do Storage trả
+    về. Khi trường đó thiếu, code cũ rơi thẳng xuống nhánh xoá — tức là lá chắn
+    biến mất đúng lúc ta không biết file cũ hay mới.
+
+    Rủi ro: upload vừa xong nhưng dòng DB chưa commit trông y hệt file mồ côi.
+    Xoá là mất CV của ứng viên thật, không lấy lại được vì Storage không có
+    thùng rác. Docstring đầu module đã chốt nguyên tắc "thà còn rác hơn xoá
+    nhầm" — test này giữ đúng nguyên tắc đó.
+    """
+    storage = _install(monkeypatch, {
+        "cv-originals": {"models": {"x.pdf": {FILE: True, "created_at": None}}},
+        "cv-extracted-text": {},
+    })
+    db = FakeDB()
+
+    result = sp.sweep_orphans(db)
+
+    assert storage.proxies["cv-originals"].removed == [], (
+        "File không rõ thời điểm tạo không được xoá"
+    )
+    assert result["kept_fresh"] == 1
+    assert result.get("unaged") == 1, "Phải đếm riêng để còn biết mà dọn tay"
+
+
+def test_old_file_with_created_at_is_still_deleted(monkeypatch):
+    """Ngược lại: file cũ đọc được `created_at` thì vẫn phải bị dọn."""
+    storage = _install(monkeypatch, {
+        "cv-originals": {"models": {"old.pdf": OLD}},
+        "cv-extracted-text": {},
+    })
+
+    sp.sweep_orphans(FakeDB())
+
+    assert "models/old.pdf" in storage.proxies["cv-originals"].removed
