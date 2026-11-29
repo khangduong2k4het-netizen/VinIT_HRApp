@@ -21,7 +21,7 @@ Code định danh (tên hàm, biến, route) giữ tiếng Anh theo khuôn sẵn
 | Build | `cd frontend && npm run build` | |
 | Ruff (phạm vi CI) | xem lệnh đầy đủ trong `.github/workflows/ci.yml` | Chỉ một số file, không phải toàn repo |
 
-### 1.1. `187 skipped` nghĩa là bạn chưa dựng DB — không phải bình thường
+### 1.1. Còn `skipped` nghĩa là bạn chưa dựng DB — không phải bình thường
 
 Test tích hợp **tự skip** khi không có `TEST_DATABASE_URL`. Một dòng là đủ:
 
@@ -29,22 +29,25 @@ Test tích hợp **tự skip** khi không có `TEST_DATABASE_URL`. Một dòng l
 # cổng riêng cho từng agent để không đụng nhau
 bash scripts/test-db.sh --port 55433 --name hra_agentx_test
 export TEST_DATABASE_URL='postgresql://postgres@127.0.0.1:55433/hra_agentx_test'
-pytest backend/tests -q     # kỳ vọng: 919 passed, 0 skipped
+pytest backend/tests -q     # điều kiện đạt: 0 skipped
 ```
 
-Hai con số, đo ngày 2026-11-28 trên PostgreSQL **16.2 + pgvector 0.6.2** của
-bundle `pgserver` (tức `scripts/local-pg.sh`), DB trắng do `scripts/test-db.sh`
-dựng:
+**Điều kiện kiểm được là `0 skipped`, không phải một con số `passed` cụ thể.**
+Số test tăng theo thời gian — mỗi lần thêm test là số đổi (đã đi qua 671 → 732 →
+919 → …) — nên đừng lấy một con số cũ trong tài liệu này làm chuẩn: thấy nhiều
+hơn là bình thường, còn `skipped` khác 0 mới là dựng DB sai.
 
-| Trạng thái | Kết quả |
+Môi trường của lần đo gần nhất (**2026-11-28**): PostgreSQL **16.2 + pgvector
+0.6.2** của bundle `pgserver` (tức `scripts/local-pg.sh`), DB trắng do
+`scripts/test-db.sh` dựng.
+
+| Trạng thái | Điều kiện đạt |
 |---|---|
-| Đã export `TEST_DATABASE_URL` | **919 passed, 0 skipped** |
-| Chưa export (hoặc tên DB không kết thúc `_test`) | **732 passed, 187 skipped** |
+| Đã export `TEST_DATABASE_URL` | **0 skipped** — mọi test đều chạy |
+| Chưa export (hoặc tên DB không kết thúc `_test`) | **một loạt `skipped`** — mỗi test cần DB bị bỏ, không phải test hỏng |
 
-187 là số test cần DB, không phải test hỏng. Số cũ "671 passed" trong tài liệu
-này là của thời ít test hơn — thấy 919 không phải là dư test. CI dùng PostgreSQL
-17 + pgvector 0.8.x nên số có thể lệch; khi lệch, log job `backend-integration`
-là chuẩn, không phải bảng này.
+CI dùng PostgreSQL 17 + pgvector 0.8.x nên số `passed` có thể lệch với máy; khi
+lệch, log job `backend-integration` là chuẩn, không phải bảng này.
 
 Chưa có PostgreSQL nào chạy trên máy? `bash scripts/local-pg.sh --port 55433 --name hra_agentx_test`
 dựng luôn binary (bundle `pgserver`, không cần root), data dir, hai shim extension rồi gọi

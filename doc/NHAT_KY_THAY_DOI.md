@@ -9,6 +9,32 @@ nhánh đang làm, (3) push lên nhánh đó. Nhánh chung duy nhất của dự
 `freebuff/1434fda45407dc1a68600843` (nhánh `feature/ux-finish-application` đã được
 bỏ; nội dung của nó nằm trọn trong nhánh chung).
 
+## 2026-11-29 — Bỏ số test ghim ở `AGENTS.md` §1.1 và `scripts/test-db.sh`
+
+**Vấn đề.** Hai chỗ ghim `919 passed` (và `732 passed, 187 skipped`). Số đó lệch
+đúng một test chỉ vì vừa thêm một test, và lần trước còn là 671 — ghim số tuyệt
+đối nghĩa là mỗi lần thêm test lại phải sửa tài liệu, còn ai đọc thấy số khác thì
+tưởng mình dựng DB sai.
+
+**Sửa.** Đổi sang điều kiện kiểm được: **`0 skipped`**. Còn `skipped` nghĩa là DB
+chưa dựng đúng (hoặc `TEST_DATABASE_URL` chưa vào đúng shell, hoặc tên DB không
+kết thúc `_test`) — không phải test hỏng. Giữ môi trường đo (PostgreSQL 16.2 +
+pgvector 0.6.2 của bundle `pgserver`) và ngày đo (2026-11-28), giữ ghi chú CI dùng
+PG 17 + pgvector 0.8.x nên số `passed` có thể lệch, và ghi rõ số test tăng theo
+thời gian nên đừng lấy số cũ làm chuẩn. `EXPECTED_PASSED` trong script bị bỏ hẳn.
+
+**Sửa kèm.** `--help` của script in dải `sed -n '2,22p'` — dải này chạm cả
+`set -euo pipefail` và bốn biến cấu hình, nên đọc help thấy code shell. Thu về
+`2,16p` (hết khối comment đầu file).
+
+**Kiểm đã chạy.** `bash -n scripts/test-db.sh` OK; `bash scripts/test-db.sh
+--help` in đúng khối comment; `bash scripts/test-db.sh --export` in đúng
+`TEST_DATABASE_URL`. `grep` lại hai file: không còn số `passed` ghim nào (chỉ còn
+các số trong câu "đã đi qua 671 → 732 → 919 → …" để giải thích vì sao không ghim).
+
+**Chưa kiểm.** Chưa dựng DB thật rồi chạy `pytest` trong lượt này — thay đổi chỉ
+là văn bản và dải `sed`, không đụng bước tạo DB hay áp migration.
+
 ## 2026-11-29 — `ux04-sticky-viewer` + `ux-metrics` RED → GREEN: item dính không đi đủ xa, và event rời hồ sơ mất khi rời cả trang
 
 **UX-04 — nguyên nhân bố cục.** Đo trên 1440×900: cột CV là `position: sticky`
