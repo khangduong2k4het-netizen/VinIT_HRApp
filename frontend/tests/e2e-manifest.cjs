@@ -50,6 +50,7 @@ const GREEN = [
   'shortlist-workspace-mock.e2e.cjs',
   'sticky-bar-height.e2e.cjs',
   'sticky-review-actions.e2e.cjs',
+  'test-data-purge-mock.e2e.cjs',
   'ux02-review.e2e.cjs',
   'ux03-dashboard.e2e.cjs',
   'ux08-feedback.e2e.cjs',
@@ -71,7 +72,6 @@ const GREEN = [
  */
 const RED = [
   { file: 'careers-public.e2e.cjs', why: 'mock thiếu /v1/careers/filters làm trang nổ client-side (đã thêm route rỗng); còn lại đếm 2 nút "Xem chi tiết" vì thẻ DIV role=button lồng BUTTON cùng nhãn' },
-  { file: 'test-data-purge-mock.e2e.cjs', why: 'TimeoutError: chờ phần tử không xuất hiện' },
   { file: 'intake-ui.e2e.cjs', why: 'TimeoutError, kể cả khi đặt HRA_E2E_SYNTHETIC=1' },
   { file: 'ux-metrics.e2e.cjs', why: 'assert "leaving the profile records the leave event" sai' },
   { file: 'ux04-sticky-viewer.e2e.cjs', why: 'tiêu đề CV phải thoát thanh dính 143px, đo được 118px' },

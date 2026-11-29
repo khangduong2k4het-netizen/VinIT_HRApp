@@ -9,6 +9,49 @@ nhánh đang làm, (3) push lên nhánh đó. Nhánh chung duy nhất của dự
 `freebuff/1434fda45407dc1a68600843` (nhánh `feature/ux-finish-application` đã được
 bỏ; nội dung của nó nằm trọn trong nhánh chung).
 
+## 2026-11-29 — `test-data-purge-mock` chuyển RED → GREEN: mock đủ 10 route cấu hình AI của `/admin`
+
+**Vấn đề.** `/admin` chỉ render cụm `Tabs` khi `config && options`. Mock của bài
+(patch riêng, không dùng `fixtures/hr-screens.cjs`) trả `{}` cho mọi route lạ, nên
+`active.data.config` là `undefined` → cả cụm `Tabs` không render → tab
+"Dọn dữ liệu test" không tồn tại và `getByRole('tab', …)` hết giờ chờ. Lỗi nằm ở
+mock, không ở trang.
+
+**Sửa.** Thêm 10 route đúng shape thật lấy từ `backend/app/api/admin.py`:
+`ai/active-config` (có `config`), `worker/health`, `ai/options`, `ai/config`,
+`ai/auxiliary-drafts`, `ltr/models`, `ai/bge/route-set`, `ai/ltr/selection`,
+`ai/reranker`, `ai/usage-summary`. Hai chỗ dễ sai: `auxiliary-drafts` và
+`ltr/models` **phải là mảng** vì `auxDrafts.filter(...)` và `ltrModels.map(...)`
+nằm ngoài nhánh `hidden` của tab, trả `{}` là nổ `map is not a function`; còn
+`active-config` phải có `config.provider = 'local'` để trang đi nhánh
+`options.models` / `options.endpoints` chứ không đòi API key.
+
+**Hai lỗi nữa lộ ra sau khi Tabs render được**, cả hai đều là lỗi thật của test/
+trang, không phải chỗ để nới assertion:
+
+1. Bài chờ `getByText(/không tách rời được/)` — câu đó **đã bị gỡ** ở `2958e25`,
+   nơi cảnh báo mở rộng phạm vi đổi sang `scope_note` do máy chủ soạn
+   (`services/test_data_purge.py::_scope_note`: "Phạm vi được mở rộng sang: … khoá
+   ngoại chặn …"). Mock nay trả đúng `scope_note` đó; assertion kiểm tiêu đề UI
+   ghép từ `implied_scopes` + vế lý do trong câu của máy chủ. Không nới: vẫn là
+   hai lần chờ "phải báo ra", chỉ đổi sang câu đang tồn tại.
+2. `data-testid="purge-confirm-input"` nằm trên `FormControl` bọc ngoài nên
+   `fill()` báo "Element is not an `<input>`". Chuyển vào `inputProps` để nó rơi
+   đúng thẻ `<input>` (`TestDataPurge.tsx`).
+
+**Kiểm đã chạy.** `npm run build` OK; `npm run type-check` OK; mock ban đầu để
+nguyên thì bài đỏ đúng chỗ (chờ tab) — đo lại ngay trong lượt này trước khi sửa;
+sau khi sửa: `node tests/test-data-purge-mock.e2e.cjs` → `purge e2e: OK`;
+`node --test tests/test-manifest.test.cjs` → 5/5 pass (gồm ràng buộc "nhóm xanh
+phải được CI gọi thật"). Chuyển bài sang `GREEN` trong `e2e-manifest.cjs`, RED
+còn 4 bài.
+
+**Chưa kiểm.** 4 bài RED còn lại (`careers-public`, `intake-ui`, `ux-metrics`,
+`ux04-sticky-viewer`); job CI (chạy trên runner khác); test backend cần DB; và
+luồng thật với backend — bài này chỉ mock `/v1` trong trình duyệt, nên nó chứng
+minh giao diện phản ứng đúng với shape đã mock, **không** chứng minh
+`/admin/test-data/*` của máy chủ chạy đúng.
+
 ## 2026-11-28 — Soát 5 bài e2e RED: không bài nào thiếu `/v1/notifications`, mỗi bài một nguyên nhân khác
 
 **Giả thuyết cần kiểm.** Yêu cầu đặt ra là "5 bài RED chết vì
