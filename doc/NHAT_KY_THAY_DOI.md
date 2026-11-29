@@ -9,6 +9,43 @@ nhánh đang làm, (3) push lên nhánh đó. Nhánh chung duy nhất của dự
 `freebuff/1434fda45407dc1a68600843` (nhánh `feature/ux-finish-application` đã được
 bỏ; nội dung của nó nằm trọn trong nhánh chung).
 
+## 2026-11-29 — `intake-ui` chuyển RED → GREEN: nút "Ứng tuyển thử nghiệm" không bị chặn, nó đã bị bỏ
+
+**Giả thuyết cần kiểm.** Yêu cầu đặt ra là nút "Ứng tuyển thử nghiệm" bị chặn
+bởi một điều kiện nào đó (route mock thiếu, cờ cấu hình, hay điều kiện dữ liệu).
+Kiểm lại: `grep` toàn `frontend/src` **không có** chuỗi đó — nó chỉ còn trong
+`en.json` và test. `2a7090a` ("xử lý bốn điểm phản hồi sau lượt test đầu") đã bỏ
+nút trên từng tin và chuyển sang bấm cả dòng (`role="button"`, nhãn
+`Xem chi tiết {title}`). Không cờ nào, mock nào hay điều kiện dữ liệu nào bật
+được nút đó — nó không còn tồn tại. Giả thuyết sai, lần thứ ba trong chuỗi này.
+
+**Sửa (test, không nới assertion).** Trỏ về điều khiển đang có: dòng tin
+`Xem chi tiết` ở ngữ cảnh tiếng Việt, `View details` ở ngữ cảnh tiếng Anh — cả
+nhánh tiếng Anh trước đó còn dùng nhãn Việt cho các ô (`Tên tổng hợp`,
+`Gửi hồ sơ thử nghiệm`), trong khi trang đã dịch, nên đổi theo `Synthetic name`
+/ `Send test application`. Ba route mà trang/khung trang thật sự gọi được thêm
+vào mock: `/v1/careers/filters` (gọi khi mount; trước đây rơi vào nhánh 500 và bị
+g ghi vào `errors`), `/v1/notifications` và `/v1/dashboard/work-queue`
+(`AppLayout` hỏi ở mọi trang đã đăng nhập).
+
+**Một chỗ nối thiếu ở CI.** `tests/run-e2e.cjs` spawn từng bài mà **không** đặt
+`HRA_E2E_SYNTHETIC`, và job `frontend-e2e` cũng không — nên chỉ chuyển bài sang
+GREEN là CI đỏ ngay ở dòng guard của bài. Runner nay đặt cờ đó khi spawn (nó đã
+là nơi chỉ nhận server cục bộ dùng một lần), không đổi cấu hình CI.
+
+**Kiểm đã chạy.** `node tests/intake-ui.e2e.cjs` → cả bốn dòng OK (careers retry +
+withdrawal, gmail retry + identity, talent pool, thông báo lỗi theo ngôn ngữ).
+Kiểm ngược: gỡ 3 route mock vừa thêm → đỏ với `Unexpected API: GET
+/v1/careers/filters`, `/v1/notifications`, `/v1/dashboard/work-queue`; trả lại →
+xanh. Chạy đúng đường CI: `node tests/run-e2e.cjs --group green --only intake`
+với `HRA_E2E_SYNTHETIC` **chưa** đặt → `PASS intake-ui.e2e.cjs 10.2s`.
+`node --test tests/test-manifest.test.cjs` → 5/5 pass. Chuyển bài sang `GREEN`
+trong `e2e-manifest.cjs` (RED còn 2 bài). Không đụng mã nguồn nên không chạy lại
+`build`/`type-check` cho lượt này.
+
+**Chưa kiểm.** 2 bài RED còn lại (`ux-metrics`, `ux04-sticky-viewer`); job CI thật
+trên runner; luồng thật với backend (bài chỉ mock `/v1` trong trình duyệt).
+
 ## 2026-11-29 — `careers-public` chuyển RED → GREEN: mỗi dòng tin chỉ còn một điều khiển "Xem chi tiết"
 
 **Vấn đề.** Mỗi dòng tin trên `/careers` là một `Box role="button"` có

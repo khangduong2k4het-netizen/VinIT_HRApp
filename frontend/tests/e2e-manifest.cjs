@@ -31,6 +31,7 @@ const GREEN = [
   'criterion-queue.e2e.cjs',
   'deadline-work-queue-mock.e2e.cjs',
   'docx-preview.e2e.cjs',
+  'intake-ui.e2e.cjs',
   'draft-back-guard-mock.e2e.cjs',
   'duplicate-compare.e2e.cjs',
   'duplicate-warning.e2e.cjs',
@@ -72,7 +73,6 @@ const GREEN = [
  * assertion nào bị nới, và mỗi bài vẫn tự đỏ nếu route đó biến mất.
  */
 const RED = [
-  { file: 'intake-ui.e2e.cjs', why: 'TimeoutError, kể cả khi đặt HRA_E2E_SYNTHETIC=1' },
   { file: 'ux-metrics.e2e.cjs', why: 'assert "leaving the profile records the leave event" sai' },
   { file: 'ux04-sticky-viewer.e2e.cjs', why: 'tiêu đề CV phải thoát thanh dính 143px, đo được 118px' },
 ];

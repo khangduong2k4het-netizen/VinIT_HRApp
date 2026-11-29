@@ -71,7 +71,11 @@ if (!base) {
     const started = Date.now();
     const result = spawnSync(process.execPath, [path.join(__dirname, file)], {
       cwd: path.join(__dirname, '..'),
-      env: { ...process.env, HRA_E2E_BASE_URL: base },
+      // Runner này là nơi duy nhất được chạy cả nhóm, và nó chỉ nhận server cục bộ
+      // dùng một lần (xem thông báo thiếu HRA_E2E_BASE_URL ở trên). Các bài cần
+      // cờ HRA_E2E_SYNTHETIC=1 để không chạy nhầm vào server thật, nên runner đặt
+      // cờ đó thay người dùng — thiếu bước này thì bài xanh trên máy lại đỏ trên CI.
+      env: { ...process.env, HRA_E2E_BASE_URL: base, HRA_E2E_SYNTHETIC: process.env.HRA_E2E_SYNTHETIC ?? '1' },
       timeout: timeoutSeconds * 1000,
       encoding: 'utf8',
     });
