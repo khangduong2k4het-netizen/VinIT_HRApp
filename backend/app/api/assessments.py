@@ -21,7 +21,12 @@ from app.services.assessment_recompute import (
     build_verdict_out,
     recompute_assessment,
 )
-from app.services.hr_verdicts import verdict_direction
+from app.services.hr_verdicts import (
+    VERDICT_NEEDS_REASON,
+    VERDICT_PAGE_NEEDS_QUOTE,
+    verdict_direction,
+    verdict_problem,
+)
 from app.services.calibration_queue import calibration_candidate, select_calibration_sample
 from app.schemas.common import OperationResponse
 
@@ -297,19 +302,34 @@ async def decide_criterion_outcome(
         machine_outcome = str(row["outcome"] or "UNCLEAR")
         direction = verdict_direction(machine_outcome, payload.decided_outcome)
         comment = (payload.comment or "").strip() or None
+        quote = (payload.evidence_quote or "").strip() or None
 
-        # Hạ cấp phải nêu lý do, và mọi thay đổi trên tiêu chí BẮT BUỘC cũng vậy:
-        # một tiêu chí bắt buộc bị hạ cấp có thể làm hỏng cả hồ sơ, nên người
-        # sau phải đọc được vì sao.
-        if direction == "DOWNGRADE" and not comment:
+        # Luật nhập liệu nằm trong `hr_verdicts.verdict_problem`, để giao diện và
+        # API không bao giờ nói hai phiên bản khác nhau của cùng một luật. Ở đây
+        # chỉ còn câu tiếng Việt cho người dùng đọc.
+        problem = verdict_problem(
+            direction=direction,
+            must_have_change=row["category"] == "MUST_HAVE" and payload.decided_outcome != machine_outcome,
+            comment=comment,
+            evidence_quote=quote,
+            evidence_page=payload.evidence_page,
+        )
+        if problem == VERDICT_NEEDS_REASON:
+            # Hạ cấp phải nêu lý do, và mọi thay đổi trên tiêu chí BẮT BUỘC cũng
+            # vậy: một tiêu chí bắt buộc bị hạ cấp có thể làm hỏng cả hồ sơ, nên
+            # người sau phải đọc được vì sao.
             raise HTTPException(
                 status_code=422,
-                detail="Cần nêu lý do khi hạ cấp kết luận của một tiêu chí",
+                detail=(
+                    "Cần nêu lý do khi hạ cấp kết luận của một tiêu chí"
+                    if direction == "DOWNGRADE"
+                    else "Cần nêu lý do khi đổi kết luận của tiêu chí bắt buộc"
+                ),
             )
-        if row["category"] == "MUST_HAVE" and payload.decided_outcome != machine_outcome and not comment:
+        if problem == VERDICT_PAGE_NEEDS_QUOTE:
             raise HTTPException(
                 status_code=422,
-                detail="Cần nêu lý do khi đổi kết luận của tiêu chí bắt buộc",
+                detail="Số trang chỉ có nghĩa khi có trích dẫn — hãy dán câu trong CV hoặc bỏ số trang",
             )
 
         verdict = db.execute(text("""
@@ -326,7 +346,7 @@ async def decide_criterion_outcome(
             "machine": machine_outcome,
             "source": row["decision_source"] if row["decision_source"] in {"RULE", "LLM", "HYBRID"} else None,
             "comment": comment,
-            "quote": (payload.evidence_quote or "").strip() or None,
+            "quote": quote,
             "page": payload.evidence_page,
             "user": current_user["user_id"],
         }).mappings().one()

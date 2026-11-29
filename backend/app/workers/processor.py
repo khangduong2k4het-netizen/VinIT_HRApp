@@ -38,7 +38,7 @@ from app.services.ai_runtime_controls import bge_pin_is_current, service_enabled
 from app.services.reranker import current_reranker, provider_for_pin, rerank
 from app.services.semantic_retrieval import merge_candidate_chunks, retrieve_semantic_candidates
 from app.services.extraction_quality import assess_extraction_quality
-from app.services.hr_verdicts import apply_hr_verdicts, db_decision_source
+from app.services.hr_verdicts import apply_hr_verdicts, db_decision_source, evidence_status_for
 from app.services.redaction import redact_text
 from app.services.ai_config import (
     get_active_runtime, runtime_context, runtime_snapshot,
@@ -1739,7 +1739,7 @@ class ProcessingWorker:
                             """), {"result_id": result_id, "document_id": document_id,
                                     "quote": evidence["verbatim_quote"], "page_number": evidence.get("page_number"),
                                     "position_in_text": evidence.get("position_in_text"),
-                                    "verification_status": "VERIFIED" if result.get("evidence_verified") else "FAILED"})
+                                    "verification_status": evidence_status_for(result)})
                     db.commit()
                 except LostOwnership:
                     if assessment_observation is not None:

@@ -20,18 +20,13 @@ Không gọi LLM, không đọc file CV: chỉ dùng dữ liệu đã nằm tron
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Tuple
 
 from sqlalchemy import text
 
 from app.core.logging import get_logger
 from app.services import matching as matching_module
-from app.services.hr_verdicts import (
-    SOURCE_HR,
-    SOURCE_RULE,
-    apply_hr_verdicts,
-    verdict_direction,
-)
+from app.services.hr_verdicts import apply_hr_verdicts, verdict_direction
 
 logger = get_logger(__name__)
 
@@ -56,7 +51,6 @@ def _criteria_for_assessment(db, assessment_id: str) -> Tuple[list[dict], dict]:
         ORDER BY c.display_order, c.criterion_id
     """), {"id": assessment_id}).mappings().all()
     criteria: list[dict] = []
-    group_weights: dict[str, float] = {}
     for row in rows:
         item = {**dict(row), "criterion_id": str(row["criterion_id"]),
                 "weight_in_group": float(row["weight_in_group"])}
@@ -67,9 +61,13 @@ def _criteria_for_assessment(db, assessment_id: str) -> Tuple[list[dict], dict]:
             except (TypeError, ValueError):
                 item["requirement_spec"] = None
         criteria.append(item)
+    # Trọng số nhóm thuộc về cả phiên bản rubric, không thuộc từng tiêu chí: tính
+    # một lần thay vì lặp lại y hệt ở mỗi hàng.
+    group_weights: dict[str, float] = {}
+    if rows:
         group_weights = {
-            "MUST_HAVE": float(row["mandatory_weight_total"] or 0) / 100,
-            "NICE_TO_HAVE": float(row["nice_to_have_weight_total"] or 0) / 100,
+            "MUST_HAVE": float(rows[0]["mandatory_weight_total"] or 0) / 100,
+            "NICE_TO_HAVE": float(rows[0]["nice_to_have_weight_total"] or 0) / 100,
         }
     return criteria, group_weights
 
@@ -173,6 +171,22 @@ def recompute_assessment(db, assessment_id: str) -> Dict[str, Any]:
         WHERE assessment_id = :id
     """), {"id": assessment_id, "score": score, "coverage": coverage, "status": status})
 
+    # Tài liệu nguồn của hồ sơ: `source_document_id` là NOT NULL và là khoá ngoại
+    # tới application_documents, nên phải lấy tài liệu của chính hồ sơ này. Gán
+    # bừa một UUID sẽ làm cả transaction hỏng, và HR chỉ thấy "không lưu được kết
+    # luận" mà không hiểu vì sao. Cùng một giá trị cho mọi tiêu chí, nên tra một
+    # lần thay vì mỗi tiêu chí một lần.
+    document_row = db.execute(text("""
+        SELECT d.document_id FROM app_private.application_documents d
+        JOIN app_private.assessment_runs ar ON ar.application_id = d.application_id
+        WHERE ar.assessment_id = :assessment_id
+        ORDER BY d.created_at, d.document_id
+        LIMIT 1
+    """), {"assessment_id": assessment_id}).first()
+    # `.first()` trả về Row/dict, không phải scalar. Truyền nguyên dict vào khoá
+    # ngoại chỉ hỏng khi có người thật bấm lưu trên một hồ sơ thật.
+    document_id = str(document_row["document_id"]) if document_row else None
+
     for result in results:
         criterion_id = str(result["criterion_id"])
         verdict = verdicts.get(criterion_id)
@@ -205,21 +219,6 @@ def recompute_assessment(db, assessment_id: str) -> Dict[str, Any]:
         # dẫn đúng thì không có gì để thay — chỉ ghi khi HR thật sự nhập.
         quote = (verdict.get("evidence_quote") or "").strip()
         if quote:
-            # `source_document_id` là NOT NULL và là khoá ngoại tới
-            # application_documents, nên phải lấy tài liệu của chính hồ sơ này.
-            # Gán bừa một UUID ở đây sẽ làm cả transaction hỏng, và HR chỉ thấy
-            # "không lưu được kết luận" mà không hiểu vì sao.
-            document_row = db.execute(text("""
-                SELECT d.document_id FROM app_private.application_documents d
-                JOIN app_private.assessment_runs ar ON ar.application_id = d.application_id
-                WHERE ar.assessment_id = :assessment_id
-                ORDER BY d.created_at, d.document_id
-                LIMIT 1
-            """), {"assessment_id": assessment_id}).first()
-            # `.first()` trả về Row/dict, không phải scalar. Gán thẳng `document_id`
-            # ở đây sẽ truyền nguyên một dict vào khoá ngoại, và lỗi chỉ hiện ra
-            # khi có người thật bấm lưu trên một hồ sơ thật.
-            document_id = document_row["document_id"] if document_row else None
             if document_id:
                 db.execute(text("""
                     DELETE FROM app_private.evidence_items WHERE criterion_result_id = :result_id
@@ -247,17 +246,6 @@ def recompute_assessment(db, assessment_id: str) -> Dict[str, Any]:
     }
 
 
-def summary_for_result(db, result_id: str) -> Optional[Dict[str, Any]]:
-    """Thông tin cần để dựng một verdict response, gồm điểm mới của hồ sơ."""
-    row = db.execute(text("""
-        SELECT r.assessment_id, r.criterion_id FROM app_private.criterion_assessment_results r
-        WHERE r.result_id = :id
-    """), {"id": str(result_id)}).mappings().first()
-    if not row:
-        return None
-    return {"assessment_id": str(row["assessment_id"]), "criterion_id": str(row["criterion_id"])}
-
-
 def build_verdict_out(verdict: Dict[str, Any], recomputed: Dict[str, Any]) -> Dict[str, Any]:
     """Ghép dòng verdict vừa ghi với điểm mới, cho response của API."""
     return {
@@ -276,9 +264,3 @@ def build_verdict_out(verdict: Dict[str, Any], recomputed: Dict[str, Any]) -> Di
         "evidence_coverage": recomputed["evidence_coverage"],
         "matching_status": recomputed["matching_status"],
     }
-
-
-#: Giữ tham chiếu tới hằng số nguồn để test có thể khẳng định quyết định của
-#: người không bị ghi đè bởi lần chấm tự động sau (C3 kiểm ở worker).
-HUMAN_SOURCES = (SOURCE_HR,)
-MACHINE_SOURCES = (SOURCE_RULE,)

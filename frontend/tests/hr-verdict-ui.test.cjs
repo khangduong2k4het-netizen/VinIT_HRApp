@@ -74,6 +74,25 @@ test('saving a verdict updates the header score from the same response', () => {
   assert.match(source, /outcome: verdict\.decided_outcome/);
 });
 
+test('a page number cannot be sent without the quote it points into', () => {
+  const source = stripComments(read('src/components/candidates/CriterionVerdictDialog.tsx'));
+  // Ràng buộc của migration 00042 từ chối cặp (trang, không trích dẫn) bằng
+  // IntegrityError — tức 500. Giao diện không được phép gửi cặp đó, và API phải
+  // trả một câu thay vì để ràng buộc nổ.
+  assert.match(source, /disabled=\{!quote\.trim\(\)\}/);
+  assert.match(source, /evidencePage: quote\.trim\(\) && page \? Number\(page\) : undefined/);
+  const api = stripComments(read('../backend/app/api/assessments.py'));
+  assert.match(api, /VERDICT_PAGE_NEEDS_QUOTE/);
+  assert.match(api, /Số trang chỉ có nghĩa khi có trích dẫn/);
+});
+
+test('the machine verdict is shown in words, not as a raw enum', () => {
+  const source = stripComments(read('src/components/candidates/CriterionVerdictDialog.tsx'));
+  // "Máy kết luận: STRONG_MATCH" là chuỗi tiếng Anh trong giao diện tiếng Việt.
+  assert.match(source, /shortLabels\[machineOutcome\]/);
+  assert.doesNotMatch(source, /<strong>\{machineOutcome\}<\/strong>/);
+});
+
 test('the displayed score after a save uses the backend score map', () => {
   const source = stripComments(read('src/app/positions/[id]/applicants/[applicantId]/page.tsx'));
   assert.match(source, /outcome === 'STRONG_MATCH'\) return 100/);

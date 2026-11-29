@@ -9,6 +9,70 @@ nhánh đang làm, (3) push lên nhánh đó. Nhánh chung duy nhất của dự
 `freebuff/1434fda45407dc1a68600843` (nhánh `feature/ux-finish-application` đã được
 bỏ; nội dung của nó nằm trọn trong nhánh chung).
 
+## 2026-11-29 — Rà phần mới nhận từ arena: một lỗi 500 thật, một nhãn bằng chứng sai, và bốn chỗ thừa
+
+**Phạm vi.** Cây vừa fast-forward lên `ba4b574` (22 commit từ `arena/ea6e2570-vinit-hrapp`). Đọc lại
+những gì mới nhận: `hr_verdicts`, `assessment_recompute`, `calibration_queue`, migration
+`00042`, `CriterionVerdictDialog`, và chỗ worker gọi `apply_hr_verdicts`.
+
+**Lỗi thật 1 — trang không có trích dẫn ⇒ 500.** Migration `00042` có ràng buộc
+`hr_criterion_verdicts_quote_required_for_page`: có `evidence_page` mà không có
+`evidence_quote` là bị từ chối. Nhưng đường API gửi `evidence_page` thẳng xuống, và hộp
+thoại cho gõ trang trước khi gõ trích dẫn — nên một thao tác hoàn toàn hợp lý (điền trang,
+quên dán câu) làm cả request nổ bằng `IntegrityError`, người dùng chỉ thấy 500.
+
+Sửa: luật nhập liệu gom vào `hr_verdicts.verdict_problem` (trả **mã lỗi**, câu tiếng Việt
+ở lớp API), API trả 422 cho cả ba luật cũ và mới, hộp thoại khoá ô "Trang" tới khi có
+trích dẫn, xoá số trang khi xoá câu, và không gửi `evidence_page` khi thiếu trích dẫn.
+
+**Lỗi thật 2 — số trang vượt `INTEGER` ⇒ 500.** `evidence_page` chỉ có `ge=1`. Dán một
+chuỗi số dài vào ô trang là `DataError` ở cột `INTEGER`, xảy ra *sau* khi dòng verdict đã
+được ghi. Thêm `le=10000` và `maxLength: 4` ở ô nhập.
+
+**Lỗi thật 3 — trích dẫn của HR bị ghi `FAILED` sau lần chấm lại.** Đường tính lại điểm ghi
+bằng chứng của người là `MANUAL_FIX`; đường worker ghi `VERIFIED` nếu máy đã kiểm chứng,
+còn lại `FAILED`. Với finding do HR quyết (máy không chấm tiêu chí đó), `FAILED` là sai và
+lặp lại mỗi lần chấm: câu HR vừa duyệt hiện như trích bịa. `apply_hr_verdicts` nay đánh dấu
+`evidence_origin = "HR"` khi có trích dẫn do người nhập, và `evidence_status_for` quyết
+định giá trị ghi — một định nghĩa, dùng chung, test được không cần DB.
+
+**Chỗ thừa đã bỏ.**
+
+- `HrCriterionVerdictCreate.downgrade_needs_reason` là một `model_validator` **rỗng** —
+  tên nói có kiểm, thân hàm chỉ `return self`; luật thật nằm ở endpoint. Bỏ hẳn, kèm ghi
+  chú vì sao schema này không kiểm được (nó không biết kết luận hiện tại của máy).
+- `assessment_recompute.summary_for_result` không ai gọi, cùng hai hằng `HUMAN_SOURCES` /
+  `MACHINE_SOURCES` chỉ để "test có thể khẳng định" — test thật không dùng chúng.
+- Truy vấn `application_documents` nằm **trong** vòng lặp từng verdict, dù cùng một hồ sơ
+  cho cùng một kết quả. Nay tra một lần.
+- `group_weights` được tính lại y hệt ở mỗi hàng tiêu chí. Nay tính một lần sau vòng lặp.
+- Hộp thoại in thẳng mã enum (`Máy kết luận: STRONG_MATCH`) — chuỗi tiếng Anh trong giao
+  diện tiếng Việt, và HR phải tự dịch sang chính các lựa chọn ngay bên dưới. Dùng nhãn ngắn
+  đã có trong `en.json`.
+
+**Rủi ro đã thấy nhưng chưa sửa (cố ý).** `assessment_recompute._latest_verdicts` đọc
+verdict **theo một assessment**, còn `processor._human_verdicts` đọc **theo application**.
+Hệ quả hẹp: một verdict `UNCLEAR` trên assessment cũ (trước lần chấm lại) mất phần credit
+coverage khi HR ra một verdict mới, vì `human_resolved` chỉ lấy verdict của assessment hiện
+tại — hồ sơ có thể quay lại hàng "cần xác minh" cho việc HR đã trả lời. Sửa đúng cần gom
+hai truy vấn về một nguồn (khác tham số `assessment_id`), mà `result_id` dùng để UPDATE
+phải thuộc assessment hiện tại; làm vội sẽ tạo lỗi ghi nhầm dòng. Ghi lại để lần sau làm
+có test.
+
+**Kiểm đã chạy.** `pytest backend/tests -q` → **814 passed, 190 skipped**; `pytest
+backend/tests/test_assessment_recompute.py -q` → 9 passed (FakeSession, chạy được không
+cần DB — đúng chỗ mình vừa đổi truy vấn); `npm run test:unit` → 270 passed; `npm run
+type-check` → OK; `npm run test:i18n` → 6 passed; `node --test
+tests/hr-verdict-ui.test.cjs` → 18 passed. Kiểm ngược: gỡ nhánh `PAGE_NEEDS_QUOTE` và nhánh
+`MANUAL_FIX` → đúng 2 test mới đỏ, khôi phục → 41 passed. `ruff check` trên 4 file đã sửa:
+100 lỗi so với 101 lỗi ở `HEAD` (toàn lỗi cũ, không thêm loại mới).
+
+**Chưa kiểm.** Chưa chạy được bộ test cần DB: `scripts/local-pg.sh` đòi module `pgserver`
+và `psql` — workspace này không có cả hai (`No module named 'pgserver'`, `Thiếu psql`), nên
+190 test tích hợp vẫn `skipped` và điều kiện `0 skipped` của `AGENTS.md` §1.1 **chưa đạt**.
+Chưa bấm thử hộp thoại trên trình duyệt: thay đổi giao diện mới chỉ qua `type-check` và test
+đọc mã nguồn.
+
 ## 2026-11-29 — Bỏ số test ghim ở `AGENTS.md` §1.1 và `scripts/test-db.sh`
 
 **Vấn đề.** Hai chỗ ghim `919 passed` (và `732 passed, 187 skipped`). Số đó lệch

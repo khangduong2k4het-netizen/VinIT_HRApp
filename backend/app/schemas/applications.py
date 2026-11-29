@@ -144,13 +144,15 @@ class HrCriterionVerdictCreate(BaseSchema):
     #: và thay bằng chứng máy sai — nhờ vậy nâng cấp có căn cứ, không chỉ là
     #: "tôi bảo thế".
     evidence_quote: Optional[str] = Field(default=None, max_length=1000)
-    evidence_page: Optional[int] = Field(default=None, ge=1)
+    #: Chặn trên để một con số gõ nhầm (dán cả chuỗi dài vào ô trang) không tới
+    #: được cột `INTEGER` của DB — ở đó nó là DataError, tức 500, sau khi quyết
+    #: định đã được ghi.
+    evidence_page: Optional[int] = Field(default=None, ge=1, le=10000)
 
-    @model_validator(mode="after")
-    def downgrade_needs_reason(self):
-        # Hạ cấp một kết luận mà không nói vì sao là điều người sau không thể
-        # kiểm lại. Không bắt buộc với nâng cấp: bằng chứng (nếu có) đã tự nói.
-        return self
+    # Luật "hạ cấp phải nêu lý do" không kiểm được ở đây: nó so sánh với kết
+    # luận hiện tại của máy, mà schema này không đọc DB. Một validator rỗng tên
+    # như vậy từng nằm ở đây và chỉ gây hiểu nhầm là đã có kiểm. Nay luật nằm ở
+    # `hr_verdicts.verdict_problem`, chỗ thật sự gọi được nó.
 
 
 class HrCriterionVerdictOut(BaseSchema):
