@@ -184,14 +184,23 @@ export default function InterviewPanel({
       }));
       let savedSession: Session;
       if (editingSession) {
+        // Only resend the panel when it really changed, and keep the role of members who stay.
+        const originalPanel = editingSession.panelists;
+        const panelChanged = originalPanel.length !== selectedPanelists.length
+          || originalPanel.some(p => !selectedPanelists.includes(p.user_id));
+        const editedPanel = selectedPanelists.map(uid => ({
+          user_id: uid,
+          panel_role: originalPanel.find(p => p.user_id === uid)?.panel_role ?? ('INTERVIEWER' as const),
+        }));
         const res = await interviewsApi.update(editingSession.session_id, {
           title: title.trim() || 'Phỏng vấn chuyên môn',
           starts_at: startsAt,
           ends_at: endsAt,
           format,
           location_or_link: locationOrLink.trim() || null,
-          prep_notes: prepNotes.trim() || null,
-          panelists,
+          // An empty string clears the notes; null would mean "leave unchanged".
+          prep_notes: prepNotes.trim(),
+          ...(panelChanged ? { panelists: editedPanel } : {}),
           allow_conflict: allowConflict,
         });
         savedSession = res.data;

@@ -48,3 +48,13 @@ test('Every label of the question list and the question sheet has an English tra
     'Soạn các câu hỏi bạn muốn hỏi ứng viên…', '{0}/{1} ký tự', 'Thay thế', 'Giữ nội dung hiện tại', 'Nội dung điền từ gợi ý trùng với bản đã lưu, nên không có gì cần lưu.', 'Chưa lưu', 'Đã lưu', 'Phiếu trống', 'Chưa có thay đổi để lưu', 'Nút Lưu sáng lên khi bạn sửa nội dung.', 'Không thể sao chép. Hãy bôi đen và sao chép thủ công.',
   ]) assert.ok(en[key], key);
 });
+
+test('Editing a schedule clears blank prep notes and only resends the panel when it changed, keeping roles', () => {
+  const panel = read('src/components/candidates/InterviewPanel.tsx');
+  const edit = panel.slice(panel.indexOf('if (editingSession) {'), panel.indexOf('savedSession = res.data;'));
+  assert.match(edit, /prep_notes: prepNotes\.trim\(\),/);
+  assert.ok(!/prep_notes: prepNotes\.trim\(\) \|\| null/.test(edit));
+  assert.match(edit, /panelChanged/);
+  assert.match(edit, /\.\.\.\(panelChanged \? \{ panelists: editedPanel \} : \{\}\)/);
+  assert.match(edit, /originalPanel\.find\(p => p\.user_id === uid\)\?\.panel_role/);
+});

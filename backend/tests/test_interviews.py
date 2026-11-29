@@ -368,3 +368,43 @@ def test_question_notes_permissions_limits_audit_and_not_in_ics(client, seed):
 
     cleared = client.put(f"/v1/interviews/{sid}/question-notes", headers=headers(seed["hr"]), json={"question_notes": "  \n "})
     assert cleared.status_code == 200 and cleared.json()["question_notes"] is None
+
+
+def test_editing_an_interview_can_clear_prep_notes_and_keeps_panel_roles(client, seed):
+    start = (datetime.now(timezone.utc) + timedelta(days=9)).replace(hour=2, minute=0, second=0, microsecond=0)
+    created = client.post(f"/v1/interviews/applications/{seed['app']}", headers=headers(seed["hr"]), json={
+        "round_no": 1, "title": "Vòng 1", "starts_at": start.isoformat(), "ends_at": (start + timedelta(hours=1)).isoformat(),
+        "format": "ONLINE", "location_or_link": "https://teams.microsoft.com/l/meetup-join/edit",
+        "prep_notes": "Ghi chú chuẩn bị ban đầu",
+        "panelists": [{"user_id": seed["hm"], "panel_role": "LEAD_INTERVIEWER"},
+                      {"user_id": seed["hr"], "panel_role": "OBSERVER"}],
+    })
+    assert created.status_code == 201, created.text
+    sid = created.json()["session_id"]
+    assert created.json()["prep_notes"] == "Ghi chú chuẩn bị ban đầu"
+
+    def roles():
+        listed = client.get(f"/v1/interviews/applications/{seed['app']}", headers=headers(seed["hr"])).json()
+        row = next(x for x in listed["sessions"] if x["session_id"] == sid)
+        return {p["user_id"]: p["panel_role"] for p in row["panelists"]}, row
+
+    # Editing other fields without sending the panel leaves roles (including OBSERVER) and the notes untouched.
+    renamed = client.patch(f"/v1/interviews/{sid}", headers=headers(seed["hr"]), json={"title": "Vòng 1 (sửa)"})
+    assert renamed.status_code == 200, renamed.text
+    panel, row = roles()
+    assert panel == {seed["hm"]: "LEAD_INTERVIEWER", seed["hr"]: "OBSERVER"}
+    assert row["prep_notes"] == "Ghi chú chuẩn bị ban đầu"
+
+    # An explicit null means "leave unchanged"; an empty string clears the notes.
+    assert client.patch(f"/v1/interviews/{sid}", headers=headers(seed["hr"]), json={"prep_notes": None}).status_code == 200
+    assert roles()[1]["prep_notes"] == "Ghi chú chuẩn bị ban đầu"
+    cleared = client.patch(f"/v1/interviews/{sid}", headers=headers(seed["hr"]), json={"prep_notes": "   "})
+    assert cleared.status_code == 200 and cleared.json()["prep_notes"] is None
+    panel, row = roles()
+    assert row["prep_notes"] is None and panel[seed["hr"]] == "OBSERVER"
+
+    # Sending the panel with roles keeps exactly what was sent.
+    resent = client.patch(f"/v1/interviews/{sid}", headers=headers(seed["hr"]), json={
+        "panelists": [{"user_id": seed["hm"], "panel_role": "LEAD_INTERVIEWER"},
+                      {"user_id": seed["hr"], "panel_role": "OBSERVER"}]})
+    assert resent.status_code == 200 and roles()[0][seed["hr"]] == "OBSERVER"
