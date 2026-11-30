@@ -13,6 +13,7 @@ import { adminApi } from '@/lib/api';
 import { moveRoute } from '@/lib/orderedRoutes';
 import { formatUsd } from '@/lib/llmCost';
 import LlmOperations from './LlmOperations';
+import AiQuality from './AiQuality';
 import HrSettings from './HrSettings';
 import TestDataPurge from './TestDataPurge';
 
@@ -280,9 +281,10 @@ export default function AdminPage() {
       {loading ? <Box sx={{ textAlign: 'center', py: 8 }}><CircularProgress color="secondary" /></Box> : config && options && (
         <>
           <Tabs value={section} onChange={(_, value: string) => setSection(value)} variant="scrollable" scrollButtons="auto" aria-label={t("Nhóm cấu hình AI")} sx={{ mb: 3 }}>
-            <Tab id="tab-operations" aria-controls="panel-operations" value="operations" label={t("Vận hành LLM")} /><Tab id="tab-llm" aria-controls="panel-llm" value="llm" label="LLM" /><Tab id="tab-bge" aria-controls="panel-bge" value="bge" label="BGE" /><Tab id="tab-ltr" aria-controls="panel-ltr" value="ltr" label="LTR" /><Tab id="tab-queue" aria-controls="panel-queue" value="queue" label={t("Hàng đợi")} /><Tab id="tab-settings" aria-controls="panel-settings" value="settings" label={t("Cài đặt HR")} /><Tab id="tab-test-data" aria-controls="panel-test-data" value="test-data" label={t("Dọn dữ liệu test")} />
+            <Tab id="tab-operations" aria-controls="panel-operations" value="operations" label={t("Vận hành LLM")} /><Tab id="tab-quality" aria-controls="panel-quality" value="quality" label={t("Chất lượng AI")} /><Tab id="tab-llm" aria-controls="panel-llm" value="llm" label="LLM" /><Tab id="tab-bge" aria-controls="panel-bge" value="bge" label="BGE" /><Tab id="tab-ltr" aria-controls="panel-ltr" value="ltr" label="LTR" /><Tab id="tab-queue" aria-controls="panel-queue" value="queue" label={t("Hàng đợi")} /><Tab id="tab-settings" aria-controls="panel-settings" value="settings" label={t("Cài đặt HR")} /><Tab id="tab-test-data" aria-controls="panel-test-data" value="test-data" label={t("Dọn dữ liệu test")} />
           </Tabs>
           <Box role="tabpanel" id="panel-operations" aria-labelledby="tab-operations" hidden={section !== 'operations'}>{section === 'operations' && <LlmOperations />}</Box>
+          <Box role="tabpanel" id="panel-quality" aria-labelledby="tab-quality" hidden={section !== 'quality'}>{section === 'quality' && <AiQuality />}</Box>
           <Box role="tabpanel" id="panel-llm" aria-labelledby="tab-llm" hidden={section !== 'llm'}>
           <Alert severity="info" sx={{ mb: 3 }}>{isCompatible
             ? t("Với OpenAI Compatible, Admin nhập tên nhà cung cấp, Base URL, API Key và Model. API Key được mã hóa phía server, không hiển thị lại và không ghi vào snapshot tác vụ.")

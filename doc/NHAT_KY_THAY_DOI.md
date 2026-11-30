@@ -9,6 +9,47 @@ nhánh đang làm, (3) push lên nhánh đó. Nhánh chung duy nhất của dự
 `freebuff/1434fda45407dc1a68600843` (nhánh `feature/ux-finish-application` đã được
 bỏ; nội dung của nó nằm trọn trong nhánh chung).
 
+## 2026-11-30 — Tab "Chất lượng AI": đọc Langfuse, không phụ thuộc Langfuse
+
+**Vì sao.** Tích hợp Langfuse đã gửi trace/score từ lâu nhưng chỉ xem được trong UI Langfuse; không ai
+mở UI đó trong lúc tuyển dụng. Trong app, tab "Vận hành LLM" chỉ có số HTTP attempt và chi phí ước tính
+từ PostgreSQL — nó không trả lời được câu hỏi chất lượng: bước nào chậm, lỗi ở đâu, độ phủ/tiêu chí
+chưa rõ ra sao, bao nhiêu tiêu chí phải nhờ LLM. Đó đúng là phần dữ liệu Langfuse có mà DB nghiệp vụ
+không có.
+
+**Đã làm.** `backend/app/services/langfuse_reader.py` đọc **Metrics API v2**
+(`GET /api/public/v2/metrics`, Basic auth) bằng `httpx` trực tiếp để có timeout cứng **3 giây**; cache
+trong tiến trình **60 giây** theo số ngày (kể cả kết quả lỗi, để Langfuse đang chết không bị gọi mỗi
+giây); `trust_env=False` để proxy môi trường không tự đổi đích dữ liệu. Ba truy vấn dựng bốn widget:
+
+- `latency_by_step` — observations, `p95 latency` + `count` theo tên span `hra.*`;
+- `errors_by_step` — observations, `count` với `level = ERROR`;
+- `quality_daily` — scores-numeric, `avg value` của `evidence_coverage`/`unclear_criterion_count`
+  theo `timestampDay`;
+- `decision_sources_daily` — cùng truy vấn score, `rule_decided_count`/`llm_decided_count`.
+
+Endpoint `GET /v1/admin/ai-observability/summary?days=7|30|90` (Admin-only) trả payload có
+`available`, `degraded_reason` (`disabled`/`not_configured`/`unavailable`), `environment`, `sample_rate`,
+`generated_at`, `widgets`, `totals`. **Không** trả khoá, host hay nội dung CV/JD. Langfuse tắt, thiếu khoá,
+5xx hay timeout đều trả `available=false` với HTTP 200 — trang Admin mở được dù Langfuse sập.
+
+FE: tab **"Chất lượng AI"** trong Admin → Vận hành LLM (`frontend/src/app/admin/AiQuality.tsx`),
+hiển thị đúng trạng thái chưa bật/chưa cấu hình/không phản hồi thay vì bảng rỗng gây hiểu nhầm.
+
+**Kiểm.** Thêm `backend/tests/test_ai_observability.py` (6 test) dùng **HTTP stub** đóng vai Langfuse:
+chưa bật thì không gọi mạng; thiếu khoá ⇒ `not_configured`; đã cấu hình ⇒ 4 widget + đúng 3 truy vấn +
+Basic auth; 500 ⇒ `unavailable` mà endpoint vẫn 200; cache 60 giây ⇒ hai lần đọc chỉ một lần gọi;
+timeout đúng 3.0 và `trust_env=False`. Kiểm ngược: bỏ cache, bỏ fail-open, bỏ truy vấn score, bỏ timeout
+— mỗi lần đều đỏ đúng test tương ứng rồi khôi phục.
+
+**Đã chạy.** `pytest backend/tests -q` với DB trắng cục bộ: **1048 passed, 0 skipped**. FE:
+`npm run type-check` sạch, `npm run test:i18n` 6 pass, eslint trên các file đổi sạch. Ruff (phạm vi CI +
+toàn bộ rule trên file mới) sạch.
+
+**Chưa kiểm.** Không có project Langfuse thật trong workspace nên chưa xác minh số liệu/độ trễ/quyền đọc
+thật; tab chưa được xem trong trình duyệt. Metrics API v2 chỉ có trên self-host Langfuse v4+ — nếu triển
+khai self-host v3 thì phải chuyển sang metrics v1.
+
 ## 2026-11-30 — Xếp hạng cập nhật tại chỗ, không sinh ảnh chụp mới mỗi cú bấm
 
 **Vấn đề.** Bản trước cho `/review` và `/verdict` gọi `refresh_ranking`, và hàm đó **luôn**
