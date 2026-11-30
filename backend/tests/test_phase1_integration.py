@@ -3355,3 +3355,60 @@ def test_a_review_survives_a_reassessment(client, seed, tmp_path, monkeypatch):
         assert rows[0]["decision"] == "CONFIRMED", "review phải sống qua lần chấm lại"
         assert str(rows[0]["reviewed_by"]) == seed["hr"], "không được đổi người đã xem"
         assert str(rows[0]["result_id"]) != first_result, "review mới phải trỏ tới kết quả mới"
+
+
+def test_two_reviews_update_one_ranking_snapshot_instead_of_publishing_more(client, seed):
+    """Mỗi cú bấm của HR không được sinh thêm một `ranking_runs`.
+
+    Ảnh chụp là của (vị trí × phiên bản rubric); sửa nó tại chỗ. Nếu mỗi cú bấm
+    tạo một lần chạy mới, lịch sử xếp hạng đầy những bản chỉ khác nhau một dòng
+    và mỗi bản lại được coi là "đã công bố".
+    """
+    second_criterion = uid()
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE app_private.criteria_versions SET status='APPROVED' WHERE criteria_version_id=:id"), {"id": seed["cv"]})
+        conn.execute(text("""INSERT INTO app_private.criteria_items(criterion_id,criteria_version_id,name,description,category,weight_in_group,display_order)
+            VALUES (:id,:cv,'SQL','SQL experience','MUST_HAVE',100,2)"""),
+                     {"id": second_criterion, "cv": seed["cv"]})
+        document, profile, assessment = uid(), uid(), uid()
+        conn.execute(text("""INSERT INTO app_private.application_documents(document_id,application_id,bucket,storage_path,original_filename,mime_type,size_bytes,file_processing_status)
+            VALUES (:doc,:app,'cv-originals','synthetic','synthetic.pdf','application/pdf',100,'COMPLETED')"""),
+                     {"doc": document, "app": seed["app"]})
+        conn.execute(text("INSERT INTO app_private.profile_versions(profile_version_id,application_id,source_document_id,version_number,status) VALUES (:id,:app,:doc,1,'COMPLETED')"),
+                     {"id": profile, "app": seed["app"], "doc": document})
+        conn.execute(text("""INSERT INTO app_private.assessment_runs(assessment_id,position_id,application_id,jd_version_id,criteria_version_id,profile_version_id,status,matching_status,evidence_coverage)
+            VALUES (:id,:pos,:app,:jd,:cv,:profile,'COMPLETED','NEEDS_HR_VERIFICATION',0.00)"""),
+                     {"id": assessment, "pos": seed["pos"], "app": seed["app"], "jd": seed["jd"],
+                      "cv": seed["cv"], "profile": profile})
+        results = conn.execute(text("""INSERT INTO app_private.criterion_assessment_results(assessment_id,criterion_id,outcome,score,requires_hr_verification)
+            VALUES (:assessment,:c1,'UNCLEAR',NULL,TRUE), (:assessment,:c2,'UNCLEAR',NULL,TRUE)
+            RETURNING result_id"""), {"assessment": assessment, "c1": seed["criterion"],
+                                     "c2": second_criterion}).scalars().all()
+
+    def snapshot():
+        with engine.connect() as conn:
+            runs = conn.execute(text("""SELECT ranking_run_id FROM app_private.ranking_runs
+                WHERE position_id=:pos ORDER BY created_at"""), {"pos": seed["pos"]}).scalars().all()
+            items = conn.execute(text("""SELECT rank_number, evidence_coverage FROM app_private.ranking_items
+                WHERE position_id=:pos AND application_id=:app"""),
+                {"pos": seed["pos"], "app": seed["app"]}).mappings().all()
+        return [str(run) for run in runs], items
+
+    assert client.post(
+        f"/v1/assessments/results/{results[0]}/review", headers=headers(seed["hr"]),
+        json={"decision": "CONFIRMED"}).status_code == 201
+    runs_after_first, items_after_first = snapshot()
+    assert len(runs_after_first) == 1
+    assert len(items_after_first) == 1, "một hồ sơ, một dòng trong ảnh chụp"
+    assert float(items_after_first[0]["evidence_coverage"]) == 0.5
+    assert items_after_first[0]["rank_number"] is None, "0.5 vẫn dưới ngưỡng phủ"
+
+    assert client.post(
+        f"/v1/assessments/results/{results[1]}/review", headers=headers(seed["hr"]),
+        json={"decision": "CONFIRMED"}).status_code == 201
+    runs_after_second, items_after_second = snapshot()
+
+    assert runs_after_second == runs_after_first, "cùng một ảnh chụp, không sinh lần chạy mới"
+    assert len(items_after_second) == 1, "cập nhật dòng cũ, không nhân bản"
+    assert float(items_after_second[0]["evidence_coverage"]) == 1.0
+    assert items_after_second[0]["rank_number"] == 1, "đủ phủ thì có hạng ngay trong ảnh chụp đó"

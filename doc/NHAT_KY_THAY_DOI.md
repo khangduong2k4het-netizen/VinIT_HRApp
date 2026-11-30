@@ -9,6 +9,37 @@ nhánh đang làm, (3) push lên nhánh đó. Nhánh chung duy nhất của dự
 `freebuff/1434fda45407dc1a68600843` (nhánh `feature/ux-finish-application` đã được
 bỏ; nội dung của nó nằm trọn trong nhánh chung).
 
+## 2026-11-30 — Xếp hạng cập nhật tại chỗ, không sinh ảnh chụp mới mỗi cú bấm
+
+**Vấn đề.** Bản trước cho `/review` và `/verdict` gọi `refresh_ranking`, và hàm đó **luôn**
+`INSERT` một `ranking_runs` mới. Mỗi cú xác nhận của HR sinh thêm một ảnh chụp "đã công bố" chỉ
+khác bản trước một dòng — lịch sử xếp hạng không còn đọc được, và `get_latest_ranking` đổi sang
+ảnh chụp mới sau từng tiếng bấm dù không ai yêu cầu chấm lại. Hàm đó còn xếp bằng LTR `OFF`
+cố định, nên một ảnh chụp đang công bố theo LTR đã ghim có thể bị tính lại bằng thứ tự mặc
+định: thứ tự của cả những hồ sơ không ai động tới đổi mà không nói gì.
+
+**Sửa.** `ranking_publish.refresh_ranking` giờ:
+
+- Khoá vị trí (`FOR UPDATE`) rồi đọc lần chạy `COMPLETED` gần nhất của đúng
+  `(position_id, criteria_version_id)` — khoá luôn dòng `ranking_runs` đó, nên hai người bấm
+  đồng thời xếp hàng thay vì cùng chèn.
+- Có lần chạy ⇒ sửa **tại chỗ**: `UPDATE` dòng `ranking_items` theo `ranking_item_id` (không
+  xoá-rồi-chèn, vì `shortlist_share_items` trỏ tới khoá đó), chỉ `INSERT` hồ sơ mới đủ điều
+  kiện. Không có lần chạy nào ⇒ tạo đúng một lần, và đó là ảnh chụp duy nhất cho tới lần chấm
+  lại thật.
+- Đọc lại selection LTR đã ghi trong lần chạy từ `ltr_managed_selections` (không tự ghép dict
+  từ ba cột rời — `resolve_managed` so nguyên dict với selection hiện hành) và áp lại đúng chế
+  độ đó. Mô hình không còn hiệu lực ⇒ fail-closed về thứ tự mặc định **và ghi `ltr_mode = OFF`
+  vào lần chạy**, để cột không nói `ACTIVE` trong khi lần xếp hạng vừa rồi chạy `OFF`.
+
+**Kiểm ngược.** Ép `run = None` (luôn tạo lần chạy mới) ⇒ test đơn vị và test tích hợp về một
+ảnh chụp đều đỏ. Ép `pinned = None` (bỏ LTR đã ghim) ⇒ test "áp lại LTR đã ghim" đỏ (điểm
+`ltr_score` rỗng, `ltr_mode` bị hạ).
+
+**Đã chạy.** `pytest backend/tests -q` với DB trắng cục bộ: **1042 passed, 0 skipped** (thêm 5
+test đơn vị trong `test_ranking_publish.py` và 1 test tích hợp). Chưa chạy e2e/browser; CI
+(PostgreSQL 17) chưa chạy.
+
 ## 2026-11-30 — Xác nhận của HR có tác dụng thật; ngưỡng phủ một nguồn; CV hỏng có hàng đợi riêng
 
 **Vấn đề.** Ba đường làm việc của HR không gặp nhau ở dữ liệu: (1) `POST /results/{id}/review`
