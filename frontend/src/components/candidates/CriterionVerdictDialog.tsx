@@ -90,13 +90,23 @@ export default function CriterionVerdictDialog({
     NO_MATCH: t('Chưa đáp ứng — CV cho thấy không có, hoặc có bằng chứng ngược lại'),
   };
 
+  // Nhãn ngắn để hiện kết luận hiện tại của máy. Không in thẳng mã enum: "Máy
+  // kết luận: STRONG_MATCH" là một chuỗi tiếng Anh trong giao diện tiếng Việt,
+  // và HR phải tự dịch nó sang chính các lựa chọn nằm ngay bên dưới.
+  const shortLabels: Record<Outcome, string> = {
+    STRONG_MATCH: t('Đáp ứng tốt'),
+    MATCH: t('Đáp ứng'),
+    UNCLEAR: t('Chưa rõ'),
+    NO_MATCH: t('Chưa đáp ứng'),
+  };
+
   return (
     <Dialog open={open} onClose={saving ? undefined : onCancel} fullWidth maxWidth="sm" data-testid="verdict-dialog">
       <DialogTitle sx={{ fontSize: 17, fontWeight: 700 }}>{t('Kết luận về tiêu chí')}</DialogTitle>
       <DialogContent dividers>
         <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>{criterionName}</Typography>
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 2 }}>
-          {t('Máy kết luận:')} <strong>{machineOutcome}</strong>
+          {t('Máy kết luận:')} <strong>{shortLabels[machineOutcome] ?? machineOutcome}</strong>
           {isMandatory && ` · ${t('Tiêu chí bắt buộc')}`}
         </Typography>
 
@@ -135,7 +145,13 @@ export default function CriterionVerdictDialog({
           <TextField
             label={t('Trích dẫn từ CV (không bắt buộc)')}
             value={quote}
-            onChange={(event) => setQuote(event.target.value)}
+            onChange={(event) => {
+              setQuote(event.target.value);
+              // Trang là vị trí của câu trích. Xoá câu thì con số trang thành con
+              // trỏ treo, và ràng buộc `hr_criterion_verdicts_quote_required_for_page`
+              // (migration 00042) từ chối nó bằng IntegrityError — tức lỗi 500.
+              if (!event.target.value.trim()) setPage('');
+            }}
             fullWidth
             size="small"
             helperText={t('Dán đúng câu trong CV. Trích dẫn này thay trích dẫn của máy cho tiêu chí này.')}
@@ -147,7 +163,8 @@ export default function CriterionVerdictDialog({
             onChange={(event) => setPage(event.target.value.replace(/[^0-9]/g, ''))}
             size="small"
             sx={{ width: 90 }}
-            inputProps={{ inputMode: 'numeric' }}
+            disabled={!quote.trim()}
+            inputProps={{ inputMode: 'numeric', maxLength: 4, 'data-testid': 'verdict-page' }}
           />
         </Box>
 
@@ -164,7 +181,7 @@ export default function CriterionVerdictDialog({
             decidedOutcome: outcome,
             comment: comment.trim() || undefined,
             evidenceQuote: quote.trim() || undefined,
-            evidencePage: page ? Number(page) : undefined,
+            evidencePage: quote.trim() && page ? Number(page) : undefined,
           })}
         >
           {saving ? t('Đang lưu...') : t('Lưu kết luận')}

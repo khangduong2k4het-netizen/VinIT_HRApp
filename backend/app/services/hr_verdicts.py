@@ -98,6 +98,59 @@ def verdict_direction(machine_outcome: str, decided_outcome: str) -> str:
     return "SAME"
 
 
+#: Mã lỗi cho câu trả lời 422 của API. Luật nằm ở đây, câu tiếng Việt nằm ở
+#: lớp API — nhờ vậy giao diện, API và test đọc cùng một định nghĩa, và không
+#: có bản sao thứ hai của luật trong trình duyệt.
+VERDICT_NEEDS_REASON = "NEEDS_REASON"
+VERDICT_PAGE_NEEDS_QUOTE = "PAGE_NEEDS_QUOTE"
+
+
+def verdict_problem(
+    *,
+    direction: str,
+    must_have_change: bool,
+    comment: str | None,
+    evidence_quote: str | None,
+    evidence_page: int | None,
+) -> str | None:
+    """Mã lỗi của một quyết định chưa hợp lệ, hoặc None nếu hợp lệ.
+
+    Ba luật, mỗi luật vì một lý do khác nhau:
+
+    * **Hạ cấp phải nêu lý do.** Người mở hồ sơ sau phải hiểu vì sao kết luận bị
+      hạ; không có lý do thì đó là một cú bấm, không phải một lần soát.
+    * **Đổi kết luận của tiêu chí bắt buộc phải nêu lý do**, cả khi nâng: một
+      tiêu chí bắt buộc có thể quyết định cả hồ sơ, nên mọi thay đổi ở đó cần
+      người đọc lại được.
+    * **Số trang chỉ có nghĩa khi có trích dẫn.** Trang là vị trí của một câu
+      trong CV; gửi trang mà không có câu là con trỏ treo. Ràng buộc
+      `hr_criterion_verdicts_quote_required_for_page` (migration 00042) cũng từ
+      chối nó, nhưng bằng một lỗi ràng buộc — người dùng phải nhận một câu, không
+      phải lỗi 500.
+    """
+    if (direction == "DOWNGRADE" or must_have_change) and not (comment or "").strip():
+        return VERDICT_NEEDS_REASON
+    if evidence_page is not None and not (evidence_quote or "").strip():
+        return VERDICT_PAGE_NEEDS_QUOTE
+    return None
+
+
+def evidence_status_for(finding: Dict[str, Any]) -> str:
+    """`verification_status` để ghi cho bằng chứng của một finding.
+
+    Chỉ trích dẫn **máy** tìm thấy trong CV mới là `VERIFIED`. Trích dẫn HR dán
+    vào đã được người xác nhận nhưng chưa qua bước kiểm chứng của máy, nên ghi
+    `MANUAL_FIX` — đúng giá trị mà đường tính lại điểm dùng. Ghi `FAILED` ở đây
+    (như trước) biến câu HR vừa duyệt thành "bằng chứng bị bác" ngay sau lần
+    chấm lại, và hai đường ghi cùng một sự việc bằng hai giá trị khác nhau.
+    """
+    if finding.get("evidence_verified"):
+        return "VERIFIED"
+    if str(finding.get("evidence_origin") or "").upper() == "HR":
+        return "MANUAL_FIX"
+    return "FAILED"
+
+
 def apply_hr_verdicts(
     criteria: List[Dict[str, Any]],
     findings: List[Dict[str, Any]],
@@ -111,6 +164,10 @@ def apply_hr_verdicts(
     tuỳ chọn nhưng nên có.
 
     Không sửa ``findings`` đầu vào (caller có thể còn cần bản gốc để so sánh).
+
+    Finding bị đổi có thêm ``evidence_origin = "HR"`` khi người dùng nhập trích
+    dẫn — chỗ ghi DB dùng nó để không đánh dấu bằng chứng của người là hỏng
+    (xem `evidence_status_for`).
     """
     by_criterion = {str(f.get("criterion_id")): dict(f) for f in findings}
     changed = 0
@@ -166,6 +223,9 @@ def apply_hr_verdicts(
             # `chunk_id` để trống: đoạn trích do người dán vào không thuộc chunk
             # nào của máy, và bịa một id ở đây sẽ làm hỏng việc tra cứu về sau.
             evidence["chunk_id"] = None
+            # Trích dẫn này không đi qua bước kiểm chứng của máy, nên nguồn phải
+            # được ghi lại: nếu không, lần chấm sau sẽ ghi nó là FAILED.
+            current["evidence_origin"] = "HR"
         current["evidence"] = evidence
         current["reasoning"] = comment or current.get("reasoning") or ""
         current["hr_verdict"] = {

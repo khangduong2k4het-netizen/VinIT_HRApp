@@ -14,6 +14,11 @@
 #   bash scripts/test-db.sh                       # cổng 55432, DB hra_phase1_test
 #   bash scripts/test-db.sh --port 55433 --name hra_a_test
 #   eval "$(bash scripts/test-db.sh --export)"    # in ra export TEST_DATABASE_URL
+#
+# Gọi script này RIÊNG (không qua local-pg.sh) vẫn được: nếu PATH thiếu psql,
+# script tự dò bundle pgserver (venv, mặc định /tmp/venv — cùng chỗ local-pg.sh
+# dùng; rồi tới python3 nếu interpreter đó có bundle). Đổi VENV=... để trỏ venv
+# khác; chỉ khi không tìm thấy bundle nào mới cần cài postgresql-client.
 set -euo pipefail
 
 PORT=55432
@@ -21,6 +26,8 @@ HOST=127.0.0.1
 NAME=hra_phase1_test
 USER=postgres
 EXPORT_ONLY=0
+#: Venv có bundle `pgserver` — cùng mặc định với scripts/local-pg.sh.
+VENV="${VENV:-/tmp/venv}"
 
 # Điều kiện đạt là **0 skipped**, không phải một số passed cụ thể. Số test tăng
 # theo thời gian (đã đi qua 671 → 732 → 919 → …), nên ghim số tuyệt đối chỉ làm
@@ -34,9 +41,10 @@ while [ $# -gt 0 ]; do
     --name) NAME="$2"; shift 2 ;;
     --user) USER="$2"; shift 2 ;;
     --export) EXPORT_ONLY=1; shift ;;
-    # 2,16: hết khối comment đầu file. Dải cũ 2,22 in cả `set -euo pipefail`
-    # và bốn biến cấu hình, tức là đọc --help thấy code shell.
-    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+    # 2,21: hết khối comment đầu file (kể cả đoạn tự dò bundle pgserver).
+    # Dải cũ 2,16 in cả `set -euo pipefail` và bốn biến cấu hình, tức là đọc
+    # --help thấy code shell.
+    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
     *) echo "Tham số lạ: $1" >&2; exit 2 ;;
   esac
 done
@@ -61,9 +69,32 @@ if [ "$EXPORT_ONLY" = "1" ]; then
   exit 0
 fi
 
+# `local-pg.sh` export PATH trong tiến trình của nó rồi gọi script này như tiến
+# trình con, nên gọi rời thì PATH đó không còn — nhưng bundle pgserver vẫn nằm
+# trên máy. Dò thẳng vào bundle (cùng cách `local-pg.sh` làm) thay vì bắt người
+# dùng tự thêm PATH hay đi cài postgresql-client.
+pgserver_bundle() {
+  local python bundle
+  for python in "$VENV/bin/python" python3; do
+    bundle="$("$python" -c 'import os, pgserver; print(os.path.join(os.path.dirname(pgserver.__file__), "pginstall"))' 2>/dev/null)" || continue
+    if [ -x "$bundle/bin/psql" ]; then
+      printf '%s\n' "$bundle"
+      return 0
+    fi
+  done
+  return 1
+}
+
 if ! command -v psql >/dev/null 2>&1; then
-  echo "Thiếu psql. Trên máy: cài postgresql-client. Trong CI: job backend-integration." >&2
-  exit 1
+  if BUNDLE="$(pgserver_bundle)"; then
+    export PATH="$BUNDLE/bin:$PATH"
+    echo "psql không có trong PATH — dùng bundle pgserver ở ${BUNDLE}." >&2
+  else
+    echo "Thiếu psql và không thấy bundle pgserver ở ${VENV} hay python3." >&2
+    echo "Chạy scripts/local-pg.sh để cài bundle, hoặc cài postgresql-client." >&2
+    echo "Trong CI: job backend-integration." >&2
+    exit 1
+  fi
 fi
 
 # Từ chối ghi đè DB đã có: chạy hai lần lên cùng DB sẽ gặp migration đã áp.

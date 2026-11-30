@@ -353,3 +353,73 @@ def test_a_verdict_keeps_the_machines_decision_source():
     c0 = next(item for item in applied if item["criterion_id"] == "c0")
     assert c0["outcome"] == "MATCH"
     assert c0["decision_source"] == SOURCE_HR, "nhãn của lần áp quyết định là HR…"
+
+
+# ------------------------------- luật nhập liệu: chặn trước khi tới DB
+def test_a_page_without_a_quote_is_refused_with_a_sentence_not_a_constraint_error():
+    """Ràng buộc 00042 cũng chặn cặp (trang, không trích dẫn), nhưng bằng
+    IntegrityError — người dùng nhận 500 và không biết phải sửa gì."""
+    from app.services.hr_verdicts import VERDICT_PAGE_NEEDS_QUOTE, verdict_problem
+
+    assert verdict_problem(direction="SAME", must_have_change=False, comment=None,
+                           evidence_quote=None, evidence_page=2) == VERDICT_PAGE_NEEDS_QUOTE
+    assert verdict_problem(direction="SAME", must_have_change=False, comment=None,
+                           evidence_quote="   ", evidence_page=2) == VERDICT_PAGE_NEEDS_QUOTE
+    # Có câu trích thì trang hợp lệ, kể cả khi không nêu lý do.
+    assert verdict_problem(direction="UPGRADE", must_have_change=False, comment=None,
+                           evidence_quote="Built payment APIs", evidence_page=2) is None
+    # Không có trang thì không có gì để kiểm.
+    assert verdict_problem(direction="UPGRADE", must_have_change=False, comment=None,
+                           evidence_quote=None, evidence_page=None) is None
+
+
+def test_a_page_number_that_cannot_fit_the_column_is_a_validation_error():
+    """Cột `evidence_page` là INTEGER; một số gõ nhầm tới đó là DataError ⇒ 500."""
+    from pydantic import ValidationError
+
+    from app.schemas.applications import HrCriterionVerdictCreate
+
+    with pytest.raises(ValidationError):
+        HrCriterionVerdictCreate(decided_outcome="MATCH", evidence_page=2_147_483_648)
+    assert HrCriterionVerdictCreate(decided_outcome="MATCH", evidence_page=3).evidence_page == 3
+
+
+def test_the_reason_rule_covers_downgrades_and_every_mandatory_change():
+    from app.services.hr_verdicts import VERDICT_NEEDS_REASON, verdict_problem
+
+    assert verdict_problem(direction="DOWNGRADE", must_have_change=False, comment="  ",
+                           evidence_quote=None, evidence_page=None) == VERDICT_NEEDS_REASON
+    assert verdict_problem(direction="UPGRADE", must_have_change=True, comment=None,
+                           evidence_quote=None, evidence_page=None) == VERDICT_NEEDS_REASON
+    assert verdict_problem(direction="SAME", must_have_change=True, comment=None,
+                           evidence_quote=None, evidence_page=None) == VERDICT_NEEDS_REASON
+    assert verdict_problem(direction="DOWNGRADE", must_have_change=False,
+                           comment="Sai, CV ghi rõ 2 năm",
+                           evidence_quote=None, evidence_page=None) is None
+    # Nâng cấp trên tiêu chí không bắt buộc: không cần lý do.
+    assert verdict_problem(direction="UPGRADE", must_have_change=False, comment=None,
+                           evidence_quote=None, evidence_page=None) is None
+
+
+# ------------------------- trích dẫn của người không phải bằng chứng hỏng
+def test_a_quote_typed_by_a_human_is_not_recorded_as_failed_evidence():
+    """Sau một lần chấm lại, câu HR vừa duyệt từng bị ghi FAILED — như trích bịa."""
+    from app.services.hr_verdicts import evidence_status_for
+
+    assert evidence_status_for({"evidence_verified": True}) == "VERIFIED"
+    assert evidence_status_for({"evidence_origin": "HR"}) == "MANUAL_FIX"
+    assert evidence_status_for({}) == "FAILED"
+
+
+def test_the_reviewers_quote_is_marked_as_human_evidence():
+    findings = _findings({"c0": "UNCLEAR", "c1": "UNCLEAR", "c2": "UNCLEAR"})
+    applied, _ = apply_hr_verdicts(
+        CRITERIA, findings,
+        {"c0": {"decided_outcome": "MATCH", "machine_outcome": "UNCLEAR",
+                "evidence_quote": "Built payment APIs in Python", "evidence_page": 2}})
+    c0 = next(item for item in applied if item["criterion_id"] == "c0")
+    assert c0["evidence_origin"] == "HR"
+    # Không có trích dẫn thì không có nguồn để ghi; kết luận vẫn được áp.
+    c1 = next(item for item in applied if item["criterion_id"] == "c1")
+    assert c1["outcome"] == "UNCLEAR"
+    assert "evidence_origin" not in c1

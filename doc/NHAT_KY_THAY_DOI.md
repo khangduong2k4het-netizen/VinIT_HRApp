@@ -9,6 +9,162 @@ nhánh đang làm, (3) push lên nhánh đó. Nhánh chung duy nhất của dự
 `freebuff/1434fda45407dc1a68600843` (nhánh `feature/ux-finish-application` đã được
 bỏ; nội dung của nó nằm trọn trong nhánh chung).
 
+## 2026-11-30 — Máy phải được chấm lại khi HR đổi ý thành "vẫn chưa rõ"
+
+**Vấn đề.** `processor._human_decided_criterion_ids` vẫn tự viết câu SQL riêng, và câu đó hỏi
+"có dòng nào khác `UNCLEAR` không" chứ không hỏi "dòng **mới nhất** là gì". Hệ quả: một dòng
+`MATCH` cũ giữ tiêu chí trong danh sách "HR đã trả lời" vĩnh viễn. Khi HR đổi ý thành "vẫn
+chưa rõ" — đúng lúc cần máy thử lại bằng CV/nội dung mới — tiêu chí bị bỏ qua ở bước chấm,
+nên câu trả lời mới của HR không có tác dụng gì. Đây cũng là nguồn thứ hai lệch với
+`latest_hr_verdicts` (chỉ xét dòng mới nhất).
+
+**Sửa.** Hàm dẫn xuất thẳng từ `latest_hr_verdicts(application_id, criteria_version_id)`:
+giữ những tiêu chí có `decided_outcome` của **dòng mới nhất** khác `UNCLEAR`. Call site trong
+`_run_assessments` truyền `criteria_version_id` mà nó đã có (phiên bản rubric đang chấm).
+"Chưa rõ" vẫn là một câu trả lời (được tính vào độ phủ) — chỉ không còn là lý do khoá việc
+chấm lại. Docstring ghi rõ điều đó để lần sau không ai "tối ưu" ngược lại.
+
+**Test kiểm ngược được** (`test_assessment_recompute.py`, 14 test, không cần DB). FakeSession
+nay dựng cả `DISTINCT ON (criterion_id) … ORDER BY created_at DESC, verdict_id DESC` — mỗi
+tiêu chí đúng một dòng, là dòng **mới nhất**; thiếu phần này thì fake trả nhiều dòng và test
+không phân biệt được hai cách hiểu. Hai test mới: dòng mới nhất `UNCLEAR` sau một dòng
+`MATCH` ⇒ danh sách rỗng (máy được chấm lại); dòng mới nhất `MATCH` sau một dòng `UNCLEAR`
+⇒ vẫn `{c1}` (máy không được ghi đè).
+
+Kiểm ngược thật: tạm đưa hàm về câu SQL cũ ⇒ test đầu đỏ `assert {'c1'} == set()`; khôi phục
+⇒ 14 passed.
+
+**Kiểm đã chạy.** `TEST_DATABASE_URL=…55433/hra_agentx_test pytest backend/tests -q` →
+**1009 passed, 0 skipped** (PG 16.2 + pgvector 0.6.2 bundle `pgserver`; trước thay đổi: 1007).
+
+**Sự cố môi trường (ghi lại vì sẽ gặp lại).** Server PostgreSQL của lượt trước bị treo giữa
+chừng: các tiến trình còn lại ở trạng thái zombie nên `pg_ctl status` vẫn báo "running", và
+lần `pg_ctl start` sau đó chết vì `lock file "/tmp/pgsock/.s.PGSQL.55433.lock" already
+exists`. Phải xoá cả `/tmp/pgdata/postmaster.pid` lẫn socket lock rồi start lại. Lượt chạy
+đầu vì thế ra `824 passed, 184 errors` — lỗi kết nối, không phải test hỏng.
+
+**Chưa kiểm.** Chưa chạy e2e cho thay đổi này (nó không đụng giao diện); hành vi chỉ được
+kiểm bằng FakeSession, nên một sai khác SQL (tên cột, `DISTINCT ON` trên DB thật) chỉ lộ khi
+chạy qua PostgreSQL — lượt này mới chạy full suite chứ không có test riêng cho hàm này ở mức
+DB.
+
+## 2026-11-30 — Gom hai truy vấn verdict về một nguồn: hồ sơ không còn quay lại "cần xác minh" cho việc HR đã trả lời
+
+**Vấn đề.** Hai đường đọc "quyết định mới nhất của HR cho từng tiêu chí" trả lời khác nhau
+trên cùng dữ liệu: `processor._human_verdicts` lọc theo **application × phiên bản rubric**,
+còn `assessment_recompute._latest_verdicts` lọc theo **một assessment**. Worker chấm lại thì
+thấy quyết định HR đã đưa ở lần chấm trước, nhưng bước tính lại điểm ngay sau khi HR bấm lưu
+thì không. Kịch bản thật: HR kết luận "chưa rõ" một tiêu chí ở lần chấm trước, hồ sơ được
+chấm lại, HR ra quyết định mới trên tiêu chí khác. `human_resolved` của bước tính lại thiếu
+quyết định `UNCLEAR` cũ, nên tiêu chí đó bị coi là *chưa ai trả lời*: độ phủ tụt xuống dưới
+ngưỡng 0.7 và hồ sơ quay lại hàng "cần HR xác minh" cho đúng việc vừa được trả lời.
+
+**Sửa: một câu SQL, một phạm vi.** Module mới `app/services/hr_verdict_store.latest_hr_verdicts`
+nhận `application_id` + `criteria_version_id`; cả worker lẫn bước tính lại gọi đúng hàm đó.
+
+- Worker truyền `criteria_version_id` mà nó đã biết (phiên bản rubric đang chấm), thay vì tự
+  viết subquery "phiên bản APPROVED mới nhất của vị trí". Hai cách tương đương ở đường này,
+  nhưng chỉ cách truyền tham số mới dùng chung được với đường kia.
+- Bước tính lại lấy `application_id` và `criteria_version_id` ngay trong câu đọc tiêu chí
+  (`_criteria_for_assessment`, vốn đã join `assessment_runs`) — không thêm round trip, không
+  đoán "rubric mới nhất". Truyền phiên bản của **chính assessment đang xét** nên tính lại một
+  assessment cũ vẫn áp đúng quyết định của nó.
+- **`result_id` dùng để UPDATE phải thuộc assessment hiện tại.** Dòng verdict đọc lên có thể
+  trỏ tới `result_id` của một lần chấm cũ; dùng nó là sửa điểm của một bảng điểm đã công bố.
+  Nay ghi theo `result["result_id"]` — đọc từ `_findings_from_results`, tức chắc chắn thuộc
+  assessment đang xét. Tiêu chí chỉ có quyết định của HR mà assessment này không có dòng thì
+  bỏ qua (ghi log) chứ không ghi sang dòng của assessment khác.
+
+**Test kiểm ngược được** (`backend/tests/test_assessment_recompute.py`, 12 test, không cần DB).
+FakeSession nay mô phỏng đúng khác biệt duy nhất giữa hai phạm vi đọc: truy vấn theo
+assessment chỉ thấy verdict gắn với kết quả của chính assessment đó, truy vấn theo
+application × rubric thấy cả quyết định của lần chấm cũ. Ba test mới:
+
+- verdict `UNCLEAR` ghi trên assessment cũ ⇒ độ phủ 1.0 và trạng thái `MEETS_MANDATORY`
+  (trước: 0.8, quay lại hàng cần xác minh), điểm vẫn 80.0 — "chưa rõ" là đã trả lời, không
+  phải điểm;
+- verdict ghi trên assessment cũ ⇒ UPDATE chỉ rơi vào `r1` của assessment đang xét;
+- worker và bước tính lại đọc ra cùng một dòng verdict.
+
+Kiểm ngược thật: `git stash` bản sửa `assessment_recompute.py` rồi chạy lại ⇒ đúng 2 test
+đỏ (`assert 0.8 == 1.0` và `assert [] == ['r1']`), khôi phục ⇒ 12 passed.
+
+**Kiểm đã chạy.** `TEST_DATABASE_URL=…55433/hra_agentx_test pytest backend/tests -q` →
+**1007 passed, 0 skipped** (PostgreSQL 16.2 + pgvector 0.6.2, DB trắng do `scripts/local-pg.sh`
+dựng; trước thay đổi: 1004). `ruff check --select F` trên 4 file đã sửa → All checks passed.
+
+**Chưa kiểm.** Chưa có test ở mức PostgreSQL thật cho tình huống hai assessment: hành vi được
+kiểm bằng FakeSession mô phỏng phạm vi đọc, nên một sai khác SQL (tên cột, join, thứ tự
+`DISTINCT ON`) chỉ lộ khi chạy trên DB thật. Chưa chạy trên PostgreSQL 17 của CI. Chưa chạy
+lại e2e/frontend — mục này không đổi giao diện. `_human_decided_criterion_ids` vẫn tự viết
+câu SQL riêng (cùng bộ lọc rubric): chưa gom vào nguồn này, và nó coi "dòng mới nhất là
+`UNCLEAR`" là *đã trả lời* nếu có dòng cũ khác `UNCLEAR` — khác với `latest_hr_verdicts`
+(chỉ xét dòng mới nhất). Chưa sửa vì nằm ngoài phạm vi lần này.
+
+## 2026-11-29 — Rà phần mới nhận từ arena: một lỗi 500 thật, một nhãn bằng chứng sai, và bốn chỗ thừa
+
+**Phạm vi.** Cây vừa fast-forward lên `ba4b574` (22 commit từ `arena/ea6e2570-vinit-hrapp`). Đọc lại
+những gì mới nhận: `hr_verdicts`, `assessment_recompute`, `calibration_queue`, migration
+`00042`, `CriterionVerdictDialog`, và chỗ worker gọi `apply_hr_verdicts`.
+
+**Lỗi thật 1 — trang không có trích dẫn ⇒ 500.** Migration `00042` có ràng buộc
+`hr_criterion_verdicts_quote_required_for_page`: có `evidence_page` mà không có
+`evidence_quote` là bị từ chối. Nhưng đường API gửi `evidence_page` thẳng xuống, và hộp
+thoại cho gõ trang trước khi gõ trích dẫn — nên một thao tác hoàn toàn hợp lý (điền trang,
+quên dán câu) làm cả request nổ bằng `IntegrityError`, người dùng chỉ thấy 500.
+
+Sửa: luật nhập liệu gom vào `hr_verdicts.verdict_problem` (trả **mã lỗi**, câu tiếng Việt
+ở lớp API), API trả 422 cho cả ba luật cũ và mới, hộp thoại khoá ô "Trang" tới khi có
+trích dẫn, xoá số trang khi xoá câu, và không gửi `evidence_page` khi thiếu trích dẫn.
+
+**Lỗi thật 2 — số trang vượt `INTEGER` ⇒ 500.** `evidence_page` chỉ có `ge=1`. Dán một
+chuỗi số dài vào ô trang là `DataError` ở cột `INTEGER`, xảy ra *sau* khi dòng verdict đã
+được ghi. Thêm `le=10000` và `maxLength: 4` ở ô nhập.
+
+**Lỗi thật 3 — trích dẫn của HR bị ghi `FAILED` sau lần chấm lại.** Đường tính lại điểm ghi
+bằng chứng của người là `MANUAL_FIX`; đường worker ghi `VERIFIED` nếu máy đã kiểm chứng,
+còn lại `FAILED`. Với finding do HR quyết (máy không chấm tiêu chí đó), `FAILED` là sai và
+lặp lại mỗi lần chấm: câu HR vừa duyệt hiện như trích bịa. `apply_hr_verdicts` nay đánh dấu
+`evidence_origin = "HR"` khi có trích dẫn do người nhập, và `evidence_status_for` quyết
+định giá trị ghi — một định nghĩa, dùng chung, test được không cần DB.
+
+**Chỗ thừa đã bỏ.**
+
+- `HrCriterionVerdictCreate.downgrade_needs_reason` là một `model_validator` **rỗng** —
+  tên nói có kiểm, thân hàm chỉ `return self`; luật thật nằm ở endpoint. Bỏ hẳn, kèm ghi
+  chú vì sao schema này không kiểm được (nó không biết kết luận hiện tại của máy).
+- `assessment_recompute.summary_for_result` không ai gọi, cùng hai hằng `HUMAN_SOURCES` /
+  `MACHINE_SOURCES` chỉ để "test có thể khẳng định" — test thật không dùng chúng.
+- Truy vấn `application_documents` nằm **trong** vòng lặp từng verdict, dù cùng một hồ sơ
+  cho cùng một kết quả. Nay tra một lần.
+- `group_weights` được tính lại y hệt ở mỗi hàng tiêu chí. Nay tính một lần sau vòng lặp.
+- Hộp thoại in thẳng mã enum (`Máy kết luận: STRONG_MATCH`) — chuỗi tiếng Anh trong giao
+  diện tiếng Việt, và HR phải tự dịch sang chính các lựa chọn ngay bên dưới. Dùng nhãn ngắn
+  đã có trong `en.json`.
+
+**Rủi ro đã thấy nhưng chưa sửa (cố ý).** `assessment_recompute._latest_verdicts` đọc
+verdict **theo một assessment**, còn `processor._human_verdicts` đọc **theo application**.
+Hệ quả hẹp: một verdict `UNCLEAR` trên assessment cũ (trước lần chấm lại) mất phần credit
+coverage khi HR ra một verdict mới, vì `human_resolved` chỉ lấy verdict của assessment hiện
+tại — hồ sơ có thể quay lại hàng "cần xác minh" cho việc HR đã trả lời. Sửa đúng cần gom
+hai truy vấn về một nguồn (khác tham số `assessment_id`), mà `result_id` dùng để UPDATE
+phải thuộc assessment hiện tại; làm vội sẽ tạo lỗi ghi nhầm dòng. Ghi lại để lần sau làm
+có test. → **Đã sửa ở mục 2026-11-30** (`hr_verdict_store.latest_hr_verdicts`).
+
+**Kiểm đã chạy.** `pytest backend/tests -q` → **814 passed, 190 skipped**; `pytest
+backend/tests/test_assessment_recompute.py -q` → 9 passed (FakeSession, chạy được không
+cần DB — đúng chỗ mình vừa đổi truy vấn); `npm run test:unit` → 270 passed; `npm run
+type-check` → OK; `npm run test:i18n` → 6 passed; `node --test
+tests/hr-verdict-ui.test.cjs` → 18 passed. Kiểm ngược: gỡ nhánh `PAGE_NEEDS_QUOTE` và nhánh
+`MANUAL_FIX` → đúng 2 test mới đỏ, khôi phục → 41 passed. `ruff check` trên 4 file đã sửa:
+100 lỗi so với 101 lỗi ở `HEAD` (toàn lỗi cũ, không thêm loại mới).
+
+**Chưa kiểm.** Chưa chạy được bộ test cần DB: `scripts/local-pg.sh` đòi module `pgserver`
+và `psql` — workspace này không có cả hai (`No module named 'pgserver'`, `Thiếu psql`), nên
+190 test tích hợp vẫn `skipped` và điều kiện `0 skipped` của `AGENTS.md` §1.1 **chưa đạt**.
+Chưa bấm thử hộp thoại trên trình duyệt: thay đổi giao diện mới chỉ qua `type-check` và test
+đọc mã nguồn.
+
 ## 2026-11-29 — Bỏ số test ghim ở `AGENTS.md` §1.1 và `scripts/test-db.sh`
 
 **Vấn đề.** Hai chỗ ghim `919 passed` (và `732 passed, 187 skipped`). Số đó lệch
