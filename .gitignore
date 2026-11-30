@@ -65,3 +65,5 @@ staging/generated/
 .coverage
 htmlcov/
 
+# Ảnh chụp màn hình do e2e sinh ra (mỗi lần chạy một bộ mới, không giữ trong repo)
+artifacts/
