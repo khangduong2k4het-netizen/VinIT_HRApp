@@ -135,3 +135,28 @@ def calibration_candidate(item: dict[str, Any]) -> bool:
     if item.get("matching_status") in (None, "NOT_ASSESSED", "CV_UNREADABLE"):
         return False
     return True
+
+
+#: Một hồ sơ chỉ rời hàng đợi hiệu chuẩn khi HR đã quyết **hết** tiêu chí của
+#: nó. Trước đây một verdict bất kỳ là đủ — và đó là chỗ công của HR bị tính
+#: ngược: sửa một tiêu chí trong mười hai tiêu chí làm cả hồ sơ biến khỏi danh
+#: sách, nên mười một tiêu chí còn lại không bao giờ được ai nhìn lại, dù chúng
+#: chính là những chỗ máy có thể đã sai. Verdict trên một tiêu chí là bằng chứng
+#: người đã bắt đầu xem hồ sơ; nó không phải bằng chứng người đã xem hết.
+def fully_reviewed_application_ids(
+    decided_by_application: dict[str, int],
+    total_by_application: dict[str, int],
+) -> set[str]:
+    """Những hồ sơ đã được HR quyết hết tiêu chí.
+
+    ``decided_by_application`` đếm số tiêu chí **khác nhau** đã có verdict;
+    ``total_by_application`` là số tiêu chí của lần chấm mới nhất. Hồ sơ không
+    có trong ``total_by_application`` (chưa chấm) không bao giờ "đã xong" —
+    không biết có bao nhiêu tiêu chí thì không thể nói đã quyết hết.
+    """
+    done: set[str] = set()
+    for application_id, decided_count in decided_by_application.items():
+        total = total_by_application.get(application_id, 0)
+        if total > 0 and decided_count >= total:
+            done.add(str(application_id))
+    return done

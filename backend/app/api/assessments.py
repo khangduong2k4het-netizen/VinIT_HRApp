@@ -28,6 +28,7 @@ from app.services.assessment_recompute import (
 )
 from app.services.calibration_queue import (
     calibration_candidate,
+    fully_reviewed_application_ids,
     select_calibration_sample,
 )
 from app.services.hr_verdicts import (
@@ -417,15 +418,29 @@ async def calibration_queue(
                   ORDER BY version_number DESC LIMIT 1)
             ORDER BY a.application_id, ar.created_at DESC, ar.assessment_id DESC
         """), {"position": str(position_id)}).mappings().all()
-        # Hồ sơ đã có người ra quyết định thì không đưa vào nữa: kiểm lại việc đã
-        # kiểm là công việc vô nghĩa, và nó chiếm chỗ của hồ sơ chưa ai xem.
+        # Hồ sơ đã được HR quyết **hết** tiêu chí thì không đưa vào nữa: kiểm
+        # lại việc đã kiểm là công việc vô nghĩa, và nó chiếm chỗ của hồ sơ
+        # chưa ai xem.
+        #
+        # Đếm theo từng tiêu chí, không phải "có verdict nào không": một verdict
+        # trong mười hai tiêu chí nghĩa là HR đã bắt đầu xem hồ sơ, không phải
+        # đã xem hết. Loại cả hồ sơ ở đó thì mười một tiêu chí còn lại — đúng
+        # những chỗ máy có thể sai — không bao giờ được ai nhìn lại.
         decided = db.execute(text("""
-            SELECT DISTINCT ar.application_id
+            SELECT ar.application_id, COUNT(DISTINCT r.criterion_id) AS decided_criteria
             FROM app_private.hr_criterion_verdicts v
             JOIN app_private.criterion_assessment_results r ON r.result_id = v.result_id
             JOIN app_private.assessment_runs ar ON ar.assessment_id = r.assessment_id
             WHERE v.app_position_id = :position
+            GROUP BY ar.application_id
         """), {"position": str(position_id)}).mappings().all()
+        totals = db.execute(text("""
+            SELECT ar.application_id, COUNT(DISTINCT r.criterion_id) AS total_criteria
+            FROM app_private.assessment_runs ar
+            JOIN app_private.criterion_assessment_results r ON r.assessment_id = ar.assessment_id
+            WHERE ar.application_id = ANY(CAST(:applications AS uuid[]))
+            GROUP BY ar.application_id
+        """), {"applications": [str(row["application_id"]) for row in rows]}).mappings().all()
         items = []
         for row in rows:
             item = dict(row)
@@ -433,7 +448,10 @@ async def calibration_queue(
             items.append(item)
         selected = select_calibration_sample(
             items, limit=max(1, min(limit, 100)),
-            skip_ids={str(row["application_id"]) for row in decided},
+            skip_ids=fully_reviewed_application_ids(
+                {str(row["application_id"]): int(row["decided_criteria"]) for row in decided},
+                {str(row["application_id"]): int(row["total_criteria"]) for row in totals},
+            ),
         )
         return {"position_id": str(position_id), "count": len(selected), "items": selected}
     finally:

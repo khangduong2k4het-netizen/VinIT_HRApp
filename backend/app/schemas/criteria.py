@@ -157,6 +157,11 @@ class CriteriaVersion(CriteriaVersionBase, TimestampMixin):
     approved_by_hr: UUID | None = None
     approved_by_hm: UUID | None = None
     criteria: list[Criterion] = Field(default_factory=list)
+    #: Chỉ có khi lần duyệt này làm rubric thành APPROVED và đã xếp một lượt
+    #: chấm lại. Giao diện dùng nó để nói "đang chấm lại" thay vì hiện một
+    #: bảng xếp hạng rỗng: duyệt rubric mới làm các dòng xếp hạng cũ (ghim vào
+    #: bộ vừa bị thay thế) biến khỏi màn hình, và đó không phải lỗi.
+    rerun_operation_id: UUID | None = None
 
 
 class GenerateCriteriaRequest(BaseSchema):

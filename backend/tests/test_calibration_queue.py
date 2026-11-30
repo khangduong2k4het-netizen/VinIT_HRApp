@@ -7,6 +7,7 @@ những hồ sơ chưa có điểm — thì nó trông như đang hoạt động
 from app.services.calibration_queue import (
     calibration_reason,
     calibration_risk,
+    fully_reviewed_application_ids,
     select_calibration_sample,
 )
 
@@ -103,3 +104,28 @@ def test_input_rows_are_not_mutated():
     snapshot = dict(original)
     select_calibration_sample([original])
     assert original == snapshot, "thêm trường vào bản gốc sẽ rò rỉ sang nơi khác dùng cùng dữ liệu"
+
+
+def test_one_verdict_does_not_take_the_whole_application_out():
+    """HR sửa 1 trong 12 tiêu chí ⇒ hồ sơ vẫn phải ở lại hàng đợi.
+
+    Đây là chỗ công của HR bị tính ngược: quyết một tiêu chí làm cả hồ sơ biến
+    mất, nên 11 tiêu chí còn lại không bao giờ được ai nhìn lại — dù đó chính
+    là những chỗ máy có thể đã sai.
+    """
+    skips = fully_reviewed_application_ids({"a1": 1}, {"a1": 12})
+    assert skips == set()
+
+
+def test_an_application_is_skipped_only_when_every_criterion_is_decided():
+    assert fully_reviewed_application_ids({"a1": 12}, {"a1": 12}) == {"a1"}
+
+
+def test_an_unscored_application_is_never_considered_reviewed():
+    """Không biết có bao nhiêu tiêu chí thì không thể nói đã quyết hết."""
+    assert fully_reviewed_application_ids({"a1": 3}, {}) == set()
+
+
+def test_a_partially_decided_batch_skips_only_the_finished_ones():
+    skips = fully_reviewed_application_ids({"a1": 5, "a2": 2}, {"a1": 5, "a2": 5})
+    assert skips == {"a1"}, "chỉ hồ sơ đã quyết hết mới rời hàng đợi"

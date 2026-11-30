@@ -23,6 +23,7 @@ from app.schemas.criteria import (
     RequirementSpec,
 )
 from app.services.llm_client import LLMError, llm_client, llm_user_message
+from app.services.rerun_queue import queue_rerun_for_rubric
 from app.services.rubric_normalizer import (
     coerce_category as _coerce_category,
 )
@@ -412,7 +413,13 @@ async def approve_criteria(
         if new_status == "APPROVED" and db.execute(text("""
             SELECT 1 FROM app_private.operations WHERE position_id = :position_id
               AND capability IN ('CV_PROCESSING', 'ASSESSMENT', 'RANKING')
-              AND status IN ('PENDING', 'PROCESSING') LIMIT 1
+              AND status IN ('PENDING', 'PROCESSING')
+              -- A re-assessment queued *by this very endpoint* must not block the
+              -- next approval: it is the expected consequence of approving, not
+              -- work that could change the rubric underneath the decision. Its
+              -- key is prefixed, so this is an exact test rather than a guess.
+              AND (idempotency_key IS NULL OR idempotency_key NOT LIKE 'rerubric:%')
+              LIMIT 1
         """), {"position_id": position_id}).first():
             raise HTTPException(status_code=409, detail="Vị trí đang xử lý hồ sơ. Vui lòng đợi tác vụ hoàn tất trước khi duyệt phiên bản mới.")
         if (new_status in ("PENDING_HM_APPROVAL", "APPROVED")
@@ -496,7 +503,23 @@ async def approve_criteria(
         updated["criteria"] = [dict(row) for row in db.execute(text("""
             SELECT * FROM app_private.criteria_items WHERE criteria_version_id = :id ORDER BY display_order
         """), {"id": cv_id_str}).mappings().all()]
+        # Duyệt xong một bộ tiêu chí khiến mọi điểm đã có trở thành cũ: bảng xếp
+        # hạng ghim vào rubric APPROVED mới nhất, nên các dòng của rubric vừa bị
+        # thay thế không còn hiện ra. Không chấm lại thì HR thấy danh sách trống
+        # mà không biết vì sao. Xếp lượt chấm lại vào cùng transaction này.
+        rerun_operation_id = None
+        if new_status == "APPROVED":
+            rerun_operation_id = queue_rerun_for_rubric(
+                db,
+                position_id=position_id,
+                criteria_version_id=cv_id_str,
+                requested_by=user_id,
+            )
         db.commit()
+        if rerun_operation_id:
+            # Trả về cho giao diện biết là có việc đang chạy, thay vì để nó tự
+            # đoán từ một danh sách rỗng.
+            updated["rerun_operation_id"] = rerun_operation_id
         return updated
     except Exception:
         db.rollback()

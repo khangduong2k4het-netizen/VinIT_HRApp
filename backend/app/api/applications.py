@@ -85,12 +85,39 @@ async def create_cv_batch(position_id: UUID, files: list[UploadFile] = File(...)
             AND jd_version_id = (SELECT jd_version_id FROM app_private.jd_versions WHERE position_id = :id ORDER BY version_number DESC LIMIT 1) LIMIT 1"""), {"id": position_id_str}).first()
         if not approved:
             raise HTTPException(status_code=400, detail="Tiêu chí cần được HR và Hiring Manager duyệt trước khi tải CV")
+        # A re-assessment queued by approving a new rubric is not a reason to
+        # block uploads: it only re-reads CVs that are already here, and the
+        # whole point of the feature is that the position keeps working after
+        # an approval instead of freezing until someone notices. The upload's
+        # own CV_PROCESSING operation assesses every eligible CV anyway, so the
+        # pending re-run is redundant once this upload lands.
         active = db.execute(text("""
             SELECT 1 FROM app_private.operations WHERE position_id = :id
-              AND capability IN ('CV_PROCESSING', 'ASSESSMENT', 'RANKING') AND status IN ('PENDING', 'PROCESSING') LIMIT 1
+              AND capability IN ('CV_PROCESSING', 'ASSESSMENT', 'RANKING') AND status IN ('PENDING', 'PROCESSING')
+              AND (idempotency_key IS NULL OR idempotency_key NOT LIKE 'rerubric:%')
+              LIMIT 1
         """), {"id": position_id_str}).first()
         if active:
             raise HTTPException(status_code=409, detail="Vị trí đang có tác vụ xử lý. Vui lòng đợi tác vụ hoàn tất trước khi tải thêm CV.")
+        # The upload below assesses every eligible CV in the position, rubric
+        # included, so a pending re-run would only repeat that work.
+        #
+        # It is deleted rather than marked `COMPLETED`: a completed row with no
+        # work done would claim the rubric had been re-scored. It is not marked
+        # `FAILED` either — nothing failed, and a failure row invites an alert
+        # for a normal, expected event. Deleting also frees the UNIQUE
+        # `idempotency_key`, so the *next* approval of another rubric (or a
+        # retry of this one) can queue a fresh re-run instead of silently
+        # colliding with a dead row.
+        superseded = db.execute(text("""
+            DELETE FROM app_private.operations
+            WHERE position_id = :id AND status = 'PENDING'
+              AND idempotency_key LIKE 'rerubric:%'
+            RETURNING operation_id
+        """), {"id": position_id_str}).mappings().all()
+        if superseded:
+            logger.info("Upload supersedes queued rubric re-run",
+                        position_id=position_id_str, superseded=len(superseded))
         operation_id = db.execute(text("""
             INSERT INTO app_private.operations (position_id, capability, status, requested_by)
             VALUES (:position_id, 'CV_PROCESSING', 'PENDING', :user_id) RETURNING operation_id
