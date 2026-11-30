@@ -6,6 +6,7 @@ an existing development database; do not share it with another test process.
 See backend/tests/README.md for setup and safety requirements.
 """
 import os
+
 from psycopg2.extensions import parse_dsn
 
 url = os.environ.get("TEST_DATABASE_URL")

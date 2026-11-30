@@ -18,7 +18,7 @@ import logging
 import pytest
 from pydantic import ValidationError
 
-from app.api.criteria import _schema_safe_spec, _sanitize_criteria_response
+from app.api.criteria import _sanitize_criteria_response, _schema_safe_spec
 from app.schemas.criteria import RequirementSpec
 from app.services.deterministic_matching import deterministic_matcher
 

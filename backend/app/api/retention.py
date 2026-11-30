@@ -4,8 +4,8 @@ These endpoints expose the manual, per-application retention queue.  They do
 not implement bulk auto-deletion: a case must be generated after its due date,
 confirmed by an authorised user, and then executed explicitly.
 """
-from uuid import UUID
 from typing import Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field

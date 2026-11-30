@@ -3,7 +3,10 @@ from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 
 from app.services.email_demo import inspect_synthetic_email
-from app.services.talent_pool_demo import SyntheticEligibility, eligible_for_synthetic_scan
+from app.services.talent_pool_demo import (
+    SyntheticEligibility,
+    eligible_for_synthetic_scan,
+)
 
 
 def test_offline_email_routing_and_ambiguity():

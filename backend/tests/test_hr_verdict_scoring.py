@@ -5,7 +5,10 @@ PostgreSQL: phần lớn là hàm thuần, và đó cũng là lý do các hàm �
 """
 import pytest
 
-from app.services.extraction_quality import assess_extraction_quality, extraction_reason_message
+from app.services.extraction_quality import (
+    assess_extraction_quality,
+    extraction_reason_message,
+)
 from app.services.hr_verdicts import (
     OUTCOME_RANK,
     SOURCE_HR,
@@ -333,7 +336,13 @@ def test_hr_source_is_mapped_before_it_reaches_the_database():
 
 
 def test_every_db_writable_decision_source_is_in_the_constraint():
-    from app.services.hr_verdicts import SOURCE_HR, SOURCE_HYBRID, SOURCE_LLM, SOURCE_RULE, db_decision_source
+    from app.services.hr_verdicts import (
+        SOURCE_HR,
+        SOURCE_HYBRID,
+        SOURCE_LLM,
+        SOURCE_RULE,
+        db_decision_source,
+    )
 
     allowed = {"RULE", "LLM", "HYBRID"}
     for source in (SOURCE_RULE, SOURCE_LLM, SOURCE_HYBRID, SOURCE_HR):

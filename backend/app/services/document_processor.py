@@ -1,13 +1,15 @@
+import io
 import os
 import tempfile
-from typing import Tuple, Optional
+import zipfile
 from enum import Enum
-from pypdf import PdfReader
-from pdf2image import convert_from_path
+from typing import Optional, Tuple
+
 import pytesseract
 from docx import Document
-import io
-import zipfile
+from pdf2image import convert_from_path
+from pypdf import PdfReader
+
 from app.core.config import settings
 
 
@@ -36,8 +38,8 @@ def _ocr_languages() -> str:
 
 
 _OCR_LANG_CACHE: Optional[str] = None
-from app.core.logging import get_logger
 from app.core.exceptions import FileValidationError
+from app.core.logging import get_logger
 
 logger = get_logger(__name__)
 

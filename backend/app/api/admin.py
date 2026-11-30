@@ -20,8 +20,11 @@ from app.services.ai_config import (
     public_runtime,
     validate_runtime,
 )
-from app.services.ai_runtime_controls import lock_service_for_update, service_enabled, set_service_enabled
-from app.services.app_settings import SettingError, load_settings, public_payload, save_setting
+from app.services.ai_runtime_controls import (
+    lock_service_for_update,
+    service_enabled,
+    set_service_enabled,
+)
 from app.services.ai_secrets import (
     AISecretConfigurationError,
     AISecretError,
@@ -31,15 +34,30 @@ from app.services.ai_secrets import (
     encryption_ready,
     normalize_api_key,
 )
+from app.services.app_settings import (
+    SettingError,
+    load_settings,
+    public_payload,
+    save_setting,
+)
 from app.services.audit_integrity import verify_audit_chain
-from app.services.bge_routes import load_active_bge_chain, load_bge_route, provider_for_pinned_route
+from app.services.bge_routes import (
+    load_active_bge_chain,
+    load_bge_route,
+    provider_for_pinned_route,
+)
 from app.services.embedding import EmbeddingError
 from app.services.langfuse_observability import get_observability_status
 from app.services.llm_client import LLMError, llm_client
 from app.services.ltr import LTRError, LTRModel, artifact_sha256
 from app.services.ltr_managed import approved_model, current_selection
+from app.services.reranker import MODEL as RERANKER_MODEL
+from app.services.reranker import (
+    RerankerError,
+    cloudflare_rerank_endpoint,
+    current_reranker,
+)
 from app.services.semantic_diagnostics import get_semantic_counters
-from app.services.reranker import MODEL as RERANKER_MODEL, RerankerError, cloudflare_rerank_endpoint, current_reranker
 
 router = APIRouter()
 

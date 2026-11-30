@@ -1,7 +1,7 @@
 """Snapshot-bound HM scorecards. No candidate data is copied into audit metadata."""
 from datetime import datetime, timedelta, timezone
-from uuid import UUID
 from typing import Literal
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException

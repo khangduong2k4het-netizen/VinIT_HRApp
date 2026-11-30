@@ -10,9 +10,15 @@ from fastapi.testclient import TestClient
 from app.api import jd_import
 from app.core.security import get_current_user
 from app.main import app
-from app.services.jd_import import ImportErrorDetail, extract_file, extract_job_html, fetch_job, validate_source_url
-from app.services.malware_scan import ScanVerdict
 from app.schemas.positions import PositionCreate
+from app.services.jd_import import (
+    ImportErrorDetail,
+    extract_file,
+    extract_job_html,
+    fetch_job,
+    validate_source_url,
+)
+from app.services.malware_scan import ScanVerdict
 
 
 def test_allowed_url_is_exact_and_rejects_unsafe_destinations():
@@ -149,6 +155,7 @@ def test_role_enforced_by_import_dependency(monkeypatch):
 
 def test_position_contract_language_defaults_and_jd_required():
     from uuid import uuid4
+
     from pydantic import ValidationError
     args = {'department_id': uuid4(), 'title': 'Synthetic', 'jd_content': 'JD synthetic', 'hiring_manager_user_id': uuid4()}
     assert PositionCreate(**args).jd_language_code == 'en'
@@ -163,6 +170,7 @@ def test_position_contract_language_defaults_and_jd_required():
 async def test_create_position_saves_first_jd_language_and_deadline_atomically(monkeypatch):
     from datetime import datetime, timezone
     from uuid import uuid4
+
     from app.api import positions
 
     class Result:
@@ -241,6 +249,7 @@ def test_remote_adapter_parses_html_and_rejects_redirect_without_following(monke
 
 def test_fetch_job_total_budget_covers_dns_and_does_not_leak_slots(monkeypatch):
     import time
+
     from app.services import jd_import as service
 
     class SlowSocket:

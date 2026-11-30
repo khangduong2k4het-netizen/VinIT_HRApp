@@ -15,9 +15,10 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import text
+from test_phase1_integration import client as client  # noqa: F401
+from test_phase1_integration import seed as seed
 
 from app.db.database import engine
-from test_phase1_integration import client as client, seed as seed  # noqa: F401
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get('TEST_DATABASE_URL'),

@@ -1,33 +1,45 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+import json
+from decimal import Decimal
 from typing import List, Optional
 from uuid import UUID
-from app.core.security import get_current_user
-from app.core.permissions import check_position_access, can_update_application_status
-from app.core.logging import get_logger
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import ValidationError
+from sqlalchemy import text
+
 from app.core.exceptions import NotFoundError
+from app.core.logging import get_logger
+from app.core.permissions import can_update_application_status, check_position_access
+from app.core.security import get_current_user
+from app.db.database import SessionLocal
 from app.schemas.criteria import (
+    ApprovalAction,
+    CriteriaApprovalRequest,
     CriteriaItemWeightsUpdate,
     CriteriaVersion,
     CriteriaWeightsUpdate,
     Criterion,
     CriterionCreate,
     CriterionUpdate,
-    ApprovalAction,
-    CriteriaApprovalRequest,
-    RequirementSpec
+    RequirementSpec,
 )
-from app.db.database import SessionLocal
-from sqlalchemy import text
-from pydantic import ValidationError
-import json
-from decimal import Decimal
-from app.services.llm_client import llm_client, LLMError, llm_user_message
+from app.services.llm_client import LLMError, llm_client, llm_user_message
 from app.services.rubric_normalizer import (
     coerce_category as _coerce_category,
+)
+from app.services.rubric_normalizer import (
     coerce_keywords as _coerce_keywords,
+)
+from app.services.rubric_normalizer import (
     coerce_text as _coerce_text,
+)
+from app.services.rubric_normalizer import (
     coerce_weight as _coerce_weight,
+)
+from app.services.rubric_normalizer import (
     normalize_weights_in_group as _normalize_weights_in_group,
+)
+from app.services.rubric_normalizer import (
     stored_requirement_spec as _stored_requirement_spec,
 )
 

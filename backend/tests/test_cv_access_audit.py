@@ -6,8 +6,10 @@ from unittest.mock import Mock
 
 import pytest
 from sqlalchemy import event, text
+from test_phase1_integration import client as client
+from test_phase1_integration import headers
+from test_phase1_integration import seed as seed
 
-from test_phase1_integration import seed as seed, client as client, headers
 from app.api import applications
 from app.db.database import engine
 

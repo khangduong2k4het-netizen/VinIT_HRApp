@@ -1,5 +1,33 @@
 from fastapi import APIRouter
-from . import notifications, auth, users, positions, criteria, applications, assessments, shortlist, dashboard, admin, account_admin, operations, candidate_details, departments, job_families, interviews, retention, rubric_library, scorecards, careers_demo, careers, talent_pool, careers_intake, gmail_test, jd_import, test_data
+
+from . import (
+    account_admin,
+    admin,
+    applications,
+    assessments,
+    auth,
+    candidate_details,
+    careers,
+    careers_demo,
+    careers_intake,
+    criteria,
+    dashboard,
+    departments,
+    gmail_test,
+    interviews,
+    jd_import,
+    job_families,
+    notifications,
+    operations,
+    positions,
+    retention,
+    rubric_library,
+    scorecards,
+    shortlist,
+    talent_pool,
+    test_data,
+    users,
+)
 
 api_router = APIRouter()
 api_router.include_router(jd_import.router, prefix="/jd-import", tags=["JD import preview"])

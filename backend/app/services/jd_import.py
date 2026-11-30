@@ -12,9 +12,9 @@ from html.parser import HTMLParser
 from urllib.parse import urlsplit
 
 from docx import Document
+from docx.oxml.ns import qn
 from docx.table import Table
 from docx.text.paragraph import Paragraph
-from docx.oxml.ns import qn
 
 MAX_FILE = 2_000_000
 MAX_HTML = 2_000_000

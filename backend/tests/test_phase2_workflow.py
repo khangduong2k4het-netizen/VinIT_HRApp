@@ -4,8 +4,10 @@ from datetime import datetime, timezone
 
 import pytest
 from sqlalchemy import text
+from test_phase1_integration import client as client
+from test_phase1_integration import headers, uid
+from test_phase1_integration import seed as seed
 
-from test_phase1_integration import seed as seed, client as client, headers, uid
 from app.api.scorecards import three_business_days
 from app.db.database import engine
 
@@ -227,6 +229,7 @@ def test_reminders_due_access_and_revoke(client, seed):
 
 def test_retention_purges_scorecard_and_reopen_events(client, seed, monkeypatch):
     from test_phase1_integration import _due_retention_case
+
     import app.services.retention as retention
     create_snapshot(seed)
     share = client.post('/v1/shortlist/share', headers=headers(seed['hr']), json={
@@ -253,8 +256,8 @@ def test_retention_purges_scorecard_and_reopen_events(client, seed, monkeypatch)
 
 
 def test_scorecard_save_rechecks_revocation_after_position_lock(client, seed):
-    from concurrent.futures import ThreadPoolExecutor
     import time
+    from concurrent.futures import ThreadPoolExecutor
     create_snapshot(seed)
     share = client.post('/v1/shortlist/share', headers=headers(seed['hr']), json={
         'position_id': seed['pos'], 'shared_with_user_id': seed['hm'], 'application_ids': [seed['app']]}).json()['share_id']

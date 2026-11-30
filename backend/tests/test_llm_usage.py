@@ -30,10 +30,11 @@ def test_price_validation(price):
 async def test_usage_captured_per_http_attempt_and_failure_is_unknown(monkeypatch):
     import httpx
     from tenacity import wait_none
-    from app.services.ai_config import runtime_context
-    from app.services.llm_client import LLMClient
+
     import app.services.llm_client as llm
     from app.core.config import settings
+    from app.services.ai_config import runtime_context
+    from app.services.llm_client import LLMClient
     calls, records = [], []
     class Client:
         def __init__(self, **kwargs): assert kwargs['trust_env'] is False
@@ -79,10 +80,11 @@ def test_returned_model_is_limited_to_safe_requested_identifiers():
 async def test_attempt_failure_metadata_does_not_change_retry(monkeypatch, kind, expected_status, expected_failure, success):
     import httpx
     from tenacity import wait_none
-    from app.services.ai_config import runtime_context
-    from app.services.llm_client import LLMClient, LLMError
+
     import app.services.llm_client as llm
     from app.core.config import settings
+    from app.services.ai_config import runtime_context
+    from app.services.llm_client import LLMClient, LLMError
     records = []
     class Client:
         def __init__(self, **kwargs): pass

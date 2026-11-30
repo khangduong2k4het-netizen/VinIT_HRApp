@@ -122,6 +122,7 @@ def test_original_closure_guard_rejects_changed_position(status, closed):
 
 def test_original_closure_guard_accepts_same_instant():
     from datetime import timedelta
+
     from app.services.retention import _require_original_closure
     original = datetime(2024, 1, 1, tzinfo=timezone.utc)
     _require_original_closure({"position_closed_at": original}, {"status": "CLOSED", "closed_at": original.astimezone(timezone(timedelta(hours=7)))})

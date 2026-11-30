@@ -6,10 +6,12 @@ from uuid import uuid4
 import pytest
 from docx import Document
 from sqlalchemy import text
+from test_phase1_integration import client as client
+from test_phase1_integration import headers
+from test_phase1_integration import seed as seed
 
 from app.core.config import settings
 from app.db.database import engine
-from test_phase1_integration import seed as seed, client as client, headers
 
 pytestmark = pytest.mark.skipif(not os.environ.get('TEST_DATABASE_URL'), reason='Disposable PostgreSQL required')
 
@@ -64,7 +66,7 @@ def test_apply_demo_atomic_idempotent_and_visible_to_hr(client, seed, monkeypatc
     assert listing.status_code == 200, listing.text
     assert any(str(x['application_id']) == str(row['application_id']) for x in listing.json())
     # Exercise the existing fenced worker with a synthetic document and mocked model.
-    from app.workers.processor import worker, llm_client
+    from app.workers.processor import llm_client, worker
     async def synthetic_profile(**kwargs):
         return {'education': [], 'work_history': [], 'skills': []}
     monkeypatch.setattr(llm_client, 'extract_candidate_profile', synthetic_profile)
@@ -187,9 +189,9 @@ def test_offline_email_intake_permission_routing_and_idempotency(client, seed):
 
 
 def test_scan_waiting_on_withdrawal_does_not_return_candidate(client, seed):
+    import time
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
-    import time
     target_jd, target_cv = str(uuid4()), str(uuid4())
     app, document = str(uuid4()), str(uuid4())
     with engine.begin() as conn:

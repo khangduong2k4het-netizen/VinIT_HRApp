@@ -20,6 +20,7 @@ import time
 import httpx
 import pytest
 
+from app.services.ai_config import runtime_context
 from app.services.llm_client import (
     LLM_UNKNOWN_CODE_MESSAGE,
     LLM_USER_MESSAGES,
@@ -29,7 +30,6 @@ from app.services.llm_client import (
     _is_retryable,
     llm_user_message,
 )
-from app.services.ai_config import runtime_context
 
 
 def route(name):

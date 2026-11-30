@@ -1,10 +1,9 @@
-from typing import List, Optional
 from datetime import datetime, timezone
-from pydantic import AwareDatetime
+from typing import List, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy import text
 
 from app.core.exceptions import NotFoundError

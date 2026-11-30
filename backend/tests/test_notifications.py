@@ -112,8 +112,26 @@ def test_notification_kinds_are_constrained():
 
 
 def test_router_is_wired():
-    assert "notifications" in API_INIT.split("from . import", 1)[1].split("\n", 1)[0]
-    assert 'api_router.include_router(notifications.router, prefix="/notifications"' in API_INIT
+    """Router phải được import VÀ gắn vào app, kiểm bằng hành vi thật.
+
+    Bản cũ đọc source code rồi `split("from . import")` — cách đó vỡ ngay khi
+    ruff tách dòng import dài thành nhiều dòng (`from . import (...)`), dù code
+    hoàn toàn đúng. Test đỏ vì hình dạng text chứ không vì hành vi.
+
+    Kiểm thẳng vào app đã dựng: route phải tồn tại. Cách này bắt đúng cả hai
+    lỗi mà test cũ nhắm tới — quên import (NameError khi khởi động) và quên
+    `include_router` (route không tồn tại).
+    """
+    # Kiểm vào app đã dựng thật, không đọc source và không đọc `api_router`
+    # trần: FastAPI đời mới để route ở dạng `_IncludedRouter` trì hoãn, chỉ
+    # resolve khi gắn vào app. Gọi thử là cách duy nhất kiểm đúng "route có
+    # thật không". 401 là có route (chỉ thiếu đăng nhập), 404 là không có.
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+
+    client = TestClient(create_app(), raise_server_exceptions=False)
+    assert client.get("/v1/notifications").status_code != 404, "Router chưa được gắn vào app"
 
 
 # ---------------------------------------------------------------------------

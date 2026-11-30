@@ -351,8 +351,12 @@ async def _draft_from_jd_text(jd_text: str, job_title: str, requisition_id: str)
     """
     from app.services.llm_client import LLMError, llm_client, llm_user_message
     from app.services.rubric_normalizer import (
-        coerce_category, coerce_keywords, coerce_text, coerce_weight,
-        normalize_weights_in_group, stored_requirement_spec,
+        coerce_category,
+        coerce_keywords,
+        coerce_text,
+        coerce_weight,
+        normalize_weights_in_group,
+        stored_requirement_spec,
     )
 
     try:

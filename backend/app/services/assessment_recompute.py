@@ -26,8 +26,8 @@ from sqlalchemy import text
 
 from app.core.logging import get_logger
 from app.services import matching as matching_module
-from app.services.hr_verdicts import apply_hr_verdicts, verdict_direction
 from app.services.hr_verdict_store import latest_hr_verdicts
+from app.services.hr_verdicts import apply_hr_verdicts, verdict_direction
 
 logger = get_logger(__name__)
 

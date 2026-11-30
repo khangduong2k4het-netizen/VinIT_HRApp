@@ -7,8 +7,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 from starlette.concurrency import run_in_threadpool
 
-from app.core.security import get_current_user
 from app.core.config import settings
+from app.core.security import get_current_user
 from app.db.database import SessionLocal
 from app.services.jd_import import MAX_FILE, ImportErrorDetail, extract_file, fetch_job
 from app.services.malware_scan import ScanVerdict, scan_bytes

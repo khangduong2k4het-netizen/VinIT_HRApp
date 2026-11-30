@@ -101,7 +101,9 @@ def test_gates_and_all_provider_failures_leave_only_lexical(monkeypatch):
 
 def test_embedding_endpoint_policy_blocks_external_without_gate(monkeypatch):
     import socket
+
     import pytest
+
     from app.services.embedding import BGEHttpEmbeddingProvider
     monkeypatch.setattr(socket, 'getaddrinfo', lambda *a, **kw: [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('8.8.8.8', 443))])
     monkeypatch.setattr(settings, 'ALLOW_EXTERNAL_API', False)
@@ -121,8 +123,10 @@ def test_snapshot_strips_pinned_route_secret():
 
 
 def test_endpoint_policy_checked_per_route_before_synthetic_transport(monkeypatch):
-    import httpx
     import socket
+
+    import httpx
+
     import app.workers.processor as module
     from app.services.embedding import BGEHttpEmbeddingProvider
     monkeypatch.setattr(settings, 'SEMANTIC_RETRIEVAL_ENABLED', True)

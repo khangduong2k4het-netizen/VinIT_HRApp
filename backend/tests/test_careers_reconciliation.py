@@ -6,14 +6,16 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import text
 from storage3.exceptions import StorageApiError
+from test_careers_real_intake import ready as ready
+from test_careers_real_intake import send
+from test_phase1_integration import client as client
+from test_phase1_integration import seed as seed
 
 from app.api import careers_intake
 from app.core.config import settings
 from app.db.database import engine
 from app.services import careers_storage
 from app.services.careers_reconciliation import dry_run, reconcile
-from test_careers_real_intake import ready as ready, send
-from test_phase1_integration import seed as seed, client as client
 
 pytestmark = pytest.mark.skipif(not os.environ.get('TEST_DATABASE_URL'), reason='Disposable PostgreSQL required')
 

@@ -3,10 +3,10 @@
 Only a future intake may call create_consent after explicit separate opt-in,
 with approved policy values chosen by the server in the same DB transaction.
 """
-from datetime import datetime
 import hashlib
-import secrets
 import re
+import secrets
+from datetime import datetime
 
 from sqlalchemy import text
 

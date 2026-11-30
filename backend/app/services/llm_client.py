@@ -1,18 +1,29 @@
 import hashlib
-import json
 import ipaddress
+import json
 import re
 import socket
 import time
 from collections import Counter
+from typing import Any, Callable, Dict, List, Literal, Optional
 from urllib.parse import urlsplit
+
 import httpx
-from typing import Callable, Dict, Any, List, Literal, Optional
+from pydantic import BaseModel, Field, ValidationError
 from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
+
 from app.core.config import settings
 from app.core.logging import get_logger
-from pydantic import BaseModel, Field, ValidationError
+from app.db.database import SessionLocal
 from app.services import langfuse_observability as observability
+from app.services.ai_config import (
+    AIConfigError,
+    canonical_endpoint,
+    get_active_runtime,
+    hydrate_runtime_secret,
+    runtime_context,
+    validate_runtime,
+)
 from app.services.llm_usage import record_attempt
 from app.services.redaction import (
     redact_contacts_only,
@@ -20,11 +31,6 @@ from app.services.redaction import (
     redact_professional_profile,
     redact_text,
 )
-from app.services.ai_config import (
-    AIConfigError, canonical_endpoint, get_active_runtime, hydrate_runtime_secret,
-    runtime_context, validate_runtime,
-)
-from app.db.database import SessionLocal
 
 logger = get_logger(__name__)
 

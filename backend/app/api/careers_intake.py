@@ -15,8 +15,9 @@ from starlette.concurrency import run_in_threadpool
 from app.core.config import settings
 from app.core.exceptions import FileValidationError
 from app.db.database import SessionLocal
+from app.services.careers_storage import destination
+from app.services.careers_storage import store as _store
 from app.services.document_processor import document_processor
-from app.services.careers_storage import destination, store as _store
 from app.services.malware_scan import ScanVerdict, scan_bytes
 from app.services.talent_pool import create_consent
 

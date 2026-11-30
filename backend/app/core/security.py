@@ -168,8 +168,9 @@ def ensure_token_is_current(user_payload: Dict[str, Any], valid_after) -> None:
 async def get_active_user(user_payload: Dict[str, Any] = Depends(verify_supabase_jwt)) -> Dict[str, Any]:
     """Allow an active user to inspect their own account/change a temporary password."""
     user_id = user_payload.get("sub")
-    from app.db.database import SessionLocal
     from sqlalchemy import text
+
+    from app.db.database import SessionLocal
     db = SessionLocal()
     try:
         profile = db.execute(text("""
@@ -197,8 +198,9 @@ async def get_current_user(user: Dict[str, Any] = Depends(get_active_user)) -> D
 def require_role(allowed_roles: list[str]):
     """Dependency factory to require specific user roles"""
     async def role_checker(user: Dict[str, Any] = Depends(get_current_user)) -> Dict[str, Any]:
-        from app.db.database import SessionLocal
         from sqlalchemy import text
+
+        from app.db.database import SessionLocal
         db = SessionLocal()
         try:
             found = db.execute(text("""

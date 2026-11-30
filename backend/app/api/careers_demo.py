@@ -1,22 +1,22 @@
 """Synthetic-only careers prototype. Not a public production intake endpoint."""
-import os
-import io
 import hashlib
-from datetime import datetime, timezone
+import io
+import os
 import re
+from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 import aiofiles
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from psycopg2.extensions import parse_dsn
 from pydantic import BaseModel, Field
 from sqlalchemy import text
-from psycopg2.extensions import parse_dsn
 
+from app.api.candidate_details import _require_hr_locked
 from app.core.config import settings
 from app.core.exceptions import FileValidationError
 from app.core.logging import get_logger
 from app.core.security import get_current_user
-from app.api.candidate_details import _require_hr_locked
 from app.db.database import SessionLocal
 from app.db.supabase import get_supabase_client
 from app.services.document_processor import document_processor

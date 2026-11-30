@@ -10,8 +10,8 @@ from urllib.parse import urlsplit
 import httpx
 from sqlalchemy import text
 
-from app.services.bge_routes import load_bge_route
 from app.core.config import settings
+from app.services.bge_routes import load_bge_route
 from app.services.embedding import BGEHttpEmbeddingProvider
 from app.services.redaction import redact_text
 

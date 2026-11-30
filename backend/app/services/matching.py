@@ -1,10 +1,11 @@
-from typing import List, Dict, Any, Iterable, Tuple, Optional
 import hashlib
-import re
 import math
+import re
 import unicodedata
+from typing import Any, Dict, Iterable, List, Optional, Tuple
+
 from app.core.config import settings
-from app.schemas.criteria import CriterionRating, CriteriaCategory
+from app.schemas.criteria import CriteriaCategory, CriterionRating
 
 
 class MatchingEngine:

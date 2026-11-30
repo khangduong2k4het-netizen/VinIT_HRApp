@@ -17,7 +17,7 @@ Không hàm nào ở đây gọi mạng hay DB — vào là dict thô, ra là di
 from __future__ import annotations
 
 import re
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Optional
 
 from app.services.deterministic_matching import deterministic_matcher

@@ -11,8 +11,8 @@ golden set described in doc/MATCHING_STABILITY.md.
 from __future__ import annotations
 
 import math
-from datetime import datetime
 from collections.abc import Iterable, Mapping
+from datetime import datetime
 from typing import Any
 
 DEFAULT_THRESHOLDS = {

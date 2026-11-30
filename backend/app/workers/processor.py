@@ -3,49 +3,71 @@ CV Processing Worker
 Runs as a separate process/thread, polls the operations queue for pending tasks.
 For Phase 1 MVP, implements simple polling-based task queue without requiring Celery/Redis.
 """
-import time
-import threading
 import asyncio
-import os
-import json
-import re
 import hashlib
+import json
+import os
+import re
+import threading
+import time
 from collections import Counter
 from contextlib import ExitStack
+from datetime import date
 from typing import Optional
 from uuid import UUID, uuid4
+
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
-from app.db.database import SessionLocal, engine
+
 from app.core.config import settings
 from app.core.logging import get_logger
+from app.db.database import SessionLocal, engine
 from app.services import langfuse_observability as observability
-from app.services.document_processor import document_processor
-from app.services.llm_client import (
-    llm_client, LLMError, normalize_profile_page_number, sanitize_profile_page_numbers,
+from app.services.ai_config import (
+    get_active_runtime,
+    runtime_context,
+    runtime_snapshot,
 )
-from app.services.matching import matching_engine
+from app.services.ai_runtime_controls import bge_pin_is_current, service_enabled
+from app.services.bge_routes import (
+    load_active_bge_chain,
+    provider_for_pinned_route,
+    route_index_version,
+)
 from app.services.deterministic_matching import deterministic_matcher
+from app.services.document_processor import document_processor
 from app.services.embedding import (
-    chunk_text_sha256, parse_vector_literal,
-    requirement_query_text, semantic_config_fingerprint, semantic_reuse_scope, vector_literal,
+    chunk_text_sha256,
+    parse_vector_literal,
+    requirement_query_text,
+    semantic_config_fingerprint,
+    semantic_reuse_scope,
+    vector_literal,
 )
-from app.services.semantic_diagnostics import record_semantic_run
+from app.services.extraction_quality import assess_extraction_quality
+from app.services.hr_verdict_store import latest_hr_verdicts
+from app.services.hr_verdicts import (
+    apply_hr_verdicts,
+    db_decision_source,
+    evidence_status_for,
+)
+from app.services.llm_client import (
+    LLMError,
+    llm_client,
+    normalize_profile_page_number,
+    sanitize_profile_page_numbers,
+)
 from app.services.ltr import LTRModel, artifact_sha256, extract_ranking_features
 from app.services.ltr_managed import current_selection, resolve_managed
-from app.services.ai_runtime_controls import bge_pin_is_current, service_enabled
-from app.services.reranker import current_reranker, provider_for_pin, rerank
-from app.services.semantic_retrieval import merge_candidate_chunks, retrieve_semantic_candidates
-from app.services.extraction_quality import assess_extraction_quality
-from app.services.hr_verdicts import apply_hr_verdicts, db_decision_source, evidence_status_for
-from app.services.hr_verdict_store import latest_hr_verdicts
+from app.services.matching import matching_engine
 from app.services.redaction import redact_text
-from app.services.ai_config import (
-    get_active_runtime, runtime_context, runtime_snapshot,
+from app.services.reranker import current_reranker, provider_for_pin, rerank
+from app.services.semantic_diagnostics import record_semantic_run
+from app.services.semantic_retrieval import (
+    merge_candidate_chunks,
+    retrieve_semantic_candidates,
 )
-from app.services.bge_routes import load_active_bge_chain, provider_for_pinned_route, route_index_version
-from datetime import date
 
 logger = get_logger(__name__)
 

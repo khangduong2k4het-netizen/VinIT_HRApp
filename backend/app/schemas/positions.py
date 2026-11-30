@@ -1,8 +1,10 @@
-from pydantic import BaseModel, Field
 from datetime import datetime
-from typing import Optional, List
-from uuid import UUID
 from enum import Enum
+from typing import List, Optional
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+
 from .common import BaseSchema, TimestampMixin
 
 

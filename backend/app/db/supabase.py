@@ -1,6 +1,8 @@
-from typing import Optional
-from supabase import create_client, Client
 from functools import lru_cache
+from typing import Optional
+
+from supabase import Client, create_client
+
 from app.core.config import settings
 from app.core.logging import get_logger
 

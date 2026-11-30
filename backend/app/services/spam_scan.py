@@ -3,11 +3,11 @@
 Standalone groundwork; this is not yet connected to Gmail ingestion. A HAM
 verdict is not a guarantee that a message is safe or genuine.
 """
-from enum import Enum
 import math
 import re
 import socket
 import time
+from enum import Enum
 
 
 class SpamVerdict(str, Enum):

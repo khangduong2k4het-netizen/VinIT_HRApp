@@ -12,8 +12,8 @@ from app.services.test_data_purge import (
     CONFIRMATION_PHRASE,
     DELETE_ORDER,
     PROTECTED_TABLES,
-    PurgeError,
     SCOPES,
+    PurgeError,
     expand_scopes,
     tables_for,
 )
@@ -128,7 +128,8 @@ def test_jd_alone_drags_operations():
 def test_no_scope_selection_ever_deletes_positions_without_dependents():
     """Bất biến: hễ xoá ``positions`` thì mọi bảng giữ FK NO ACTION tới nó cũng có mặt."""
     # Đọc thẳng từ migration để test này bắt được migration mới thêm bảng.
-    import glob, re
+    import glob
+    import re
     from pathlib import Path
     pointing = set()
     for path in glob.glob(str(Path(__file__).resolve().parents[2] / "supabase" / "migrations" / "*.sql")):
@@ -162,7 +163,8 @@ def test_every_scope_combination_survives_real_foreign_keys():
     Fixture là ảnh chụp pg_constraint thật (xem trường "note"). Đọc từ file chứ
     không viết tay trong test để không phải bảo trì hai chỗ.
     """
-    import itertools, json
+    import itertools
+    import json
     from pathlib import Path
 
     fixture = json.loads(

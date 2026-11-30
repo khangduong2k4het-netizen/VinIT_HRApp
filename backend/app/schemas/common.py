@@ -1,7 +1,8 @@
-from pydantic import BaseModel, Field
 from datetime import datetime
-from typing import Optional, Any
+from typing import Any, Optional
 from uuid import UUID
+
+from pydantic import BaseModel, Field
 
 
 class BaseSchema(BaseModel):

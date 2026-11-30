@@ -1,15 +1,13 @@
 """Manual read-only Gmail test ingestion. No automatic polling or mailbox mutation."""
 import asyncio
+from datetime import datetime
 from email import policy
 from email.parser import BytesParser
-from datetime import datetime
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from email_validator import EmailNotValidError, validate_email
-from pydantic import BaseModel, ConfigDict, Field
-from uuid import NAMESPACE_URL, uuid4, uuid5
-
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
 from app.api.careers_intake import _commit_intake, _fingerprint

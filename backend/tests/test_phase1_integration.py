@@ -325,9 +325,9 @@ def test_operation_access_and_progress(client, seed):
 @pytest.mark.parametrize("valid_quote", [True, False])
 def test_upload_worker_runs_scoped_pipeline_with_stubbed_ai(client, seed, tmp_path, monkeypatch, valid_quote):
     from app.core.config import settings
-    from app.workers.processor import worker, llm_client
     from app.schemas.criteria import CriterionRating
     from app.services.matching import matching_engine
+    from app.workers.processor import llm_client, worker
     monkeypatch.setattr(settings, "LOCAL_STORAGE_PATH", str(tmp_path))
     monkeypatch.setitem(matching_engine.SCORE_MAP, CriterionRating.STRONG_MATCH, 95)
     async def extract(**kwargs):
@@ -571,6 +571,7 @@ def test_revoked_roles_and_grants_do_not_bypass_application_permissions(client, 
 
 def test_admin_ai_config_is_runtime_backed_allowlisted_and_stores_only_encrypted_compatible_secrets(client, seed, monkeypatch):
     from cryptography.fernet import Fernet
+
     from app.core.config import settings
     monkeypatch.setattr(settings, "LLM_API_BASE", "http://127.0.0.1:11434/v1")
     monkeypatch.setattr(settings, "LLM_ALLOWED_API_BASES", ["http://127.0.0.1:11435/v1"])
@@ -644,8 +645,10 @@ def test_admin_ai_config_is_runtime_backed_allowlisted_and_stores_only_encrypted
     assert client.get("/v1/admin/ai/active-config", headers=admin).status_code == 403
 
 def test_jwt_and_account_status_are_enforced(seed, monkeypatch):
-    import jwt
     import time
+
+    import jwt
+
     from app.core.config import settings
     secret = "test-secret-not-used-in-production-" + "x" * 32
     monkeypatch.setattr(settings, "SUPABASE_JWT_SECRET", secret)
@@ -795,7 +798,7 @@ def test_private_schema_and_public_views_are_backend_only_after_migration():
 
 def test_group_weights_are_approved_immutable_and_drive_worker_score(client, seed, tmp_path, monkeypatch):
     from app.core.config import settings
-    from app.workers.processor import worker, llm_client
+    from app.workers.processor import llm_client, worker
     monkeypatch.setattr(settings, "LOCAL_STORAGE_PATH", str(tmp_path))
     second_criterion = uid()
     with engine.begin() as conn:
@@ -848,10 +851,10 @@ def test_group_weights_are_approved_immutable_and_drive_worker_score(client, see
 
 @pytest.mark.parametrize("semantic_enabled", [False, True])
 def test_assessment_reuse_rule_first_and_fallback_chunks(client, seed, tmp_path, monkeypatch, semantic_enabled):
-    from app.core.config import settings
-    from app.workers.processor import worker, llm_client
     import app.workers.processor as processor_module
+    from app.core.config import settings
     from app.services.embedding import EmbeddingError
+    from app.workers.processor import llm_client, worker
     monkeypatch.setattr(settings, "LOCAL_STORAGE_PATH", str(tmp_path))
     monkeypatch.setattr(settings, "SEMANTIC_RETRIEVAL_ENABLED", False)
     monkeypatch.setattr(settings, "ALLOW_MANAGED_BGE_ROUTING", False)
@@ -1009,8 +1012,8 @@ def test_new_rubric_cannot_be_approved_during_active_position_operation(client, 
 
 
 def test_partial_upload_file_is_cleaned_up_if_write_fails(client, seed, tmp_path, monkeypatch):
-    from app.core.config import settings
     from app.api import applications as applications_api
+    from app.core.config import settings
     monkeypatch.setattr(settings, "LOCAL_STORAGE_PATH", str(tmp_path))
     with engine.begin() as conn:
         conn.execute(text("UPDATE app_private.criteria_versions SET status='APPROVED' WHERE criteria_version_id=:id"), {"id": seed["cv"]})
@@ -1095,6 +1098,7 @@ def test_latest_ranking_excludes_candidates_outside_screening_and_old_rubrics(cl
 
 def test_live_worker_advisory_lock_prevents_concurrent_takeover(seed):
     import threading
+
     from app.workers.processor import ProcessingWorker
     op = uid()
     with engine.begin() as conn:
@@ -1126,8 +1130,10 @@ def test_live_worker_advisory_lock_prevents_concurrent_takeover(seed):
 
 
 def test_process_crash_releases_lock_and_another_worker_recovers(seed):
-    import subprocess, sys
+    import subprocess
+    import sys
     from pathlib import Path
+
     from app.workers.processor import ProcessingWorker
     op = uid()
     with engine.begin() as conn:
@@ -1162,6 +1168,7 @@ worker._process_pending_operations()
 
 def test_superseded_worker_cannot_commit_after_database_connection_loss(seed):
     import threading
+
     from app.workers.processor import ProcessingWorker
     op = uid()
     with engine.begin() as conn:
@@ -1328,9 +1335,10 @@ def test_worker_health_is_admin_only_and_reports_stale_work(client, seed):
 
 def test_ai_runtime_changes_actual_request_and_worker_recovery_keeps_pinned_config(client, seed, monkeypatch):
     import asyncio
+
     from app.core.config import settings
-    from app.services.llm_client import LLMClient
     from app.services.ai_config import runtime_context
+    from app.services.llm_client import LLMClient
     from app.workers.processor import ProcessingWorker
     monkeypatch.setattr(settings, 'LLM_API_BASE', 'http://127.0.0.1:11434/v1')
     monkeypatch.setattr(settings, 'LLM_ALLOWED_API_BASES', ['http://127.0.0.1:11435/v1'])
@@ -1382,6 +1390,7 @@ def test_ai_runtime_changes_actual_request_and_worker_recovery_keeps_pinned_conf
 
 def test_concurrent_ai_activation_leaves_exactly_one_active(client, seed, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
+
     from app.core.config import settings
     monkeypatch.setattr(settings, 'LLM_API_BASE', 'http://127.0.0.1:11434/v1')
     monkeypatch.setattr(settings, 'LLM_ALLOWED_MODELS', ['model-a', 'model-b'])
@@ -2005,7 +2014,9 @@ def test_retention_blocks_shared_text_without_deleting_other_candidates(client, 
 def test_retention_locks_reopen_cancel_and_feedback_during_storage(client, seed, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
+
     from sqlalchemy.exc import DBAPIError
+
     import app.services.retention as retention
     with engine.begin() as conn:
         share = conn.execute(text("INSERT INTO app_private.shortlist_shares(position_id,created_by,shared_with) VALUES (:pos,:hr,:hm) RETURNING share_id"), {"pos": seed["pos"], "hr": seed["hr"], "hm": seed["hm"]}).scalar_one()
@@ -2148,6 +2159,7 @@ def test_retention_blocks_new_general_feedback_after_purge(client, seed, monkeyp
 def test_retention_recovery_rejects_live_executor(client, seed, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
+
     import app.services.retention as retention
     case = _due_retention_case(client, seed, confirm=True)
     entered, release = Event(), Event()
@@ -2211,9 +2223,14 @@ def test_retention_fence_blocks_feedback_and_new_work_after_failure(client, seed
 
 def test_llm_fallback_versions_are_pinned_ordered_and_secrets_stay_private(client, seed, monkeypatch):
     from cryptography.fernet import Fernet
+
     from app.core.config import settings
-    from app.services.ai_config import get_active_runtime, hydrate_runtime_secret, runtime_snapshot
     from app.db.database import SessionLocal
+    from app.services.ai_config import (
+        get_active_runtime,
+        hydrate_runtime_secret,
+        runtime_snapshot,
+    )
     monkeypatch.setattr(settings, "AI_CONFIG_ENCRYPTION_KEY", Fernet.generate_key().decode())
     monkeypatch.setattr(settings, "ALLOW_EXTERNAL_API", False)
     with engine.begin() as conn:
@@ -2252,6 +2269,7 @@ def test_llm_fallback_versions_are_pinned_ordered_and_secrets_stay_private(clien
 
 def test_bge_ltr_admin_drafts_are_secret_safe_and_do_not_activate(client, seed, monkeypatch):
     from cryptography.fernet import Fernet
+
     from app.core.config import settings
     monkeypatch.setattr(settings, "AI_CONFIG_ENCRYPTION_KEY", Fernet.generate_key().decode())
     monkeypatch.setattr(settings, "SEMANTIC_RETRIEVAL_ENABLED", False)
@@ -2281,6 +2299,7 @@ def test_bge_ltr_admin_drafts_are_secret_safe_and_do_not_activate(client, seed, 
 
 def test_bge_route_set_is_ordered_audited_and_gated(client, seed, monkeypatch):
     from cryptography.fernet import Fernet
+
     from app.core.config import settings
     from app.db.database import SessionLocal
     from app.services.ai_config import runtime_snapshot
@@ -2331,8 +2350,8 @@ def test_bge_route_set_is_ordered_audited_and_gated(client, seed, monkeypatch):
     finally:
         db.close()
     # Two concurrent selections serialize; one active version remains and both are audited.
-    from concurrent.futures import ThreadPoolExecutor
     import threading
+    from concurrent.futures import ThreadPoolExecutor
     barrier = threading.Barrier(2)
     def change(order):
         barrier.wait(timeout=5)
@@ -2382,6 +2401,7 @@ def test_bge_route_set_is_ordered_audited_and_gated(client, seed, monkeypatch):
 
 def test_bge_pgvector_ignores_stale_chunk_hash_even_when_hash_matches_another_chunk(seed, monkeypatch):
     import asyncio
+
     from app.core.config import settings
     from app.db.database import SessionLocal
     from app.services.embedding import chunk_text_sha256, vector_literal
@@ -2426,13 +2446,14 @@ def test_bge_pgvector_ignores_stale_chunk_hash_even_when_hash_matches_another_ch
 
 def test_ltr_managed_shadow_approval_gates_rollback_and_worker(client, seed, tmp_path, monkeypatch):
     import json
+
     from app.core.config import settings
     from app.db.database import SessionLocal
     from app.services.ai_config import runtime_snapshot
     from app.services.ltr import FEATURE_NAMES, artifact_sha256
     from app.services.ltr_managed import current_selection, resolve_shadow
     from app.services.matching import matching_engine
-    from app.workers.processor import worker, llm_client
+    from app.workers.processor import llm_client, worker
 
     monkeypatch.setattr(settings, 'LOCAL_STORAGE_PATH', str(tmp_path))
     monkeypatch.setattr(settings, 'ALLOW_MANAGED_LTR_ROUTING', True)
@@ -2611,9 +2632,10 @@ def test_ltr_managed_shadow_approval_gates_rollback_and_worker(client, seed, tmp
 
 def test_cloudflare_reranker_controls_are_explicit_audited_and_fail_closed(client, seed, monkeypatch):
     from cryptography.fernet import Fernet
+
     from app.core.config import settings
     from app.db.database import SessionLocal
-    from app.services.reranker import current_reranker, provider_for_pin, RerankerError
+    from app.services.reranker import RerankerError, current_reranker, provider_for_pin
     monkeypatch.setattr(settings, 'AI_CONFIG_ENCRYPTION_KEY', Fernet.generate_key().decode())
     monkeypatch.setattr(settings, 'ALLOW_EXTERNAL_API', True)
     with engine.begin() as conn:
@@ -2653,6 +2675,7 @@ def test_cloudflare_reranker_controls_are_explicit_audited_and_fail_closed(clien
 
 def test_llm_prices_clone_pinning_and_estimated_usage(client, seed, monkeypatch):
     from cryptography.fernet import Fernet
+
     from app.core.config import settings
     from app.db.database import SessionLocal
     from app.services.ai_config import get_runtime_by_id
@@ -2693,8 +2716,9 @@ def test_llm_prices_clone_pinning_and_estimated_usage(client, seed, monkeypatch)
     primary = client.post('/v1/admin/ai/config', headers=admin, json={**clone_body, 'fallback_config_ids': [oid], 'fallback_destinations_approved': True})
     assert primary.status_code == 201, primary.text
     assert client.post('/v1/admin/ai/config/' + primary.json()['config_id'] + '/enable', headers=admin).status_code == 200
-    from app.services.ai_config import get_active_runtime, runtime_snapshot
     import json
+
+    from app.services.ai_config import get_active_runtime, runtime_snapshot
     db = SessionLocal()
     try:
         pinned = runtime_snapshot(get_active_runtime(db))

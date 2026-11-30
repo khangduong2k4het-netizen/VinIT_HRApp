@@ -1,6 +1,7 @@
 """HR thresholds: validation, defaults and how they reach the work queue."""
-import pytest
 from datetime import datetime, timedelta, timezone
+
+import pytest
 
 from app.services.app_settings import (
     SETTINGS,
@@ -10,7 +11,12 @@ from app.services.app_settings import (
     save_setting,
     validated_value,
 )
-from app.services.workspace import build_work_queue_items, build_workflow, summarize_applications, summarize_waiting
+from app.services.workspace import (
+    build_work_queue_items,
+    build_workflow,
+    summarize_applications,
+    summarize_waiting,
+)
 
 NOW = datetime(2026, 11, 19, 9, 0, tzinfo=timezone.utc)
 

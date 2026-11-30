@@ -6,8 +6,8 @@ import httpx
 import pytest
 
 from app.core.config import settings
-from app.services.ai_config import runtime_context
 from app.services import reranker as module
+from app.services.ai_config import runtime_context
 from app.workers.processor import ProcessingWorker
 
 ACCOUNT = 'a' * 32
@@ -94,8 +94,9 @@ def test_worker_failure_keeps_order_and_off_never_calls(monkeypatch):
 
 
 def test_worker_success_only_changes_chunk_order(monkeypatch):
-    import app.workers.processor as worker
     from contextlib import nullcontext
+
+    import app.workers.processor as worker
     class DB:
         def begin_nested(self): return nullcontext()
     calls = []

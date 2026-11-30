@@ -17,12 +17,12 @@ như người viết CV đọc nó**. Nguyên nhân của "5/7 Chưa rõ" không
 bằng chứng, mà là rule đi tìm nguyên cụm "REST API Development" trong một CV
 ghi "Designed REST APIs".
 """
+from pathlib import Path
+
 from app.services.deterministic_matching import (
     DeterministicMatchingEngine,
     _concept_variants,
 )
-from pathlib import Path
-
 from app.services.llm_client import LLMClient
 from app.services.matching import matching_engine
 
