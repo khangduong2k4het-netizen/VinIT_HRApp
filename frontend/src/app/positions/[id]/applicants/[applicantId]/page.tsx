@@ -1237,6 +1237,22 @@ function scoreForOutcome(outcome: string): number | null {
                 {assessment.matching_status === 'POSSIBLE_MISMATCH' && (
                   <StatusBadge type="match-mismatch" label={t("Có dấu hiệu miss-match")} />
                 )}
+                {/* Trace là công cụ chẩn đoán, không phải kết luận: mở tab mới để
+                    HR không mất màn hình đang chấm. Chỉ hiện khi backend trả
+                    liên kết — thiếu host/project id thì không có nút. */}
+                {assessment.langfuse_trace_url && (
+                  <Button
+                    size="small"
+                    variant="text"
+                    component="a"
+                    href={assessment.langfuse_trace_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    sx={{ textTransform: 'none' }}
+                  >
+                    {t("Mở trace trong Langfuse")}
+                  </Button>
+                )}
               </>
             )}
             {statusLabel && <StatusBadge type={statusLabel.badge} label={t(statusLabel.label)} />}

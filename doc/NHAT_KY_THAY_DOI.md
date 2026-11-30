@@ -9,6 +9,42 @@ nhánh đang làm, (3) push lên nhánh đó. Nhánh chung duy nhất của dự
 `freebuff/1434fda45407dc1a68600843` (nhánh `feature/ux-finish-application` đã được
 bỏ; nội dung của nó nằm trọn trong nhánh chung).
 
+## 2026-11-30 — Mở trace Langfuse từ hồ sơ ứng viên
+
+**Vấn đề.** Trace id đã nằm trong `assessment_runs.provider_model_snapshot` từ mục trước, nhưng không
+có đường nào đọc ra: HR chỉ thấy một hồ sơ có điểm, muốn xem lần chấm đó gọi model gì, tốn bao nhiêu,
+chậm ở đâu thì phải mở Langfuse rồi dò bằng metadata. Trace id đã có sẵn, thiếu đúng một liên kết.
+
+**Sửa.** `langfuse_reader.trace_url(trace_id)` dựng `{host}/project/{project_id}/traces/{trace_id}` từ
+`LANGFUSE_PROJECT_ID` (biến môi trường mới, không bắt buộc). Hai endpoint trả hồ sơ —
+`GET /v1/assessments/{id}` và `GET /v1/applications/{id}` — đọc trace id từ snapshot **gốc, trước khi
+rút gọn**, rồi gắn `langfuse_trace_url` vào `AssessmentRun`. Trang hồ sơ hiện nút "Mở trace trong
+Langfuse" cạnh nhãn kết luận, mở tab mới với `rel="noopener noreferrer"`.
+
+**Ai thấy liên kết.** Chỉ người vận hành hồ sơ: `caps["update_status"]` (HR của vị trí) hoặc system
+admin. Người chỉ xem qua shortlist không nhận được — trace là công cụ chẩn đoán, không phải bằng
+chứng của kết luận. `provider_model_snapshot` vẫn bị `sanitize_provider_snapshot` rút gọn như cũ, nên
+liên kết **không** kéo theo base URL, config id hay khoá nào.
+
+**Thiếu cấu hình thì không có nút.** Thiếu `LANGFUSE_PROJECT_ID` hoặc host, `trace_url` trả `None` và
+giao diện ẩn nút — thà không có nút còn hơn một liên kết dẫn tới trang 404. Base URL có `/` cuối vẫn
+đúng, và cả project id lẫn trace id đều được `quote` trước khi ghép.
+
+**Kiểm.** Hai test mới: một unit cho `trace_url` (đủ dữ kiện ⇒ đúng URL, có `/` cuối; thiếu project
+id, thiếu host, thiếu trace id ⇒ `None`), và một test tích hợp ghi thẳng một assessment `COMPLETED`
+có `langfuse_trace_id` rồi gọi thật hai endpoint: HR thấy đúng URL, snapshot vẫn rút gọn (không có
+`langfuse_trace_id`, không có `runtime`). Kiểm ngược: bỏ dòng gắn `langfuse_trace_url` ở endpoint hồ
+sơ ⇒ test tích hợp đỏ; bỏ điều kiện project id trong `trace_url` ⇒ test unit đỏ. Phần **ghi** trace id
+đã có test từ mục trước, không lặp lại.
+
+**Đã chạy.** `pytest backend/tests -q` với DB trắng cục bộ: **1054 passed, 0 skipped**. Frontend:
+`npm run type-check` và `npm run test:i18n` (6 pass) sạch, eslint trên hai file đổi sạch. Ruff phạm vi
+CI và toàn bộ rule trên file đổi: sạch (có sửa I001 do thêm import).
+
+**Chưa kiểm.** Chưa mở Langfuse thật: URL đúng theo dạng tài liệu Langfuse nhưng chưa bấm thử trên
+project thật, và chưa xem nút này trên trình duyệt. Chưa kiểm trường hợp project id chứa ký tự đặc
+biệt ngoài thực tế (đã `quote`, nhưng chỉ test bằng id thường).
+
 ## 2026-11-30 — Endpoint chất lượng AI không còn chặn event loop
 
 **Vấn đề.** `/v1/admin/ai-observability/summary` là `async def` nhưng gọi thẳng

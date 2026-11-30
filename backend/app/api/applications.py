@@ -36,6 +36,7 @@ from app.schemas.common import OperationResponse
 from app.services.ai_config import sanitize_provider_snapshot
 from app.services.document_processor import document_processor
 from app.services.hr_verdicts import verdict_direction
+from app.services.langfuse_reader import trace_url as langfuse_trace_url
 
 router = APIRouter()
 logger = get_logger(__name__)
@@ -407,10 +408,18 @@ async def get_application(application_id: UUID, current_user: dict = Depends(get
         """), {"id": app_id, "hr_access": caps["update_status"], "user_id": current_user["user_id"]}).mappings().first()
         latest = dict(assessment) if assessment else None
         if latest:
+            operations_access = is_system_admin(current_user["user_id"])
+            raw_snapshot = latest.get("provider_model_snapshot")
             latest["coverage_threshold"] = settings.MIN_EVIDENCE_COVERAGE
+            # Trace id nằm trong snapshot, nhưng snapshot bị rút gọn cho người không
+            # phải ADMIN. Liên kết chỉ trả cho người vận hành hồ sơ, và chỉ khi
+            # host + project id đã cấu hình; thiếu thì giao diện ẩn nút.
+            latest["langfuse_trace_url"] = langfuse_trace_url(
+                raw_snapshot.get("langfuse_trace_id") if isinstance(raw_snapshot, dict) else None
+            ) if caps["update_status"] or operations_access else None
             latest["provider_model_snapshot"] = sanitize_provider_snapshot(
-                latest.get("provider_model_snapshot"),
-                operations_access=is_system_admin(current_user["user_id"]),
+                raw_snapshot,
+                operations_access=operations_access,
             )
         app["can_view_assessment_evidence"] = False
         if latest:

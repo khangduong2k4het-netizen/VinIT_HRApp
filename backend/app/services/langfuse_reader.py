@@ -31,6 +31,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -62,6 +63,22 @@ def clear_cache() -> None:
 
 def _base_url() -> str:
     return observability.resolved_base_url()
+
+
+def trace_url(trace_id: str | None) -> str | None:
+    """Liên kết tới đúng trace trong UI Langfuse, hoặc ``None`` nếu thiếu dữ kiện.
+
+    URL của Langfuse cần cả host và ID project; thiếu một trong hai thì trả ``None``
+    để giao diện ẩn nút, thay vì một liên kết dẫn tới trang 404. Trace id là UUID
+    do Langfuse sinh, không chứa dữ liệu ứng viên.
+    """
+    if not trace_id:
+        return None
+    base = _base_url().rstrip("/")
+    project_id = (getattr(settings, "LANGFUSE_PROJECT_ID", None) or "").strip()
+    if not base or not project_id:
+        return None
+    return f"{base}/project/{quote(project_id, safe='')}/traces/{quote(str(trace_id), safe='')}"
 
 
 def _environment() -> str:

@@ -264,3 +264,24 @@ def test_summary_endpoint_is_sync_so_fastapi_moves_it_off_the_event_loop():
     assert not inspect.iscoroutinefunction(admin.get_ai_observability_summary), (
         "endpoint phải là def để FastAPI chạy trong threadpool"
     )
+
+
+def test_trace_url_needs_host_project_and_trace_id(monkeypatch):
+    """Thiếu một dữ kiện thì ẩn nút, không dựng liên kết dẫn tới trang 404."""
+    monkeypatch.setattr(settings, "LANGFUSE_BASE_URL", "https://langfuse.example/")
+    monkeypatch.setattr(settings, "LANGFUSE_HOST", None)
+    monkeypatch.setattr(settings, "LANGFUSE_PROJECT_ID", "project-1")
+
+    assert langfuse_reader.trace_url("trace-abc") == (
+        "https://langfuse.example/project/project-1/traces/trace-abc"
+    )
+    assert langfuse_reader.trace_url(None) is None
+    assert langfuse_reader.trace_url("") is None
+
+    monkeypatch.setattr(settings, "LANGFUSE_PROJECT_ID", None)
+    assert langfuse_reader.trace_url("trace-abc") is None
+
+    monkeypatch.setattr(settings, "LANGFUSE_PROJECT_ID", "project-1")
+    monkeypatch.setattr(settings, "LANGFUSE_BASE_URL", None)
+    monkeypatch.setattr(settings, "LANGFUSE_HOST", None)
+    assert langfuse_reader.trace_url("trace-abc") is None

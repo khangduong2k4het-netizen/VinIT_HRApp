@@ -3470,3 +3470,45 @@ def test_completed_assessment_stores_langfuse_trace_id_in_snapshot(client, seed,
         assert snapshot["runtime"]["model_name"], "snapshot cũ vẫn còn nguyên, chỉ thêm khoá"
     finally:
         observability.reset_observability_client(None)
+
+
+def test_application_detail_returns_langfuse_trace_link_for_hr(client, seed, monkeypatch):
+    """Đọc `langfuse_trace_id` đã lưu và dựng liên kết trace.
+
+    Snapshot vẫn bị rút gọn cho người không phải ADMIN, nhưng liên kết trace là
+    công cụ vận hành của HR nên đi kèm riêng — không kéo theo base URL, config id
+    hay khoá.
+    """
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "LANGFUSE_BASE_URL", "https://langfuse.example")
+    monkeypatch.setattr(settings, "LANGFUSE_HOST", None)
+    monkeypatch.setattr(settings, "LANGFUSE_PROJECT_ID", "project-synthetic")
+
+    document, profile, assessment = uid(), uid(), uid()
+    trace_id = "trace-read-9c1d"
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE app_private.criteria_versions SET status='APPROVED' WHERE criteria_version_id=:id"),
+                     {"id": seed["cv"]})
+        conn.execute(text("""INSERT INTO app_private.application_documents(document_id,application_id,bucket,storage_path,original_filename,mime_type,size_bytes,file_processing_status)
+            VALUES (:doc,:app,'cv-originals','synthetic','synthetic.pdf','application/pdf',100,'COMPLETED')"""),
+                     {"doc": document, "app": seed["app"]})
+        conn.execute(text("INSERT INTO app_private.profile_versions(profile_version_id,application_id,source_document_id,version_number,status) VALUES (:id,:app,:doc,1,'COMPLETED')"),
+                     {"id": profile, "app": seed["app"], "doc": document})
+        conn.execute(text("""INSERT INTO app_private.assessment_runs(assessment_id,position_id,application_id,jd_version_id,criteria_version_id,profile_version_id,status,matching_status,matching_score,evidence_coverage,provider_model_snapshot)
+            VALUES (:id,:pos,:app,:jd,:cv,:profile,'COMPLETED','MEETS_MANDATORY',88,0.9,CAST(:snapshot AS jsonb))"""),
+                     {"id": assessment, "pos": seed["pos"], "app": seed["app"], "jd": seed["jd"],
+                      "cv": seed["cv"], "profile": profile,
+                      "snapshot": json.dumps({"runtime": {"model_name": "synthetic-model"},
+                                              "langfuse_trace_id": trace_id})})
+
+    detail = client.get(f"/v1/applications/{seed['app']}", headers=headers(seed["hr"]))
+    assert detail.status_code == 200, detail.text
+    latest = detail.json()["latest_assessment"]
+    assert latest["langfuse_trace_url"] == f"https://langfuse.example/project/project-synthetic/traces/{trace_id}"
+    assert "langfuse_trace_id" not in (latest["provider_model_snapshot"] or {}), "snapshot vẫn rút gọn"
+    assert "runtime" not in (latest["provider_model_snapshot"] or {}), "không lộ base URL/config id"
+
+    single = client.get(f"/v1/assessments/{assessment}", headers=headers(seed["hr"]))
+    assert single.status_code == 200, single.text
+    assert single.json()["langfuse_trace_url"].endswith(f"/traces/{trace_id}")
