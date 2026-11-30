@@ -335,11 +335,11 @@ class LTRModel:
             raise LTRError("Artifact LTR chứa weights/scaler không hợp lệ")
 
     @classmethod
-    def from_artifact(cls, artifact: Mapping[str, Any]) -> "LTRModel":
+    def from_artifact(cls, artifact: Mapping[str, Any]) -> LTRModel:
         return cls(artifact)
 
     @classmethod
-    def load(cls, path: str | Path) -> "LTRModel":
+    def load(cls, path: str | Path) -> LTRModel:
         try:
             artifact = json.loads(Path(path).read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:

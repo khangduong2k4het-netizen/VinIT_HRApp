@@ -18,9 +18,10 @@ from __future__ import annotations
 import calendar
 import hashlib
 import json
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
-from typing import Any, Iterable
+from typing import Any
 
 from sqlalchemy import text
 

@@ -1,6 +1,7 @@
 from collections import defaultdict
+from collections.abc import Mapping
 from datetime import UTC, datetime
-from typing import Any, Mapping
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException

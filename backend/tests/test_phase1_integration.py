@@ -1786,7 +1786,11 @@ def test_retention_workflow_purges_candidate_and_audit_chain_is_append_only(clie
     assert verified.status_code == 200, verified.text
     assert verified.json()["valid"] is True and verified.json()["checked_events"] >= len(audit_rows)
 
-    with pytest.raises(Exception):
+    # Trigger bảo vệ audit_events ném lỗi ở tầng DB -> phải là DBAPIError,
+    # không phải Exception chung (bắt chung sẽ bỏ qua cả lỗi gõ sai cột).
+    from sqlalchemy.exc import DBAPIError
+
+    with pytest.raises(DBAPIError):
         with engine.begin() as conn:
             conn.execute(text("UPDATE app_private.audit_events SET outcome = 'TAMPERED' WHERE object_id = :case_id"),
                          {"case_id": case_id})

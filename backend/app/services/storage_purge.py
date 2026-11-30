@@ -105,8 +105,7 @@ def _parse_created(value: Any) -> datetime | None:
     if isinstance(value, datetime):
         return value if value.tzinfo else value.replace(tzinfo=UTC)
     try:
-        text = str(value).replace("Z", "+00:00")
-        parsed = datetime.fromisoformat(text)
+        parsed = datetime.fromisoformat(str(value))
         return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
     except ValueError:
         return None

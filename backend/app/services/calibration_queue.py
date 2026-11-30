@@ -23,7 +23,8 @@ hình.
 """
 from __future__ import annotations
 
-from typing import Any, Iterable
+from collections.abc import Iterable
+from typing import Any
 
 #: Trọng số rủi ro. Điểm cao + độ phủ thấp là tổ hợp nguy hiểm nhất: hệ thống
 #: đang xếp hồ sơ lên đầu danh sách dựa trên rất ít bằng chứng.

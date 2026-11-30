@@ -19,8 +19,9 @@ import hashlib
 import importlib.util
 import json
 import threading
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
-from typing import Any, Iterator, Mapping
+from typing import Any
 
 from app.core.config import settings
 from app.core.logging import get_logger
@@ -176,9 +177,7 @@ def sanitize_metadata(metadata: Mapping[str, Any] | None) -> dict[str, Any]:
         key_text = str(key)
         if _is_sensitive_key(key_text) or value is None:
             continue
-        if isinstance(value, bool):
-            clean[key_text] = value
-        elif isinstance(value, int):
+        if isinstance(value, bool) or isinstance(value, int):
             clean[key_text] = value
         elif isinstance(value, float):
             # `value == value` là False với NaN — đây là cách rẻ nhất để loại

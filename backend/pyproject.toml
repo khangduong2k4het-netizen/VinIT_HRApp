@@ -68,16 +68,29 @@ extend-select = ["B023", "PLR0124", "PLW0602"]
 # lần lint sau báo lỗi lại. Một rule tự phá dấu chủ ý thì không nên chạy tự động.
 
 [tool.ruff.lint.per-file-ignores]
+# ISC004 (10 chỗ): nối chuỗi ngầm để ngắt dòng văn bản dài. Đây là rủi ro THẬT
+# của rule này (thiếu dấu phẩy thì hai chuỗi dính liền, mất dấu cách), nên đã
+# kiểm từng chỗ bằng AST: cả 10 chuỗi ghép đều có dấu cách ở mối nối. Không
+# chỗ nào thiếu dấu phẩy. ruff chỉ đề nghị thêm ngoặc — thêm ngoặc chỉ làm dài
+# thêm chứ không sửa gì.
 # B008: `func(arg=Depends(...))` trong default argument là CÁCH VIẾT CHUẨN của
 # FastAPI để khai báo dependency injection. 167 chỗ trong repo đều là
 # Depends/Query/Form/File. Báo lỗi ở đây là báo nhầm thiết kế framework, không
 # phải phát hiện bug.
-"app/**" = ["B008"]
+"app/**" = ["B008", "ISC004",
+            # TRY004: 3 chỗ ném HTTPException cho kiểu dữ liệu sai trong API.
+            # Đó là hành vi ĐÚNG của FastAPI (trả 400 cho client). Đổi sang
+            # TypeError sẽ thành lỗi 500 — biến lỗi người dùng thành lỗi hệ thống.
+            "TRY004",
+            # S110: 3 chỗ `except: pass` đều là rollback()/close() trong nhánh
+            # dọn dẹp, và lỗi GỐC đã được log ngay phía trên. Log thêm lỗi phụ
+            # chỉ làm nhiễu.
+            "S110"]
 # RUF100: các script CLI cố ý đặt `# noqa: E402` trên import nằm sau mã khởi tạo
 # (`sys.path`, biến môi trường). E402 không nằm trong bộ rule đang bật nên ruff
 # coi noqa đó là thừa và muốn xoá — nhưng xoá đi thì script mất dấu "import này
 # cố ý đặt ở đây", và lần sau ai đó sort import sẽ làm hỏng thứ tự khởi tạo.
-"scripts/**" = ["RUF100"]
+"scripts/**" = ["RUF100", "ISC004", "TRY004"]
 # PLC0414: `from test_phase1_integration import seed as seed` — alias trùng tên
 # KHÔNG phải thừa. Đây là cách chính thức để một test file nhận lại fixture
 # pytest từ module khác, đồng thời nói với ruff "tên này được dùng" (bỏ alias
@@ -88,4 +101,8 @@ extend-select = ["B023", "PLR0124", "PLW0602"]
 # đúng thứ mà test đang đo (ví dụ `obs.span(...)` phải bao NGOÀI `raises` để
 # kiểm span ghi nhận lỗi sau khi raises đã bắt). ruff cũng không tự sửa 6 chỗ
 # này — chỉ 2 chỗ nó sửa được đã áp dụng.
-"tests/**" = ["PLC0414", "SIM117"]
+"tests/**" = ["PLC0414", "SIM117", "ISC004",
+              # PLW1510: 4 chỗ `subprocess.run(...)` cố ý KHÔNG đặt `check=True`
+              # vì test đang kiểm chính `returncode != 0`. Thêm `check=True` sẽ
+              # ném CalledProcessError và làm hỏng đúng thứ test muốn kiểm.
+              "PLW1510"]

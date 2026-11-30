@@ -18,7 +18,7 @@ def _ranking_queue_codes_from_frontend() -> set[str]:
     the two sides cannot drift without a test failing.
     """
     source = (Path(__file__).resolve().parents[2] / "frontend" / "src" / "lib" / "applicantReview.ts").read_text()
-    block = re.search(r"export const APPLICANT_QUEUES: ApplicantQueue\[\] = \[(.*?)\];", source, re.S)
+    block = re.search(r"export const APPLICANT_QUEUES: ApplicantQueue\[\] = \[(.*?)\];", source, re.DOTALL)
     assert block, "could not find APPLICANT_QUEUES in applicantReview.ts"
     codes = set(re.findall(r"'([A-Z_]+)'", block.group(1)))
     assert len(codes) >= 4, f"suspiciously few queue codes: {codes}"

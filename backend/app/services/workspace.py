@@ -179,7 +179,7 @@ def _sort_moment(value: Any) -> tuple[int, float]:
     """Sort key that puts rows without a timestamp last, not first."""
     if isinstance(value, str):
         try:
-            value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            value = datetime.fromisoformat(value)
         except ValueError:
             value = None
     if not isinstance(value, datetime):
@@ -244,7 +244,7 @@ def _age_days(created_at: Any, now: datetime | None = None) -> int | None:
         return None
     if isinstance(created_at, str):
         try:
-            created_at = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+            created_at = datetime.fromisoformat(created_at)
         except ValueError:
             return None
     if not isinstance(created_at, datetime):
@@ -281,7 +281,7 @@ def _deadline_moment(deadline_at: Any) -> datetime | None:
         return None
     if isinstance(deadline_at, str):
         try:
-            deadline_at = datetime.fromisoformat(deadline_at.replace("Z", "+00:00"))
+            deadline_at = datetime.fromisoformat(deadline_at)
         except ValueError:
             return None
     if not isinstance(deadline_at, datetime):
@@ -496,9 +496,7 @@ def build_workflow(
 
     if not criteria_approved:
         intake_status = "NOT_STARTED"
-    elif operation_active or processing:
-        intake_status = "CURRENT"
-    elif total == 0:
+    elif operation_active or processing or total == 0:
         intake_status = "CURRENT"
     else:
         intake_status = "COMPLETED"
@@ -648,13 +646,13 @@ def summarize_interview_work(
     for row in interviews:
         starts_at = row.get("starts_at")
         if isinstance(starts_at, str):
-            starts_at = datetime.fromisoformat(starts_at.replace("Z", "+00:00"))
+            starts_at = datetime.fromisoformat(starts_at)
         if (row.get("status") == "SCHEDULED" and isinstance(starts_at, datetime)
                 and starts_at.astimezone(ZoneInfo("Asia/Ho_Chi_Minh")).date() == vn_today):
             interviews_today += 1
         due_at = row.get("scorecard_due_at")
         if isinstance(due_at, str):
-            due_at = datetime.fromisoformat(due_at.replace("Z", "+00:00"))
+            due_at = datetime.fromisoformat(due_at)
         if (row.get("scorecard_status") and row["scorecard_status"] != "SUBMITTED"
                 and isinstance(due_at, datetime) and due_at < now):
             scorecards_overdue += 1

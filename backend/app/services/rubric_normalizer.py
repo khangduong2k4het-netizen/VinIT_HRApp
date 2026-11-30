@@ -126,7 +126,7 @@ def normalize_weights_in_group(items: list[dict]) -> list[dict]:
         scaled: list[Decimal] = []
         for item in group:
             raw = Decimal(str(item.get("weight") if "weight" in item else item.get("weight_in_group") or 0))
-            value = (raw * Decimal("100") / total).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            value = (raw * Decimal(100) / total).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             item["weight"] = float(value)
             if "weight_in_group" in item:
                 item["weight_in_group"] = float(value)

@@ -62,7 +62,7 @@ def test_outcome_rank_orders_strong_above_match_above_unclear():
 def test_hr_upgrade_changes_score_and_status():
     """Đây là lỗi chính: xác nhận của HR trước kia không đổi được gì."""
     findings = _findings({"c0": "UNCLEAR", "c1": "UNCLEAR", "c2": "NO_MATCH"})
-    score_before, coverage_before, status_before, _, _ = matching_engine.calculate_assessment_scores(
+    score_before, _coverage_before, status_before, _, _ = matching_engine.calculate_assessment_scores(
         CRITERIA, findings, group_weights=GROUP_WEIGHTS)
     assert score_before is None or score_before == 0.0
     assert status_before == "NEEDS_HR_VERIFICATION"

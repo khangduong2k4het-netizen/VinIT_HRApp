@@ -5,7 +5,8 @@ import re
 import socket
 import time
 from collections import Counter
-from typing import Any, Callable, Literal
+from collections.abc import Callable
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
 import httpx

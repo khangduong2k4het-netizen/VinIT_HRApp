@@ -34,8 +34,8 @@ class Item(BaseModel):
 
 
 class Draft(BaseModel):
-    mandatory_weight_total: Decimal = Field(default=Decimal('70'), ge=0, le=100, decimal_places=2)
-    nice_to_have_weight_total: Decimal = Field(default=Decimal('30'), ge=0, le=100, decimal_places=2)
+    mandatory_weight_total: Decimal = Field(default=Decimal(70), ge=0, le=100, decimal_places=2)
+    nice_to_have_weight_total: Decimal = Field(default=Decimal(30), ge=0, le=100, decimal_places=2)
     items: list[Item] = Field(default_factory=list, max_length=100)
 
     @model_validator(mode='after')

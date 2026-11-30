@@ -52,7 +52,7 @@ def test_stale_cleanup_keeps_tombstone_and_retry_cannot_recreate(client, ready, 
 
 
 def test_active_row_lock_skipped_then_abandoned(client, ready, monkeypatch):
-    seed, content, req, path = staged(client, ready, monkeypatch)
+    _seed, _content, req, path = staged(client, ready, monkeypatch)
     full_path = os.path.join(settings.LOCAL_STORAGE_PATH, settings.SUPABASE_STORAGE_BUCKET_CV, path)
     with engine.begin() as conn:
         conn.execute(text('SELECT 1 FROM app_private.careers_intake_receipts WHERE request_id=:id FOR UPDATE'), {'id': req})
@@ -62,7 +62,7 @@ def test_active_row_lock_skipped_then_abandoned(client, ready, monkeypatch):
 
 
 def test_referenced_or_changed_destination_never_removed(client, ready, monkeypatch):
-    seed, content, req, path = staged(client, ready, monkeypatch)
+    seed, _content, req, path = staged(client, ready, monkeypatch)
     full_path = os.path.join(settings.LOCAL_STORAGE_PATH, settings.SUPABASE_STORAGE_BUCKET_CV, path)
     with engine.begin() as conn:
         conn.execute(text("""INSERT INTO app_private.application_documents(application_id,bucket,storage_path,original_filename,mime_type,size_bytes)
@@ -78,7 +78,7 @@ def test_referenced_or_changed_destination_never_removed(client, ready, monkeypa
 
 
 def test_delete_failure_does_not_mark_receipt_abandoned(client, ready, monkeypatch):
-    seed, content, req, path = staged(client, ready, monkeypatch)
+    _seed, _content, req, _path = staged(client, ready, monkeypatch)
     monkeypatch.setattr('app.services.careers_reconciliation.remove', Mock(side_effect=OSError('synthetic')))
     assert reconcile(older_hours=24, limit=20) == {'abandoned': 0, 'error': True}
     with engine.connect() as conn:

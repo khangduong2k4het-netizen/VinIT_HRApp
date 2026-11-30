@@ -134,7 +134,7 @@ def test_no_scope_selection_ever_deletes_positions_without_dependents():
     pointing = set()
     for path in glob.glob(str(Path(__file__).resolve().parents[2] / "supabase" / "migrations" / "*.sql")):
         sql = open(path, encoding="utf-8").read()
-        for match in re.finditer(r"CREATE TABLE\s+(?:IF NOT EXISTS\s+)?app_private\.(\w+)\s*\((.*?)\);", sql, re.S):
+        for match in re.finditer(r"CREATE TABLE\s+(?:IF NOT EXISTS\s+)?app_private\.(\w+)\s*\((.*?)\);", sql, re.DOTALL):
             for line in match.group(2).split("\n"):
                 if "REFERENCES app_private.positions" in line and "CASCADE" not in line:
                     pointing.add(match.group(1))

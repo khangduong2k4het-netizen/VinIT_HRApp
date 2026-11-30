@@ -2,7 +2,8 @@ import hashlib
 import math
 import re
 import unicodedata
-from typing import Any, Iterable
+from collections.abc import Iterable
+from typing import Any
 
 from app.core.config import settings
 from app.schemas.criteria import CriteriaCategory, CriterionRating

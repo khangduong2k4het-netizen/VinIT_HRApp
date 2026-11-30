@@ -630,7 +630,7 @@ async def update_criterion_weights(criteria_version_id: UUID, update: CriteriaIt
         totals: dict[str, Decimal] = {}
         for criterion_id, weight in submitted.items():
             category = existing[criterion_id]
-            totals[category] = totals.get(category, Decimal("0")) + weight
+            totals[category] = totals.get(category, Decimal(0)) + weight
         invalid = [category for category, total in totals.items() if total != Decimal("100.00")]
         if invalid:
             labels = {"MUST_HAVE": "Bắt buộc", "NICE_TO_HAVE": "Ưu tiên"}

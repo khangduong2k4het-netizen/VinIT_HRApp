@@ -51,7 +51,7 @@ def gmail_ready(seed, monkeypatch, tmp_path):
 
 
 def test_gmail_happy_dedupe_no_implicit_pool_consent(client, gmail_ready):
-    seed, raw, session, order = gmail_ready
+    seed, _raw, session, order = gmail_ready
     assert client.post('/v1/gmail-test/sync', headers=headers(seed['hm'])).status_code == 403
     first = client.post('/v1/gmail-test/sync', headers=headers(seed['hr']))
     assert first.status_code == 200, first.text
@@ -72,7 +72,7 @@ def test_gmail_happy_dedupe_no_implicit_pool_consent(client, gmail_ready):
 
 
 def test_scanners_fail_closed_and_review_can_retry(client, gmail_ready, monkeypatch):
-    seed, raw, _, order = gmail_ready
+    seed, _raw, _, order = gmail_ready
     monkeypatch.setattr(gmail_test, 'scan_bytes', lambda *a, **k: ScanVerdict.UNAVAILABLE)
     assert client.post('/v1/gmail-test/sync', headers=headers(seed['hr'])).status_code == 200
     assert client.get('/v1/gmail-test/review', headers=headers(seed['hr'])).json()['items'][0]['reason'] == 'ANTIVIRUS_UNAVAILABLE'

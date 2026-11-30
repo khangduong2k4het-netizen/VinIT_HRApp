@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
+from pydantic import ValidationError
 
 from app.api.job_families import (
     JobFamilyCreate,
@@ -144,9 +145,11 @@ def test_update_accepts_is_active_false():
 
 
 def test_create_requires_a_code_and_a_name():
-    with pytest.raises(Exception):
+    # Kiểm đúng ValidationError, không phải Exception chung: bắt Exception sẽ
+    # bỏ qua cả TypeError khi gọi sai tham số, tức test có thể xanh dù model hỏng.
+    with pytest.raises(ValidationError):
         JobFamilyCreate(code="", name="Nhóm")
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError):
         JobFamilyCreate(code="IT_DIGITAL", name="")
 
 

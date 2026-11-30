@@ -125,7 +125,7 @@ class CriteriaWeightsUpdate(BaseSchema):
 
     @model_validator(mode="after")
     def weights_total_100(self):
-        if self.mandatory_weight_total + self.nice_to_have_weight_total != Decimal("100"):
+        if self.mandatory_weight_total + self.nice_to_have_weight_total != Decimal(100):
             raise ValueError("Tổng trọng số hai nhóm phải bằng 100%")
         return self
 

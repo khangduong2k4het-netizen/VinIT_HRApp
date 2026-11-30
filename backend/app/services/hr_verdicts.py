@@ -39,7 +39,8 @@ PostgreSQL.
 """
 from __future__ import annotations
 
-from typing import Any, Iterable
+from collections.abc import Iterable
+from typing import Any
 
 #: Thứ tự "chặt" của kết luận. Dùng để nói một thay đổi là nâng hay hạ cấp —
 #: và để kiểm tra bất biến "hạ cấp phải nêu lý do".
