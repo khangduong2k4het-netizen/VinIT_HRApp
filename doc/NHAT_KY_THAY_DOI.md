@@ -9,6 +9,59 @@ nhánh đang làm, (3) push lên nhánh đó. Nhánh chung duy nhất của dự
 `freebuff/1434fda45407dc1a68600843` (nhánh `feature/ux-finish-application` đã được
 bỏ; nội dung của nó nằm trọn trong nhánh chung).
 
+## 2026-11-30 — Gom hai truy vấn verdict về một nguồn: hồ sơ không còn quay lại "cần xác minh" cho việc HR đã trả lời
+
+**Vấn đề.** Hai đường đọc "quyết định mới nhất của HR cho từng tiêu chí" trả lời khác nhau
+trên cùng dữ liệu: `processor._human_verdicts` lọc theo **application × phiên bản rubric**,
+còn `assessment_recompute._latest_verdicts` lọc theo **một assessment**. Worker chấm lại thì
+thấy quyết định HR đã đưa ở lần chấm trước, nhưng bước tính lại điểm ngay sau khi HR bấm lưu
+thì không. Kịch bản thật: HR kết luận "chưa rõ" một tiêu chí ở lần chấm trước, hồ sơ được
+chấm lại, HR ra quyết định mới trên tiêu chí khác. `human_resolved` của bước tính lại thiếu
+quyết định `UNCLEAR` cũ, nên tiêu chí đó bị coi là *chưa ai trả lời*: độ phủ tụt xuống dưới
+ngưỡng 0.7 và hồ sơ quay lại hàng "cần HR xác minh" cho đúng việc vừa được trả lời.
+
+**Sửa: một câu SQL, một phạm vi.** Module mới `app/services/hr_verdict_store.latest_hr_verdicts`
+nhận `application_id` + `criteria_version_id`; cả worker lẫn bước tính lại gọi đúng hàm đó.
+
+- Worker truyền `criteria_version_id` mà nó đã biết (phiên bản rubric đang chấm), thay vì tự
+  viết subquery "phiên bản APPROVED mới nhất của vị trí". Hai cách tương đương ở đường này,
+  nhưng chỉ cách truyền tham số mới dùng chung được với đường kia.
+- Bước tính lại lấy `application_id` và `criteria_version_id` ngay trong câu đọc tiêu chí
+  (`_criteria_for_assessment`, vốn đã join `assessment_runs`) — không thêm round trip, không
+  đoán "rubric mới nhất". Truyền phiên bản của **chính assessment đang xét** nên tính lại một
+  assessment cũ vẫn áp đúng quyết định của nó.
+- **`result_id` dùng để UPDATE phải thuộc assessment hiện tại.** Dòng verdict đọc lên có thể
+  trỏ tới `result_id` của một lần chấm cũ; dùng nó là sửa điểm của một bảng điểm đã công bố.
+  Nay ghi theo `result["result_id"]` — đọc từ `_findings_from_results`, tức chắc chắn thuộc
+  assessment đang xét. Tiêu chí chỉ có quyết định của HR mà assessment này không có dòng thì
+  bỏ qua (ghi log) chứ không ghi sang dòng của assessment khác.
+
+**Test kiểm ngược được** (`backend/tests/test_assessment_recompute.py`, 12 test, không cần DB).
+FakeSession nay mô phỏng đúng khác biệt duy nhất giữa hai phạm vi đọc: truy vấn theo
+assessment chỉ thấy verdict gắn với kết quả của chính assessment đó, truy vấn theo
+application × rubric thấy cả quyết định của lần chấm cũ. Ba test mới:
+
+- verdict `UNCLEAR` ghi trên assessment cũ ⇒ độ phủ 1.0 và trạng thái `MEETS_MANDATORY`
+  (trước: 0.8, quay lại hàng cần xác minh), điểm vẫn 80.0 — "chưa rõ" là đã trả lời, không
+  phải điểm;
+- verdict ghi trên assessment cũ ⇒ UPDATE chỉ rơi vào `r1` của assessment đang xét;
+- worker và bước tính lại đọc ra cùng một dòng verdict.
+
+Kiểm ngược thật: `git stash` bản sửa `assessment_recompute.py` rồi chạy lại ⇒ đúng 2 test
+đỏ (`assert 0.8 == 1.0` và `assert [] == ['r1']`), khôi phục ⇒ 12 passed.
+
+**Kiểm đã chạy.** `TEST_DATABASE_URL=…55433/hra_agentx_test pytest backend/tests -q` →
+**1007 passed, 0 skipped** (PostgreSQL 16.2 + pgvector 0.6.2, DB trắng do `scripts/local-pg.sh`
+dựng; trước thay đổi: 1004). `ruff check --select F` trên 4 file đã sửa → All checks passed.
+
+**Chưa kiểm.** Chưa có test ở mức PostgreSQL thật cho tình huống hai assessment: hành vi được
+kiểm bằng FakeSession mô phỏng phạm vi đọc, nên một sai khác SQL (tên cột, join, thứ tự
+`DISTINCT ON`) chỉ lộ khi chạy trên DB thật. Chưa chạy trên PostgreSQL 17 của CI. Chưa chạy
+lại e2e/frontend — mục này không đổi giao diện. `_human_decided_criterion_ids` vẫn tự viết
+câu SQL riêng (cùng bộ lọc rubric): chưa gom vào nguồn này, và nó coi "dòng mới nhất là
+`UNCLEAR`" là *đã trả lời* nếu có dòng cũ khác `UNCLEAR` — khác với `latest_hr_verdicts`
+(chỉ xét dòng mới nhất). Chưa sửa vì nằm ngoài phạm vi lần này.
+
 ## 2026-11-29 — Rà phần mới nhận từ arena: một lỗi 500 thật, một nhãn bằng chứng sai, và bốn chỗ thừa
 
 **Phạm vi.** Cây vừa fast-forward lên `ba4b574` (22 commit từ `arena/ea6e2570-vinit-hrapp`). Đọc lại
@@ -57,7 +110,7 @@ coverage khi HR ra một verdict mới, vì `human_resolved` chỉ lấy verdict
 tại — hồ sơ có thể quay lại hàng "cần xác minh" cho việc HR đã trả lời. Sửa đúng cần gom
 hai truy vấn về một nguồn (khác tham số `assessment_id`), mà `result_id` dùng để UPDATE
 phải thuộc assessment hiện tại; làm vội sẽ tạo lỗi ghi nhầm dòng. Ghi lại để lần sau làm
-có test.
+có test. → **Đã sửa ở mục 2026-11-30** (`hr_verdict_store.latest_hr_verdicts`).
 
 **Kiểm đã chạy.** `pytest backend/tests -q` → **814 passed, 190 skipped**; `pytest
 backend/tests/test_assessment_recompute.py -q` → 9 passed (FakeSession, chạy được không

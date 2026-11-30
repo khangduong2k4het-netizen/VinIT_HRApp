@@ -27,21 +27,27 @@ from sqlalchemy import text
 from app.core.logging import get_logger
 from app.services import matching as matching_module
 from app.services.hr_verdicts import apply_hr_verdicts, verdict_direction
+from app.services.hr_verdict_store import latest_hr_verdicts
 
 logger = get_logger(__name__)
 
 matching_engine = matching_module.matching_engine
 
 
-def _criteria_for_assessment(db, assessment_id: str) -> Tuple[list[dict], dict]:
+def _criteria_for_assessment(db, assessment_id: str) -> Tuple[list[dict], dict, str, str]:
     """Tiêu chí của đúng phiên bản rubric mà assessment này dùng.
 
     Không lấy rubric mới nhất của vị trí: điểm phải tính trên bộ tiêu chí đã
     dùng để chấm, nếu không thì việc HR duyệt một tiêu chí của bản cũ sẽ làm
     xáo trộn cả bảng điểm đã công bố.
+
+    Trả thêm ``application_id`` và ``criteria_version_id`` vì đó là phạm vi đọc
+    quyết định của HR (`latest_hr_verdicts`). Đọc kèm ở đây thay vì một câu
+    SELECT nữa: cùng một dòng `assessment_runs` mà câu này đã join tới.
     """
     rows = db.execute(text("""
-        SELECT c.criterion_id, c.name, c.description, c.category, c.weight_in_group,
+        SELECT ar.application_id, ar.criteria_version_id,
+               c.criterion_id, c.name, c.description, c.category, c.weight_in_group,
                c.expected_evidence_keywords, c.requirement_spec, c.display_order,
                v.mandatory_weight_total, v.nice_to_have_weight_total
         FROM app_private.assessment_runs ar
@@ -69,7 +75,9 @@ def _criteria_for_assessment(db, assessment_id: str) -> Tuple[list[dict], dict]:
             "MUST_HAVE": float(rows[0]["mandatory_weight_total"] or 0) / 100,
             "NICE_TO_HAVE": float(rows[0]["nice_to_have_weight_total"] or 0) / 100,
         }
-    return criteria, group_weights
+    application_id = str(rows[0]["application_id"]) if rows else ""
+    criteria_version_id = str(rows[0]["criteria_version_id"]) if rows else ""
+    return criteria, group_weights, application_id, criteria_version_id
 
 
 def _findings_from_results(db, assessment_id: str) -> list[dict]:
@@ -117,23 +125,6 @@ def _findings_from_results(db, assessment_id: str) -> list[dict]:
     return findings
 
 
-def _latest_verdicts(db, assessment_id: str) -> Dict[str, Dict[str, Any]]:
-    """Quyết định mới nhất của HR cho từng tiêu chí của assessment này."""
-    rows = db.execute(text("""
-        SELECT DISTINCT ON (r.criterion_id)
-               r.criterion_id, v.verdict_id, v.result_id, v.decided_outcome, v.machine_outcome,
-               v.comment, v.evidence_quote, v.evidence_page, v.created_at,
-               v.reviewed_by AS reviewer_user_id, p.display_name AS reviewer_name
-        FROM app_private.hr_criterion_verdicts v
-        JOIN app_private.criterion_assessment_results r ON r.result_id = v.result_id
-        LEFT JOIN app_private.user_profiles p ON p.user_id = v.reviewed_by
-        WHERE r.assessment_id = :id
-        ORDER BY r.criterion_id, v.created_at DESC, v.verdict_id DESC
-    """), {"id": assessment_id}).mappings().all()
-    return {str(row["criterion_id"]): {**dict(row), "criterion_id": str(row["criterion_id"])}
-            for row in rows}
-
-
 def recompute_assessment(db, assessment_id: str) -> Dict[str, Any]:
     """Áp quyết định của HR và ghi lại điểm mới. Trả số liệu mới.
 
@@ -142,12 +133,18 @@ def recompute_assessment(db, assessment_id: str) -> Dict[str, Any]:
     thành công trọn vẹn, hoặc không đổi gì.
     """
     assessment_id = str(assessment_id)
-    criteria, group_weights = _criteria_for_assessment(db, assessment_id)
+    criteria, group_weights, application_id, criteria_version_id = _criteria_for_assessment(
+        db, assessment_id)
     if not criteria:
         raise RuntimeError("Assessment không có tiêu chí — không thể tính lại")
 
     findings = _findings_from_results(db, assessment_id)
-    verdicts = _latest_verdicts(db, assessment_id)
+    # Cùng một nguồn với worker (xem `hr_verdict_store`): quyết định của HR tính
+    # theo cả hồ sơ trên phiên bản rubric này, không chỉ những dòng của riêng
+    # assessment đang xét. Nếu không, một quyết định `UNCLEAR` ghi ở lần chấm
+    # trước bị mất, và hồ sơ quay lại hàng "cần xác minh" cho việc vừa trả lời.
+    verdicts = latest_hr_verdicts(
+        db, application_id=application_id, criteria_version_id=criteria_version_id)
 
     if verdicts:
         findings, _changed = apply_hr_verdicts(criteria, findings, verdicts)
@@ -200,6 +197,18 @@ def recompute_assessment(db, assessment_id: str) -> Dict[str, Any]:
         # sửa kết luận" thuộc về `hr_criterion_verdicts`, nơi có tác giả và lý do.
         if verdict is None:
             continue
+        # Ghi theo dòng của CHÍNH assessment này, không theo `verdict["result_id"]`:
+        # quyết định có thể được ghi trên một assessment cũ của cùng hồ sơ (cùng
+        # phiên bản rubric), và sửa dòng của lần chấm cũ là sửa một bảng điểm đã
+        # công bố. `result["result_id"]` đọc từ `_findings_from_results` nên chắc
+        # chắn thuộc assessment đang xét.
+        target_result_id = str(result.get("result_id") or "")
+        if not target_result_id:
+            # Tiêu chí chỉ có quyết định của HR, assessment này không có dòng để
+            # ghi. Bỏ qua thay vì ghi vào dòng của assessment khác.
+            logger.warning("Verdict not written: criterion has no row in this assessment",
+                           criterion_id=criterion_id, assessment_id=assessment_id)
+            continue
         db.execute(text("""
             UPDATE app_private.criterion_assessment_results
             SET outcome = :outcome, score = :score,
@@ -208,7 +217,7 @@ def recompute_assessment(db, assessment_id: str) -> Dict[str, Any]:
                 evidence_strength = :strength
             WHERE result_id = :result_id
         """), {
-            "result_id": str(verdict["result_id"]),
+            "result_id": target_result_id,
             "outcome": result["outcome"],
             "score": result.get("score"),
             "confidence": result.get("confidence"),
@@ -222,20 +231,20 @@ def recompute_assessment(db, assessment_id: str) -> Dict[str, Any]:
             if document_id:
                 db.execute(text("""
                     DELETE FROM app_private.evidence_items WHERE criterion_result_id = :result_id
-                """), {"result_id": str(verdict["result_id"])})
+                """), {"result_id": target_result_id})
                 db.execute(text("""
                     INSERT INTO app_private.evidence_items
                         (criterion_result_id, source_document_id, verbatim_quote, page_number,
                          verification_status)
                     VALUES (:result_id, :document_id, :quote, :page, 'MANUAL_FIX')
-                """), {"result_id": str(verdict["result_id"]), "document_id": str(document_id),
+                """), {"result_id": target_result_id, "document_id": str(document_id),
                         "quote": quote, "page": verdict.get("evidence_page")})
             else:
                 # Không có tài liệu thì không có gì để trích *từ*. Vẫn giữ quyết
                 # định (đã ghi ở bảng verdict) — mất trích dẫn còn hơn mất
                 # quyết định, và trích dẫn không nguồn gốc là bằng chứng giả.
                 logger.warning("Verdict quote dropped: application has no document",
-                               result_id=str(verdict["result_id"]))
+                               result_id=target_result_id)
 
     return {
         "matching_score": score,

@@ -13,6 +13,7 @@ import re
 import pytest
 
 from app.services.assessment_recompute import recompute_assessment
+from app.services.hr_verdict_store import latest_hr_verdicts
 
 
 class FakeResult:
@@ -50,12 +51,26 @@ class FakeSession:
         if "LEFT JOIN LATERAL" in sql:
             return FakeResult(self.findings_rows)
         if "FROM app_private.hr_criterion_verdicts v" in sql:
-            return FakeResult(self.verdict_rows)
+            return FakeResult(self._visible_verdicts(params))
         if "FROM app_private.criterion_assessment_results r" in sql:
             return FakeResult([])
         if "FROM app_private.application_documents d" in sql:
             return FakeResult([{"document_id": doc} for doc in self.document_ids[:1]])
         return FakeResult([])
+
+    def _visible_verdicts(self, params):
+        """Mô phỏng đúng phạm vi đọc của câu SQL.
+
+        Truy vấn theo *một assessment* chỉ thấy verdict gắn với kết quả của chính
+        assessment đang xét; truy vấn theo *application × phiên bản rubric* thấy
+        cả quyết định đã ghi trên một lần chấm cũ của cùng hồ sơ. Đó là khác biệt
+        duy nhất giữa hai bản truy vấn, nên fake phải dựng đúng nó — nếu không,
+        test sẽ xanh với cả bản đã sửa lẫn bản chưa sửa.
+        """
+        if "criteria_version_id" in (params or {}):
+            return list(self.verdict_rows)
+        current = {str(row["result_id"]) for row in self.findings_rows}
+        return [row for row in self.verdict_rows if str(row["result_id"]) in current]
 
     def statements(self, needle):
         return [(sql, params) for sql, params in self.executed if needle in sql]
@@ -64,10 +79,12 @@ class FakeSession:
 CRITERIA_ROWS = [
     {"criterion_id": "c0", "name": "Python", "description": None, "category": "MUST_HAVE",
      "weight_in_group": 50, "expected_evidence_keywords": None, "requirement_spec": None,
-     "display_order": 1, "mandatory_weight_total": 80, "nice_to_have_weight_total": 20},
+     "display_order": 1, "mandatory_weight_total": 80, "nice_to_have_weight_total": 20,
+     "application_id": "app-1", "criteria_version_id": "cv-1"},
     {"criterion_id": "c1", "name": "Docker", "description": None, "category": "NICE_TO_HAVE",
      "weight_in_group": 100, "expected_evidence_keywords": None, "requirement_spec": None,
-     "display_order": 2, "mandatory_weight_total": 80, "nice_to_have_weight_total": 20},
+     "display_order": 2, "mandatory_weight_total": 80, "nice_to_have_weight_total": 20,
+     "application_id": "app-1", "criteria_version_id": "cv-1"},
 ]
 
 FINDINGS_ROWS = [
@@ -180,6 +197,50 @@ def test_the_verdict_for_the_same_criterion_twice_is_still_applied_once():
     criterion_updates = db.statements("UPDATE app_private.criterion_assessment_results")
     assert len(criterion_updates) == 1
     assert criterion_updates[0][1]["outcome"] == "STRONG_MATCH"
+
+
+def test_a_verdict_from_an_earlier_assessment_still_closes_that_criterion():
+    """HR đã trả lời "chưa rõ" ở lần chấm trước — lần chấm lại không được hỏi lại.
+
+    Quyết định cũ nằm trên một assessment khác của cùng hồ sơ (cùng phiên bản
+    rubric). Nếu bước tính lại chỉ đọc verdict của assessment hiện tại (như
+    trước), tiêu chí này bị coi là *chưa ai trả lời*: độ phủ còn 0.8 và hồ sơ
+    quay lại hàng "cần xác minh" cho đúng việc vừa được trả lời.
+    """
+    db = FakeSession(CRITERIA_ROWS, FINDINGS_ROWS,
+                     [_verdict(result_id="r-old", decided_outcome="UNCLEAR",
+                               machine_outcome="UNCLEAR", comment="CV không nêu Docker")])
+    result = recompute_assessment(db, "a1")
+
+    _, params = db.statements("UPDATE app_private.assessment_runs")[0]
+    assert float(params["coverage"]) == 1.0
+    assert params["status"] == "MEETS_MANDATORY"
+    assert result["matching_status"] == "MEETS_MANDATORY"
+    # "Chưa rõ" là đã trả lời, không phải điểm: điểm vẫn chỉ tính tiêu chí đạt.
+    assert params["score"] == 80.0
+
+
+def test_a_verdict_recorded_on_an_earlier_assessment_never_writes_that_assessment():
+    """Ghi điểm phải rơi vào dòng của assessment đang xét, không phải dòng cũ."""
+    db = FakeSession(CRITERIA_ROWS, FINDINGS_ROWS,
+                     [_verdict(result_id="r-old", decided_outcome="MATCH")])
+    recompute_assessment(db, "a1")
+
+    updates = db.statements("UPDATE app_private.criterion_assessment_results")
+    assert [params["result_id"] for _, params in updates] == ["r1"]
+
+
+def test_the_worker_and_the_recompute_read_the_same_verdicts():
+    """Một nguồn: hai đường đọc không được trả lời khác nhau trên cùng dữ liệu."""
+    from app.workers.processor import ProcessingWorker
+
+    db = FakeSession(CRITERIA_ROWS, FINDINGS_ROWS,
+                     [_verdict(result_id="r-old", decided_outcome="UNCLEAR")])
+    worker = ProcessingWorker._human_verdicts(db, "app-1", "cv-1")
+    recomputed = latest_hr_verdicts(db, application_id="app-1", criteria_version_id="cv-1")
+
+    assert worker["c1"]["verdict_id"] == "v1"
+    assert recomputed["c1"]["verdict_id"] == "v1"
 
 
 def test_the_criteria_come_from_the_version_that_was_actually_assessed():
