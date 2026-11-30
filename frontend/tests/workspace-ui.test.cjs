@@ -236,10 +236,32 @@ test('a never-assessed application is not also counted as needing verification',
   assert.equal(review.isAssessed({ matching_status: 'MEETS_MANDATORY' }), true);
 });
 
-test('the coverage threshold is defined once and exported', () => {
-  assert.equal(review.COVERAGE_THRESHOLD, 0.7);
-  const source = fs.readFileSync(path.join(__dirname, '..', 'src/app/positions/[id]/applicants/page.tsx'), 'utf8');
-  const detail = fs.readFileSync(path.join(__dirname, '..', 'src/app/positions/[id]/applicants/[applicantId]/page.tsx'), 'utf8');
-  const matches = `${source}${detail}`.match(/evidence_coverage\s*(?:<|>=|!==?\s*null\s*&&\s*[^)]*<)\s*0\.7/g) || [];
-  assert.deepEqual(matches, [], 'screens must import COVERAGE_THRESHOLD instead of hard-coding 0.7');
+test('the coverage threshold comes from the API, not from a copy in the frontend', () => {
+  // Trước đây giao diện giữ bản sao 0.7 của `MIN_EVIDENCE_COVERAGE`. Đổi biến
+  // môi trường là màn hình nói "đủ điều kiện" trong khi backend từ chối xếp hạng.
+  assert.equal(review.COVERAGE_THRESHOLD, undefined, 'không còn hằng số ngưỡng trong giao diện');
+  assert.equal(review.isLowCoverage(0.6, 0.7), true);
+  assert.equal(review.isLowCoverage(0.6, 0.5), false, 'cùng số phủ, ngưỡng do API trả về quyết định');
+  assert.equal(review.isLowCoverage(0.6, undefined), false, 'thiếu ngưỡng thì không được đoán là thấp');
+  assert.equal(review.isLowCoverage(null, 0.7), false);
+
+  const screens = [
+    'src/app/positions/[id]/applicants/page.tsx',
+    'src/app/positions/[id]/applicants/[applicantId]/page.tsx',
+    'src/app/positions/[id]/applicants/compare/page.tsx',
+  ].map(file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8'));
+  for (const source of screens) {
+    assert.doesNotMatch(source, /<\s*0\.7/, 'không được so với 0.7 viết tay');
+    assert.match(source, /coverage_threshold/, 'mỗi màn hình dùng ngưỡng API trả về');
+  }
+});
+
+test('CV không đọc được có hàng đợi riêng, không phải "cần xác minh"', () => {
+  const broken = { application_id: 'x', matching_status: 'CV_UNREADABLE', evidence_coverage: null, needs_verification: false, has_mismatch: false, application_status: 'NEW' };
+  const counts = review.applicantQueueCounts([broken]);
+  assert.equal(counts.CV_UNREADABLE, 1);
+  assert.equal(counts.NEEDS_VERIFICATION, 0, 'không có bằng chứng nào để xác minh');
+  assert.equal(counts.NOT_ASSESSED, 0, 'hồ sơ đã được chấm — chỉ là CV hỏng');
+  assert.equal(review.needsVerification(broken), false);
+  assert.deepEqual(review.filterAndSortApplicantItems([broken], 'CV_UNREADABLE', '', 'RANK').map(item => item.application_id), ['x']);
 });

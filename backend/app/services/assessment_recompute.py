@@ -26,6 +26,7 @@ from sqlalchemy import text
 
 from app.core.logging import get_logger
 from app.services import matching as matching_module
+from app.services.hr_review_store import latest_hr_reviews
 from app.services.hr_verdict_store import latest_hr_verdicts
 from app.services.hr_verdicts import apply_hr_verdicts, verdict_direction
 
@@ -152,13 +153,34 @@ def recompute_assessment(db, assessment_id: str) -> dict[str, Any]:
         # Không có quyết định nào: vẫn phải tính, nhưng không đổi gì.
         findings = matching_engine.canonicalize_findings(criteria, findings)
 
+    # Xác nhận bằng chứng cũng là một câu trả lời. Trước đây đường "xác nhận
+    # nhanh" chỉ ghi vào `hr_criterion_reviews`, nên HR bấm xong hàng đợi đóng
+    # nhưng độ phủ, điểm và số thứ hạng không nhúc nhích — họ phải mở hộp thoại
+    # kết luận và chọn lại đúng kết luận của máy mới có tác dụng. Ở đây một tiêu
+    # chí **đã được xác nhận** được coi là đã trả lời: không còn gì chờ người.
+    #
+    # Chỉ `CONFIRMED` mới vậy. `REJECTED` nghĩa là trích dẫn sai — tiêu chí vẫn
+    # cần người xem lại, nên không được tính vào độ phủ.
+    reviews = latest_hr_reviews(
+        db, application_id=application_id, criteria_version_id=criteria_version_id)
+    confirmed = {
+        criterion_id for criterion_id, review in reviews.items()
+        if str(review.get("decision") or "").upper() == "CONFIRMED"
+    }
+    if confirmed:
+        findings = [
+            {**finding, "requires_verification": False}
+            if str(finding.get("criterion_id")) in confirmed else finding
+            for finding in findings
+        ]
+
     # Tiêu chí HR đã kết luận là "chưa rõ": đã có câu trả lời, chỉ là câu trả lời
     # không kèm điểm. Truyền vào để độ phủ tính đúng — nếu không, hồ sơ mà HR
     # vừa đọc xong toàn bộ vẫn nằm dưới ngưỡng 0.7 và không bao giờ được xếp hạng.
     human_resolved = {
         criterion_id for criterion_id, verdict in verdicts.items()
         if str(verdict.get("decided_outcome") or "").upper() == "UNCLEAR"
-    }
+    } | confirmed
     score, coverage, status, results, _needs_verification = matching_engine.calculate_assessment_scores(
         criteria, findings, group_weights=group_weights, human_resolved=human_resolved)
 
@@ -179,9 +201,10 @@ def recompute_assessment(db, assessment_id: str) -> dict[str, Any]:
         WHERE ar.assessment_id = :assessment_id
         ORDER BY d.created_at, d.document_id
         LIMIT 1
-    """), {"assessment_id": assessment_id}).first()
-    # `.first()` trả về Row/dict, không phải scalar. Truyền nguyên dict vào khoá
-    # ngoại chỉ hỏng khi có người thật bấm lưu trên một hồ sơ thật.
+    """), {"assessment_id": assessment_id}).mappings().first()
+    # Phải `.mappings()`: Row của SQLAlchemy 2.0 không nhận khoá chuỗi, nên
+    # `row["document_id"]` ném TypeError ngay trên hồ sơ thật. Unit test giả lập
+    # session không bắt được — chỉ đường HTTP mới đi qua đây.
     document_id = str(document_row["document_id"]) if document_row else None
 
     for result in results:
@@ -195,7 +218,7 @@ def recompute_assessment(db, assessment_id: str) -> dict[str, Any]:
         # cách nào* (rule hay mô hình) — thông tin sống còn để đánh giá chính
         # các rule — và nó có CHECK constraint chỉ cho giá trị của máy. "Ai đã
         # sửa kết luận" thuộc về `hr_criterion_verdicts`, nơi có tác giả và lý do.
-        if verdict is None:
+        if verdict is None and criterion_id not in confirmed:
             continue
         # Ghi theo dòng của CHÍNH assessment này, không theo `verdict["result_id"]`:
         # quyết định có thể được ghi trên một assessment cũ của cùng hồ sơ (cùng
@@ -208,6 +231,16 @@ def recompute_assessment(db, assessment_id: str) -> dict[str, Any]:
             # ghi. Bỏ qua thay vì ghi vào dòng của assessment khác.
             logger.warning("Verdict not written: criterion has no row in this assessment",
                            criterion_id=criterion_id, assessment_id=assessment_id)
+            continue
+        # Có review xác nhận nhưng không có verdict: chỉ còn việc hạ cờ "cần HR
+        # xác minh". Ghi lại `outcome`/`score` ở đây là ghi đè kết quả máy bằng
+        # chính nó, và làm mất dấu "dòng này do máy chấm" trong audit trail.
+        if verdict is None:
+            db.execute(text("""
+                UPDATE app_private.criterion_assessment_results
+                SET requires_hr_verification = FALSE
+                WHERE result_id = :result_id
+            """), {"result_id": target_result_id})
             continue
         db.execute(text("""
             UPDATE app_private.criterion_assessment_results

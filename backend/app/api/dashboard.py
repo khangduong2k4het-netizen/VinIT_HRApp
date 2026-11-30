@@ -7,6 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import text
 
+from app.core.config import settings
 from app.core.security import get_current_user
 from app.db.database import SessionLocal
 from app.services.app_settings import load_settings
@@ -26,7 +27,8 @@ APPLICATION_STATUSES = (
     "NEW", "IN_REVIEW", "SHORTLIST", "REJECTED_SCREENING",
     "INTERVIEW", "REJECTED_INTERVIEW", "OFFERED", "ACCEPTED",
 )
-MATCHING_STATUSES = ("NOT_ASSESSED", "NEEDS_HR_VERIFICATION", "POSSIBLE_MISMATCH", "MEETS_MANDATORY")
+MATCHING_STATUSES = ("NOT_ASSESSED", "NEEDS_HR_VERIFICATION", "POSSIBLE_MISMATCH",
+                     "MEETS_MANDATORY", "CV_UNREADABLE")
 
 # Service-role/PostgREST requests bypass RLS. Explicitly scope both position and
 # application aggregates here: HR sees assigned positions, while an HM only
@@ -182,7 +184,12 @@ def build_dashboard(
         "matching_status_counts": matching,
         "average_coverage": sum(coverages) / len(coverages) if coverages else None,
         "coverage_sample_size": len(coverages),
-        "coverage_under_threshold": sum(value < 0.7 for value in coverages),
+        # Đọc ngưỡng đang hiệu lực, không viết lại 0.7: đổi biến môi trường là
+        # con số trên dashboard đổi theo, cùng lúc với worker và trang xếp hạng.
+        "coverage_under_threshold": sum(
+            value < settings.MIN_EVIDENCE_COVERAGE for value in coverages
+        ),
+        "coverage_threshold": settings.MIN_EVIDENCE_COVERAGE,
         # No reliable baseline/override events are stored yet. Do not invent a zero.
         "hr_override_rate": None,
         "average_processing_time_seconds": None,
@@ -436,6 +443,9 @@ def _load_work_queue(user_id: str) -> dict:
             # Finished verification work stays counted, so the dashboard can say
             # "N need you" without the number silently shrinking as HR works.
             "applications_verification_complete": sum(counts.get("verification_complete", 0) for counts in counts_by_position.values()),
+            # Việc của tài liệu, không phải của bằng chứng: CV không trích xuất
+            # được chữ. Phải có ô riêng để HR không phải dò từng hồ sơ trống.
+            "applications_cv_unreadable": sum(counts["cv_unreadable"] for counts in counts_by_position.values()),
             "duplicate_alerts": sum(counts["duplicate_pending"] for counts in counts_by_position.values()),
             "criteria_pending_action": criteria_pending_positions,
             "shares_without_feedback": shares_without_feedback,

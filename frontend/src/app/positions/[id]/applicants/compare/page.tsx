@@ -14,7 +14,7 @@ import { useI18n } from '@/i18n/I18nProvider';
 import CVDocumentViewer from '@/components/candidates/CVDocumentViewer';
 import { extractDocxBlocks, type DocxBlock } from '@/lib/docxText';
 import { APPLICATION_STATUSES, isApplicationStatus } from '@/lib/applicationStatus';
-import { COVERAGE_THRESHOLD } from '@/lib/applicantReview';
+import { isLowCoverage } from '@/lib/applicantReview';
 import { readApplicationCapabilities } from '@/lib/applicationCapabilities';
 import { DUPLICATE_SIGNAL_LABELS, differingOutcomes, pairSignal } from '@/lib/duplicateCompare';
 import type { ApplicationWithAssessment, CriterionResult } from '@/types';
@@ -154,7 +154,7 @@ function SideIdentity({ application, testId }: { application: ApplicationWithAss
           </Box>
           <Box>
             <Typography variant="caption" color="text.secondary">{t('Độ phủ bằng chứng')}</Typography>
-            <Typography variant="h4" sx={{ fontSize: 22, fontWeight: 700, color: (application.latest_assessment?.evidence_coverage || 0) >= COVERAGE_THRESHOLD ? '#067647' : '#B54708' }}>
+            <Typography variant="h4" sx={{ fontSize: 22, fontWeight: 700, color: application.latest_assessment?.coverage_threshold != null && (application.latest_assessment?.evidence_coverage || 0) >= application.latest_assessment.coverage_threshold ? '#067647' : '#B54708' }}>
               {application.latest_assessment?.evidence_coverage != null ? `${Math.round(application.latest_assessment.evidence_coverage * 100)}%` : '—'}
             </Typography>
           </Box>

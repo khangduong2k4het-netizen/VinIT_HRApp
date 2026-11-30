@@ -36,10 +36,12 @@ class FakeResult:
 class FakeSession:
     """Trả dữ liệu theo bảng mà câu SQL nhắc tới, và ghi lại mọi lần ghi."""
 
-    def __init__(self, criteria_rows, findings_rows, verdict_rows, document_ids=("doc-1",)):
+    def __init__(self, criteria_rows, findings_rows, verdict_rows, document_ids=("doc-1",),
+                 review_rows=()):
         self.criteria_rows = criteria_rows
         self.findings_rows = findings_rows
         self.verdict_rows = verdict_rows
+        self.review_rows = list(review_rows)
         self.document_ids = list(document_ids)
         self.executed = []
 
@@ -50,6 +52,8 @@ class FakeSession:
             return FakeResult(self.criteria_rows)
         if "LEFT JOIN LATERAL" in sql:
             return FakeResult(self.findings_rows)
+        if "FROM app_private.hr_criterion_reviews rv" in sql:
+            return FakeResult(self._visible_reviews())
         if "FROM app_private.hr_criterion_verdicts v" in sql:
             return FakeResult(self._visible_verdicts(params))
         if "FROM app_private.criterion_assessment_results r" in sql:
@@ -79,6 +83,15 @@ class FakeSession:
         rows.sort(key=lambda row: (str(row["criterion_id"]),
                                    str(row["created_at"]),
                                    str(row["verdict_id"])))
+        latest = {str(row["criterion_id"]): row for row in rows}
+        return list(latest.values())
+
+    def _visible_reviews(self):
+        """Dựng đúng phần `DISTINCT ON (criterion_id) … ORDER BY created_at DESC`."""
+        rows = sorted(self.review_rows,
+                      key=lambda row: (str(row["criterion_id"]),
+                                       str(row["created_at"]),
+                                       str(row["review_id"])))
         latest = {str(row["criterion_id"]): row for row in rows}
         return list(latest.values())
 
@@ -292,3 +305,75 @@ def test_the_criteria_come_from_the_version_that_was_actually_assessed():
     recompute_assessment(db, "a1")
     sql = db.statements("v.mandatory_weight_total")[0][0]
     assert "ar.criteria_version_id" in sql
+
+
+# ------------------------------------------------ xác nhận bằng chứng là câu trả lời
+#: Cùng hình dạng với FINDINGS_ROWS nhưng tiêu chí BẮT BUỘC mới là cái chưa rõ —
+#: đó là trường hợp duy nhất làm trạng thái đổi từ NEEDS_HR_VERIFICATION.
+REVIEW_FINDINGS = [
+    {"result_id": "r0", "criterion_id": "c0", "outcome": "UNCLEAR", "score": None, "confidence": 0.5,
+     "confidence_band": "LOW", "requires_hr_verification": True, "reasoning": "", "decision_source": "LLM",
+     "evidence_strength": 0.5, "evidence_chunk_id": None, "rule_version": None,
+     "verbatim_quote": "", "page_number": None},
+    {"result_id": "r1", "criterion_id": "c1", "outcome": "MATCH", "score": 80.0, "confidence": 0.9,
+     "confidence_band": "HIGH", "requires_hr_verification": False, "reasoning": "rule", "decision_source": "RULE",
+     "evidence_strength": 0.9, "evidence_chunk_id": "chunk-1", "rule_version": "v1",
+     "verbatim_quote": "Docker", "page_number": 1},
+]
+
+
+def _review(**overrides):
+    row = {"criterion_id": "c0", "review_id": "rv1", "result_id": "r0", "decision": "CONFIRMED",
+           "comment": None, "reviewer_user_id": "u1", "created_at": "2026-01-02T00:00:00Z"}
+    row.update(overrides)
+    return row
+
+
+def test_a_confirmed_review_raises_coverage_and_closes_the_queue():
+    """HR xác nhận bằng chứng ⇒ hồ sơ không còn nằm dưới ngưỡng, có trạng thái mới.
+
+    Trước đây đường xác nhận nhanh chỉ ghi `hr_criterion_reviews`: hàng đợi trên
+    dashboard đóng nhưng `assessment_runs` không đổi, nên hồ sơ vẫn 0 hạng và
+    dashboard khác trang xếp hạng nói hai chuyện.
+    """
+    db = FakeSession(CRITERIA_ROWS, REVIEW_FINDINGS, [], review_rows=[_review()])
+    result = recompute_assessment(db, "a1")
+
+    _, params = db.statements("UPDATE app_private.assessment_runs")[0]
+    assert float(params["coverage"]) == 1.0, "tiêu chí HR đã xác nhận là tiêu chí đã có câu trả lời"
+    assert params["status"] == "MEETS_MANDATORY"
+    # Điểm không đổi: xác nhận một trích dẫn không tự sinh ra điểm cho tiêu chí chưa rõ.
+    assert params["score"] == 80.0
+    assert result["matching_status"] == "MEETS_MANDATORY"
+
+
+def test_a_confirmed_review_clears_the_flag_but_keeps_the_machine_outcome():
+    """Chỉ hạ cờ — ghi đè `outcome` bằng chính nó là viết lại dấu máy đã chấm."""
+    db = FakeSession(CRITERIA_ROWS, REVIEW_FINDINGS, [], review_rows=[_review()])
+    recompute_assessment(db, "a1")
+
+    updates = db.statements("UPDATE app_private.criterion_assessment_results")
+    assert len(updates) == 1
+    sql, params = updates[0]
+    assert params["result_id"] == "r0"
+    assert "requires_hr_verification = FALSE" in sql
+    assert "outcome" not in sql and "score" not in sql
+
+
+def test_a_rejected_review_leaves_the_criterion_waiting():
+    """Trích dẫn sai thì chưa có câu trả lời — không được đóng hàng đợi."""
+    db = FakeSession(CRITERIA_ROWS, REVIEW_FINDINGS, [],
+                     review_rows=[_review(decision="REJECTED")])
+    result = recompute_assessment(db, "a1")
+
+    assert result["matching_status"] == "NEEDS_HR_VERIFICATION"
+    assert db.statements("UPDATE app_private.criterion_assessment_results") == []
+
+
+def test_the_newest_review_wins_when_hr_changes_their_mind():
+    """Xác nhận rồi đổi ý thành từ chối ⇒ câu trả lời mới nhất là từ chối."""
+    db = FakeSession(CRITERIA_ROWS, REVIEW_FINDINGS, [], review_rows=[
+        _review(review_id="rv1", decision="CONFIRMED", created_at="2026-01-01T00:00:00Z"),
+        _review(review_id="rv2", decision="REJECTED", created_at="2026-02-01T00:00:00Z"),
+    ])
+    assert recompute_assessment(db, "a1")["matching_status"] == "NEEDS_HR_VERIFICATION"

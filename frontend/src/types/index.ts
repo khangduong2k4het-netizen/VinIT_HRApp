@@ -57,6 +57,8 @@ export type WorkQueueItemType =
   | 'DUPLICATE_PENDING'
   | 'POSSIBLE_MISMATCH'
   | 'NOT_ASSESSED'
+  //: CV không trích xuất được chữ — việc của tài liệu, không phải của bằng chứng.
+  | 'CV_UNREADABLE'
   | 'SHARE_WITHOUT_FEEDBACK'
   | 'POSITION_DEADLINE_PASSED'
   | 'POSITION_DEADLINE_SOON'
@@ -284,6 +286,12 @@ export interface RankingItem {
   matching_score: number | null;
   evidence_coverage: number | null;
   ltr_score?: number | null;
+  /**
+   * Ngưỡng độ phủ đang áp dụng, do API trả về cùng dữ liệu. Giao diện không
+   * giữ bản sao của 0.7: đổi biến môi trường `MIN_EVIDENCE_COVERAGE` là cả hai
+   * phía đổi cùng lúc.
+   */
+  coverage_threshold?: number | null;
   needs_verification: boolean;
   has_mismatch: boolean;
   /** Backend-computed: worth re-checking even though the machine was confident. */
@@ -439,6 +447,8 @@ export interface AssessmentDetail {
   matching_status: string;
   matching_score: number | null;
   evidence_coverage: number | null;
+  /** Ngưỡng độ phủ đang áp dụng, do API trả về — không hard-code ở đây. */
+  coverage_threshold?: number | null;
   summary: string | null;
   assessment_fingerprint?: string | null;
   matching_policy_version?: string | null;

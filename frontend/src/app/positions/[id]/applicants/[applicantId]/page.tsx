@@ -63,8 +63,8 @@ import EvidenceCard from '@/components/candidates/EvidenceCard';
 import CVDocumentViewer from '@/components/candidates/CVDocumentViewer';
 import HRNotesPanel from '@/components/candidates/HRNotesPanel';
 import {
-  COVERAGE_THRESHOLD,
   applicantProfileHref,
+  isLowCoverage,
   filterAndSortApplicantItems,
   inScreening,
   isApplicantSort,
@@ -532,7 +532,15 @@ export default function ApplicantDetailPage() {
   // ghi chú + panel ứng viên) tốn 7 request cho mỗi phím bấm, làm trang nhấp
   // nháy và đẩy con trỏ về chỗ cũ — đo trước khi sửa: 15 GET cho 2 tiêu chí.
   // Nay ghi thẳng bản ghi backend vừa trả về vào đúng tiêu chí đó.
-  const applyReview = useCallback((resultId: string, review: HrCriterionReview) => {
+  // `numbers` là độ phủ/trạng thái đã tính lại mà backend trả kèm: xác nhận bằng
+  // chứng là một câu trả lời, nên nó cũng đổi tiêu đề hồ sơ. Thiếu bước này thì
+  // HR xác nhận xong, thẻ tiêu chí hết việc nhưng đầu trang vẫn báo "cần xác
+  // minh" và không có số thứ hạng.
+  const applyReview = useCallback((
+    resultId: string,
+    review: HrCriterionReview,
+    numbers?: { matching_score?: number | null; evidence_coverage?: number | null; matching_status?: string | null },
+  ) => {
     setApplication(prev => {
       const results = prev?.latest_assessment?.criterion_results;
       if (!prev || !prev.latest_assessment || !results) return prev;
@@ -540,8 +548,17 @@ export default function ApplicantDetailPage() {
         ...prev,
         latest_assessment: {
           ...prev.latest_assessment,
+          matching_score: numbers?.matching_score ?? prev.latest_assessment.matching_score,
+          evidence_coverage: numbers?.evidence_coverage ?? prev.latest_assessment.evidence_coverage,
+          matching_status: numbers?.matching_status ?? prev.latest_assessment.matching_status,
           criterion_results: results.map(result => (result.result_id === resultId
-            ? { ...result, hr_reviews: [review, ...(result.hr_reviews || [])] }
+            ? {
+                ...result,
+                // Backend hạ cờ khi HR xác nhận; gương lại ngay để thẻ không mời
+                // xác minh lại việc vừa xong.
+                requires_verification: review.decision === 'CONFIRMED' ? false : result.requires_verification,
+                hr_reviews: [review, ...(result.hr_reviews || [])],
+              }
             : result)),
         },
       };
@@ -576,7 +593,7 @@ export default function ApplicantDetailPage() {
     setReviewSaving(resultId);
     try {
       const response = await assessmentsApi.reviewCriterionResult(resultId, decision, comment);
-      applyReview(resultId, response.data);
+      applyReview(resultId, response.data, response.data);
       if (decision === 'CONFIRMED') {
         const reviewed = criteriaResults.find(result => result.result_id === resultId);
         const nextCriterionId = reviewed ? nextPendingCriterionId(criteriaResults, reviewed.criterion_id) : null;
@@ -1350,7 +1367,7 @@ function scoreForOutcome(outcome: string): number | null {
                   fontSize: 28,
                   fontWeight: 'bold',
                   lineHeight: 1.2,
-                  color: assessment.evidence_coverage != null && assessment.evidence_coverage < COVERAGE_THRESHOLD ? '#B54708' :
+                  color: isLowCoverage(assessment.evidence_coverage, assessment.coverage_threshold) ? '#B54708' :
                           assessment.matching_score != null && assessment.matching_score >= 80 ? '#067647' :
                           assessment.matching_score != null && assessment.matching_score >= 60 ? '#0A2B57' : '#B54708',
                 }}
@@ -1369,12 +1386,12 @@ function scoreForOutcome(outcome: string): number | null {
                   fontSize: 28,
                   fontWeight: 'bold',
                   lineHeight: 1.2,
-                  color: (assessment.evidence_coverage || 0) >= COVERAGE_THRESHOLD ? '#067647' : '#B54708',
+                  color: assessment.coverage_threshold != null && (assessment.evidence_coverage || 0) >= assessment.coverage_threshold ? '#067647' : '#B54708',
                 }}
               >
                 {assessment.evidence_coverage !== null ? `${Math.round(assessment.evidence_coverage * 100)}%` : '-'}
               </Typography>
-              {assessment.evidence_coverage !== null && assessment.evidence_coverage < COVERAGE_THRESHOLD && (
+              {isLowCoverage(assessment.evidence_coverage, assessment.coverage_threshold) && (
                 <Typography variant="caption" color="#B54708" sx={{ display: 'block' }}>{t("Chưa đủ dữ liệu để xếp hạng ổn định. Điểm chỉ mang tính tham khảo; HR cần kiểm tra bằng chứng trước khi quyết định.")}</Typography>
               )}
             </Box>

@@ -29,6 +29,7 @@ export const WORK_CONCEPT_LABELS = {
   NEEDS_VERIFICATION: 'Cần xác minh',
   POSSIBLE_MISMATCH: 'Có dấu hiệu chưa đáp ứng',
   NOT_ASSESSED: 'Chưa đánh giá',
+  CV_UNREADABLE: 'CV không đọc được',
   MEETS_MANDATORY: 'Đáp ứng bắt buộc',
   SHORTLIST: 'Đã shortlist',
 } as const;
@@ -40,6 +41,7 @@ const ITEM_CLUSTERS: Record<WorkQueueItem['type'], WorkCluster> = {
   FILE_REVIEW: 'ACTION',
   PROCESSING: 'ACTION',
   NEEDS_VERIFICATION: 'ACTION',
+  CV_UNREADABLE: 'ACTION',
   DUPLICATE_PENDING: 'ACTION',
   POSSIBLE_MISMATCH: 'ACTION',
   NOT_ASSESSED: 'ACTION',
@@ -65,6 +67,7 @@ const QUEUE_CLUSTERS: Record<ApplicantQueue, WorkCluster | null> = {
   NEEDS_VERIFICATION: 'ACTION',
   POSSIBLE_MISMATCH: 'ACTION',
   NOT_ASSESSED: 'ACTION',
+  CV_UNREADABLE: 'ACTION',
   MEETS_MANDATORY: 'DECISION',
   SHORTLIST: 'DONE',
   // Kiểm lại chất lượng chấm KHÔNG phải "cần tôi xử lý" — không có hồ sơ nào

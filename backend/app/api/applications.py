@@ -35,6 +35,7 @@ from app.schemas.applications import (
 from app.schemas.common import OperationResponse
 from app.services.ai_config import sanitize_provider_snapshot
 from app.services.document_processor import document_processor
+from app.services.hr_verdicts import verdict_direction
 
 router = APIRouter()
 logger = get_logger(__name__)
@@ -433,6 +434,7 @@ async def get_application(application_id: UUID, current_user: dict = Depends(get
         """), {"id": app_id, "hr_access": caps["update_status"], "user_id": current_user["user_id"]}).mappings().first()
         latest = dict(assessment) if assessment else None
         if latest:
+            latest["coverage_threshold"] = settings.MIN_EVIDENCE_COVERAGE
             latest["provider_model_snapshot"] = sanitize_provider_snapshot(
                 latest.get("provider_model_snapshot"),
                 operations_access=is_system_admin(current_user["user_id"]),
@@ -481,6 +483,22 @@ async def get_application(application_id: UUID, current_user: dict = Depends(get
                         WHERE rv.result_id = :result_id ORDER BY rv.created_at DESC
                     """), {"result_id": str(item["result_id"])}).mappings().all()
                     criterion_result["hr_reviews"] = [dict(r) for r in reviews]
+                    # Quyết định của HR về *kết luận* luôn đi kèm dòng kết quả —
+                    # thiếu nó thì thẻ tiêu chí vẫn hiện "cần kiểm tra thủ công"
+                    # cho đúng việc HR vừa quyết xong.
+                    verdict = db.execute(text("""
+                        SELECT v.decided_outcome, v.machine_outcome, v.comment,
+                               v.evidence_quote, v.created_at, p.display_name AS reviewer_name
+                        FROM app_private.hr_criterion_verdicts v
+                        LEFT JOIN app_private.user_profiles p ON p.user_id = v.reviewed_by
+                        WHERE v.result_id = :result_id
+                        ORDER BY v.created_at DESC, v.verdict_id DESC LIMIT 1
+                    """), {"result_id": str(item["result_id"])}).mappings().first()
+                    criterion_result["hr_verdict"] = (
+                        {**dict(verdict), "direction": verdict_direction(
+                            verdict["machine_outcome"], verdict["decided_outcome"])}
+                        if verdict else None
+                    )
                     latest["criterion_results"].append(criterion_result)
         app["latest_assessment"] = latest
         if not caps["view_cv"]:
