@@ -226,3 +226,41 @@ def test_reader_uses_a_hard_three_second_timeout(monkeypatch, stub):
     assert payload["available"] is True, payload
     assert captured["timeout"] == 3.0
     assert captured["trust_env"] is False, "proxy môi trường không được tự đổi đích dữ liệu"
+
+
+def test_the_three_metric_queries_run_in_parallel(monkeypatch):
+    """Timeout 3 giây mỗi truy vấn không được cộng dồn thành 9 giây.
+
+    Dùng barrier thay vì đo thời gian: nếu ba truy vấn chạy tuần tự thì barrier
+    không bao giờ đủ người và test đỏ, không phụ thuộc máy nhanh hay chậm.
+    """
+    configure(monkeypatch, "http://127.0.0.1:9")
+    barrier = threading.Barrier(3, timeout=3)
+    state = {"active": 0, "max_active": 0}
+    lock = threading.Lock()
+
+    def fake_post(client, query):
+        with lock:
+            state["active"] += 1
+            state["max_active"] = max(state["max_active"], state["active"])
+        barrier.wait()
+        with lock:
+            state["active"] -= 1
+        return []
+
+    monkeypatch.setattr(langfuse_reader, "_post_query", fake_post)
+    payload = langfuse_reader._fetch_widgets(7)
+
+    assert state["max_active"] == 3, "ba truy vấn phải cùng bay, không xếp hàng"
+    assert payload["widgets"]["latency_by_step"] == []
+
+
+def test_summary_endpoint_is_sync_so_fastapi_moves_it_off_the_event_loop():
+    """`async def` gọi thẳng hàm đọc đồng bộ sẽ chặn event loop của cả API."""
+    import inspect
+
+    from app.api import admin
+
+    assert not inspect.iscoroutinefunction(admin.get_ai_observability_summary), (
+        "endpoint phải là def để FastAPI chạy trong threadpool"
+    )

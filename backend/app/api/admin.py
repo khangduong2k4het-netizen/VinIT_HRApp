@@ -553,11 +553,15 @@ async def get_langfuse_health(current_user: dict = Depends(require_admin_role)):
 
 
 @router.get("/ai-observability/summary")
-async def get_ai_observability_summary(
+def get_ai_observability_summary(
     days: int = Query(7, ge=1, le=90),
     current_user: dict = Depends(require_admin_role),
 ):
     """Số tổng hợp chất lượng AI đọc từ Langfuse Metrics API v2.
+
+    Cố ý là ``def`` chứ không phải ``async def``: phần đọc là HTTP đồng bộ tới
+    3 giây mỗi truy vấn, nên FastAPI phải chạy nó trong threadpool. Để ``async def``
+    gọi thẳng hàm này sẽ chặn event loop của cả API trong lúc chờ Langfuse.
 
     Chỉ đọc; không ghi lên Langfuse, không trả khoá/host, không chứa nội dung CV/JD.
     Langfuse tắt hoặc lỗi thì trả ``available=false`` kèm lý do thay vì làm hỏng tab.

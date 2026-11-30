@@ -28,6 +28,7 @@ import base64
 import json
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -159,11 +160,19 @@ def _post_query(client: httpx.Client, query: dict[str, Any]) -> list[dict[str, A
 
 
 def _fetch_widgets(days: int) -> dict[str, Any]:
-    latency, errors, quality = _queries(days)
-    with httpx.Client(timeout=HTTP_TIMEOUT_SECONDS, trust_env=False) as client:
-        latency_rows = _post_query(client, latency)
-        error_rows = _post_query(client, errors)
-        quality_rows = _post_query(client, quality)
+    """Ba truy vấn độc lập chạy song song: trần chờ là 3 giây, không phải 9.
+
+    Tuần tự thì mỗi truy vấn có timeout riêng 3 giây, nên một Langfuse chậm sẽ
+    giữ request tới ~9 giây dù đã nằm ngoài event loop. `httpx.Client` dùng chung
+    được giữa các thread (connection pool có khoá riêng).
+    """
+    queries = _queries(days)
+    with (
+        httpx.Client(timeout=HTTP_TIMEOUT_SECONDS, trust_env=False) as client,
+        ThreadPoolExecutor(max_workers=len(queries)) as pool,
+    ):
+        futures = [pool.submit(_post_query, client, query) for query in queries]
+        latency_rows, error_rows, quality_rows = [future.result() for future in futures]
 
     steps = sorted(
         (

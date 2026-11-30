@@ -9,6 +9,31 @@ nhánh đang làm, (3) push lên nhánh đó. Nhánh chung duy nhất của dự
 `freebuff/1434fda45407dc1a68600843` (nhánh `feature/ux-finish-application` đã được
 bỏ; nội dung của nó nằm trọn trong nhánh chung).
 
+## 2026-11-30 — Endpoint chất lượng AI không còn chặn event loop
+
+**Vấn đề.** `/v1/admin/ai-observability/summary` là `async def` nhưng gọi thẳng
+`langfuse_reader.read_summary`, trong đó có ba lần HTTP đồng bộ nối tiếp với timeout 3 giây mỗi lần.
+Một Langfuse chậm giữ event loop của **cả API** tới ~9 giây — mọi request khác phải chờ theo, dù đây
+chỉ là tab Admin.
+
+**Sửa.** Endpoint đổi thành `def` để FastAPI chạy nó trong threadpool (kèm comment giải thích, tránh
+ai đó "sửa" lại thành `async def`). Ba truy vấn độc lập chạy song song bằng `ThreadPoolExecutor`
+trên cùng một `httpx.Client` (client này thread-safe), nên trần chờ là **3 giây**, không phải 9.
+Cache 60 giây, timeout 3 giây, `trust_env=False` và fail-open giữ nguyên — lỗi của một truy vấn vẫn
+được `read_summary` bắt và trả `available=false`.
+
+**Kiểm.** Hai test mới: một test dùng `threading.Barrier(3)` để chứng minh ba truy vấn thật sự chạy
+đồng thời (tuần tự thì barrier không đủ người ⇒ đỏ; không phụ thuộc tốc độ máy), và một test khẳng
+định endpoint **không** phải coroutine (tức là được FastAPI đưa vào threadpool). Kiểm ngược: đổi lại
+thành gọi tuần tự ⇒ test song song đỏ; đổi `def` thành `async def` ⇒ test threadpool đỏ.
+
+**Đã chạy.** `pytest backend/tests -q` với DB trắng cục bộ: **1052 passed, 0 skipped**; sau đó chạy lại
+riêng module vừa sửa (8 passed) sau khi gộp `with` cho ruff. Ruff phạm vi CI và toàn bộ rule trên file
+đổi: sạch.
+
+**Chưa kiểm.** Không có Langfuse thật nên độ trễ đo trên stub, không phải trên mạng thật; chưa thử tải
+nhiều Admin mở tab cùng lúc để đo số thread tiêu thụ.
+
 ## 2026-11-30 — Trace ID trong snapshot và cost_details cho Langfuse
 
 **Vì sao.** Hai khoảng trống đã ghi ở bản nghiên cứu: (1) `trace_id` không được lưu ở đâu nên không
