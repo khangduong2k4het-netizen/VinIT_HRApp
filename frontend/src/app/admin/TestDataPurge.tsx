@@ -139,7 +139,14 @@ export default function TestDataPurge() {
 
   // So khớp y như backend: bỏ khoảng trắng hai đầu và không phân biệt hoa/thường.
   // Hai bên phải cùng quy tắc, nếu không sẽ có cảnh gõ đúng mà nút vẫn xám.
-  const confirmMatches = typed.trim().toUpperCase() === phrase.trim().toUpperCase();
+  //
+  // `phrase.length > 0` không thừa: nếu máy chủ trả `confirmation_phrase` rỗng
+  // (đổi backend, hoặc server cũ chưa có trường này) thì `"" === ""` là đúng,
+  // và nút Xoá bật dù ADMIN chưa gõ gì — đúng thứ mà bước xác nhận sinh ra để
+  // chặn. Backend vẫn trả 422 nên không xoá được thật, nhưng bắt người dùng bấm
+  // rồi mới báo lỗi là thiết kế tồi, và bước xác nhận mất hết ý nghĩa.
+  const confirmMatches = phrase.trim().length > 0
+    && typed.trim().toUpperCase() === phrase.trim().toUpperCase();
   const impliedLabels = (preview?.implied_scopes || [])
     .map(code => scopes.find(s => s.code === code)?.label || code);
 

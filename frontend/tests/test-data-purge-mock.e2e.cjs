@@ -7,7 +7,8 @@ if (!base || !['localhost', '127.0.0.1', '[::1]'].includes(new URL(base).hostnam
 }
 const json = (r, body, status = 200) => r.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
-const PHRASE = 'XOA DU LIEU TEST';
+// Cho phép ca kiểm "máy chủ trả chuỗi rỗng" dùng lại cùng kịch bản mock.
+const PHRASE = process.env.HRA_E2E_PHRASE ?? 'XOA DU LIEU TEST';
 
 const SCOPES = [
   { code: 'CV', label: 'Hồ sơ ứng viên và CV', description: 'Toàn bộ hồ sơ ứng tuyển và tài liệu CV.', pulls_in: [] },
@@ -131,6 +132,20 @@ const LLM_USAGE = {
   // Chốt 2: nút xoá phải tắt trước khi xem trước, dù đã gõ đúng chuỗi.
   const executeButton = page.getByTestId('purge-execute-button');
   assert.equal(await executeButton.isDisabled(), true, 'Nút xoá phải tắt trước bước xem trước');
+
+  // Ca máy chủ trả `confirmation_phrase` RỖNG: nút xoá phải vẫn tắt khi chưa
+  // gõ gì. Trước đây `"" === ""` là khớp nên nút bật, tức bước xác nhận bị vô
+  // hiệu hoàn toàn — người dùng bấm rồi mới ăn 422 từ máy chủ.
+  if (PHRASE === '') {
+    await page.getByRole('checkbox', { name: 'JD và rubric' }).check();
+    await previewButton.click();
+    await page.getByTestId('purge-preview-table').waitFor();
+    assert.equal(await executeButton.isDisabled(), true,
+      'Chuỗi xác nhận rỗng thì KHÔNG được coi là đã xác nhận');
+    await browser.close();
+    console.log('purge e2e (chuỗi rỗng): OK');
+    return;
+  }
 
   // Chọn JD — phải hiện cảnh báo "kéo theo Vị trí".
   await page.getByRole('checkbox', { name: 'JD và rubric' }).check();
