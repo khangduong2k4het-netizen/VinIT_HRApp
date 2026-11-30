@@ -111,6 +111,8 @@ class MatchingEngine:
         findings: list[dict[str, Any]],
         group_weights: dict[str, float] | None = None,
         human_resolved: Iterable[str] | None = None,
+        *,
+        diagnostics: dict[str, Any] | None = None,
     ) -> tuple[float | None, float, str, list[dict[str, Any]], bool]:
         """
         Calculate matching score, evidence coverage, and matching status.
@@ -131,9 +133,20 @@ class MatchingEngine:
         #: Trọng số đã có câu trả lời — hoặc máy chấm được điểm, hoặc người đã
         #: kết luận. Đây là mẫu số của *độ phủ*, không phải của điểm.
         total_resolved_weight = 0.0
+        #: Cùng hai đại lượng nhưng chỉ cho nhóm MUST_HAVE.
+        #:
+        #: Cần riêng vì "must-have đã đủ rõ chưa" là câu hỏi khác "cả rubric đã
+        #: đủ rõ chưa": nice-to-have chiếm 30% và trả lời nó không cứu được một
+        #: hồ sơ thiếu bằng chứng ở phần bắt buộc, còn ngược lại thì cứu được.
+        mandatory_applicable_weight = 0.0
+        mandatory_resolved_weight = 0.0
         weighted_score_sum = 0.0
         has_mandatory_mismatch = False
         needs_verification = False
+        #: Đã trả lời hết phần bắt buộc chưa. Tách khỏi `needs_verification`:
+        #: một hồ sơ có must-have đủ rõ vẫn có thể cần HR vì nice-to-have mỏng,
+        #: và hai việc đó cần hai hành động khác nhau ở chỗ người đọc hàng đợi.
+        needs_mandatory_review = False
         augmented_findings = []
 
         findings = self.canonicalize_findings(criteria, findings)
@@ -142,6 +155,9 @@ class MatchingEngine:
             crit_id = str(crit["criterion_id"])
             effective_weight = self.calculate_criterion_weight(crit, criteria, group_weights)
             total_applicable_weight += effective_weight
+            is_mandatory = crit["category"] == CriteriaCategory.MUST_HAVE.value
+            if is_mandatory:
+                mandatory_applicable_weight += effective_weight
 
             finding = next(item for item in findings if item["criterion_id"] == crit_id)
             outcome = finding["outcome"]
@@ -180,15 +196,21 @@ class MatchingEngine:
                     weighted_score_sum += (point_value / 100) * effective_weight
                     total_scored_weight += effective_weight
                     total_resolved_weight += effective_weight
-                    if outcome == CriterionRating.NO_MATCH.value and crit["category"] == CriteriaCategory.MUST_HAVE.value:
+                    if is_mandatory:
+                        mandatory_resolved_weight += effective_weight
+                    if outcome == CriterionRating.NO_MATCH.value and is_mandatory:
                         has_mandatory_mismatch = True
             elif crit_id in human_resolved:
                 # Người đã xem và kết luận là chưa rõ: câu trả lời là "không có
                 # bằng chứng", không phải "chưa ai xem". Tính vào độ phủ để hồ
                 # sơ được xếp hạng, nhưng không vào điểm.
                 total_resolved_weight += effective_weight
-            elif crit["category"] == CriteriaCategory.MUST_HAVE.value:
-                needs_verification = True
+                if is_mandatory:
+                    mandatory_resolved_weight += effective_weight
+            # Không còn nhánh `elif crit.category == MUST_HAVE: needs_verification = True`.
+            # Luật đó không đo được câu hỏi thật: một tiêu chí bắt buộc nặng 25%
+            # còn chưa rõ làm cả hồ sơ không có số thứ hạng, kể cả khi 3/4 tiêu
+            # chí bắt buộc khác đã rõ. Thay bằng phép đo ở dưới.
 
             aug_finding = {**finding, "criterion_id": crit_id, "outcome": outcome,
                            "confidence": confidence, "confidence_band": confidence_band,
@@ -214,9 +236,21 @@ class MatchingEngine:
         evidence_coverage = (min(1.0, math.floor((total_resolved_weight / total_applicable_weight + 1e-12) * 100) / 100)
                              if total_applicable_weight > 0 else 0)
 
+        # Độ phủ riêng của nhóm bắt buộc, cùng cách làm tròn xuống: 69.9% không
+        # được thành 70% rồi lọt ngưỡng.
+        mandatory_coverage = (
+            min(1.0, math.floor((mandatory_resolved_weight / mandatory_applicable_weight + 1e-12) * 100) / 100)
+            if mandatory_applicable_weight > 0 else 0
+        )
+
         # Check coverage threshold
         if evidence_coverage < settings.MIN_EVIDENCE_COVERAGE:
             needs_verification = True
+
+        # Phần bắt buộc chưa đủ rõ. Đây là phép đo thay cho luật "có tiêu chí
+        # MUST_HAVE nào UNCLEAR", nên nó cũng là điều kiện để hồ sơ cần HR.
+        if mandatory_applicable_weight > 0 and mandatory_coverage < settings.MIN_MANDATORY_COVERAGE:
+            needs_mandatory_review = True
 
         # Determine matching status
         if not criteria or total_applicable_weight == 0:
@@ -227,6 +261,17 @@ class MatchingEngine:
             matching_status = "NEEDS_HR_VERIFICATION"
         else:
             matching_status = "MEETS_MANDATORY"
+
+        # Hai đại lượng mới đi ra qua `diagnostics` chứ không qua bộ giá trị trả
+        # về: bộ đó có hơn ba mươi chỗ unpack, và đổi nó để lấy thêm một số là
+        # đổi chữ ký của một hàm thuần vì lý do không liên quan.
+        #
+        # Không đính lên từng finding: một số vô hướng của cả lần chấm nhân bản
+        # vào bảy dòng là bảy chỗ có thể lệch nhau, và người đọc finding tưởng
+        # nó thuộc về tiêu chí đó.
+        if diagnostics is not None:
+            diagnostics["mandatory_coverage"] = mandatory_coverage
+            diagnostics["needs_mandatory_review"] = needs_mandatory_review
 
         return matching_score, evidence_coverage, matching_status, augmented_findings, needs_verification
 
@@ -558,6 +603,12 @@ class MatchingEngine:
             rank_num = current_rank if (
                 coverage >= settings.MIN_EVIDENCE_COVERAGE
                 and status != "NOT_ASSESSED"
+                # `POSSIBLE_MISMATCH` không có số thứ hạng. Máy đã kết luận hồ
+                # sơ này trượt một tiêu chí bắt buộc; cho nó một thứ hạng là
+                # đặt nó lên bảng cạnh những hồ sơ đã đáp ứng, và vì điểm của
+                # nó thường 0, nó nằm cuối danh sách — đúng chỗ không ai quay
+                # lại xem. Một lần loại oan ở đó không có cơ chế nào phát hiện.
+                and status != "POSSIBLE_MISMATCH"
             ) else None
 
             result.append({

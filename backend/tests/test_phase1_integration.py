@@ -3617,3 +3617,131 @@ def test_two_reviews_update_one_ranking_snapshot_instead_of_publishing_more(clie
     assert len(items_after_second) == 1, "cập nhật dòng cũ, không nhân bản"
     assert float(items_after_second[0]["evidence_coverage"]) == 1.0
     assert items_after_second[0]["rank_number"] == 1, "đủ phủ thì có hạng ngay trong ảnh chụp đó"
+
+
+# ---------------------------------------------------------------------------
+# C2: cột độ phủ bắt buộc phải được ghi thật, không chỉ tính trong bộ nhớ
+#
+# Test đơn vị ở `test_phase1_unit.py` kiểm phép tính. Ở đây kiểm đường ghi:
+# giá trị phải nằm trên chính dòng `assessment_runs` mà worker tạo, nếu không
+# thì mọi truy vấn của hàng đợi (lọc theo cột này) sẽ không bao giờ thấy gì.
+# ---------------------------------------------------------------------------
+
+def test_the_worker_records_mandatory_coverage_and_the_flag(client, seed, monkeypatch):
+    """Worker phải ghi `mandatory_coverage` + `needs_mandatory_review`.
+
+    Một must-have nặng 55% còn UNCLEAR, ba must-have còn lại và toàn bộ
+    nice-to-have đều rõ:
+      * coverage chung = 0.835  → qua ngưỡng 0.7
+      * coverage must-have = 0.45 → dưới ngưỡng, phải có cờ
+    Đây đúng là ca mà luật cũ xử sai: hồ sơ có 3/4 must-have rõ nhưng vẫn
+    không được xếp hạng, và không cờ nào nói vì sao.
+    """
+    import io
+
+    from docx import Document
+
+    # Lấy từ module worker: đó là tên mà đường chấm thật sự tra tới, nên patch
+    # vào đây mới có tác dụng (cùng cách các test khác trong file này làm).
+    from app.workers.processor import llm_client, worker
+
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE app_private.criteria_versions SET status='APPROVED' WHERE criteria_version_id=:id"),
+                     {"id": seed["cv"]})
+        # Trọng số 40/25/20/15 (tổng 100). Chọn 40% cho tiêu chí không trả lời
+        # là có chủ ý, không phải tuỳ tiện:
+        #
+        #   cov must-have = 1 - 0.40 = 0.60   → DƯỚI ngưỡng (ca cần kiểm)
+        #   cov chung     = 0.7*0.60 + 0.3*1.0 = 0.72  → TRÊN ngưỡng
+        #
+        # Đó là khoảng duy nhất tách được hai cổng. Với 30% thì must-have ra đúng
+        # 0.70 (bằng ngưỡng, không dưới); với 45% thì coverage chung tụt còn 0.68
+        # và cả hai cổng cùng chặn — test đỏ ở chỗ không nói được gì.
+        conn.execute(text("UPDATE app_private.criteria_items SET weight_in_group=40 WHERE criterion_id=:id"),
+                     {"id": seed["criterion"]})
+        for index, (name, weight) in enumerate((("REST", 25), ("SQL", 20), ("Tests", 15)), start=2):
+            conn.execute(text("""
+                INSERT INTO app_private.criteria_items
+                    (criterion_id, criteria_version_id, name, description, category, weight_in_group, display_order)
+                VALUES (:id, :cv, :name, :name, 'MUST_HAVE', :w, :order)
+            """), {"id": uid(), "cv": seed["cv"], "name": name, "w": weight, "order": index})
+        conn.execute(text("""
+            INSERT INTO app_private.criteria_items
+                (criterion_id, criteria_version_id, name, description, category, weight_in_group, display_order)
+            VALUES (:id, :cv, 'Docker', 'Docker', 'NICE_TO_HAVE', 100, 9)
+        """), {"id": uid(), "cv": seed["cv"]})
+        # Đọc id **bên trong** khối `with`: biến `conn` đóng khi ra khỏi đây, và
+        # một cursor đọc sau đó trả rỗng — lỗi này từng làm test "không trả lời"
+        # một tiêu chí mà thực ra chấm hết, nên assertion coverage đỏ một cách
+        # khó hiểu.
+        must_ids = [str(row[0]) for row in conn.execute(text("""
+            SELECT criterion_id FROM app_private.criteria_items
+            WHERE criteria_version_id=:cv AND category='MUST_HAVE' ORDER BY display_order
+        """), {"cv": seed["cv"]})]
+        nice_ids = [str(row[0]) for row in conn.execute(text("""
+            SELECT criterion_id FROM app_private.criteria_items
+            WHERE criteria_version_id=:cv AND category='NICE_TO_HAVE'
+        """), {"cv": seed["cv"]})]
+
+    # Tiêu chí nặng nhất (40% của nhóm bắt buộc) không có bằng chứng; phần còn lại khớp.
+    #
+    # Quan trọng: CV phải **không** chứa từ khoá của tiêu chí này. Worker chạy
+    # `deterministic_matcher` trước mô hình, và rule sẽ tự chấm STRONG_MATCH khi
+    # thấy từ khoá — đè lên `UNCLEAR` mà bản giả lập trả về. Lần đầu test này đỏ
+    # vì đúng lý do đó (coverage must-have ra 1.0 chứ không phải 0.45).
+    unanswered = must_ids[0]
+
+    async def extract(**kwargs):
+        return {"education": [], "work_history": [], "skills": ["Python"], "certifications": []}
+
+    async def match(**kwargs):
+        findings = []
+        for criterion in kwargs["rubric"]:
+            criterion_id = str(criterion["criterion_id"])
+            if criterion_id == unanswered:
+                findings.append({"criterion_id": criterion_id, "outcome": "UNCLEAR",
+                                 "confidence": 0.3, "confidence_band": "LOW"})
+            elif criterion_id in nice_ids:
+                findings.append({"criterion_id": criterion_id, "outcome": "MATCH",
+                                 "confidence": 0.9, "confidence_band": "HIGH",
+                                 "evidence": {"verbatim_quote": "Docker deployment", "page_number": 1}})
+            else:
+                findings.append({"criterion_id": criterion_id, "outcome": "STRONG_MATCH",
+                                 "confidence": 0.9, "confidence_band": "HIGH",
+                                 "evidence": {"verbatim_quote": "Developed Python systems", "page_number": 1}})
+        return {"findings": findings}
+
+    monkeypatch.setattr(llm_client, "extract_candidate_profile", extract)
+    monkeypatch.setattr(llm_client, "match_criterion_evidence", match)
+    document = Document()
+    # Câu này cố ý **không** nhắc tới từ khoá của tiêu chí `unanswered` (tiêu
+    # chí "Python Application Development Experience"): tài liệu seed gắn tiêu
+    # chí đó với từ khoá khác, và câu "Developed backend systems" vẫn làm rule
+    # chấm được các tiêu chí còn lại.
+    document.add_paragraph("Developed backend systems for five years. REST API and SQL and unit tests and Docker deployment.")
+    content = io.BytesIO()
+    document.save(content)
+    upload = client.post(f"/v1/applications/upload-batch/{seed['pos']}", headers=headers(seed["hr"]),
+                         files={"files": ("candidate.docx", content.getvalue())})
+    assert upload.status_code == 202, upload.text
+    worker._process_pending_operations()
+
+    with engine.connect() as conn:
+        row = conn.execute(text("""
+            SELECT ar.evidence_coverage, ar.mandatory_coverage, ar.needs_mandatory_review,
+                   ar.matching_status
+            FROM app_private.assessment_runs ar
+            JOIN app_private.cv_batch_items bi ON bi.application_id = ar.application_id
+            JOIN app_private.cv_batches b ON b.batch_id = bi.batch_id
+            WHERE b.operation_id = :op AND ar.status = 'COMPLETED'
+            LIMIT 1
+        """), {"op": upload.json()["operation_id"]}).mappings().one()
+
+    assert float(row["evidence_coverage"]) >= 0.7, "ca test chỉ có nghĩa khi coverage chung đã qua ngưỡng"
+    assert row["mandatory_coverage"] is not None, "cột phải được ghi, không phải để NULL"
+    assert float(row["mandatory_coverage"]) < 0.7
+    assert row["needs_mandatory_review"] is True, (
+        "một câu hỏi bắt buộc nặng 55% còn treo phải hiện thành cờ riêng")
+    assert row["matching_status"] == "MEETS_MANDATORY", (
+        "cờ must-have không được kéo matching_status — nếu kéo thì hồ sơ vẫn "
+        "không có số thứ hạng và C2 vô nghĩa")

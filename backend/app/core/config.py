@@ -111,6 +111,20 @@ class Settings(BaseSettings):
     MANDATORY_CRITERIA_WEIGHT_DEFAULT: float = 0.7
     NICE_TO_HAVE_WEIGHT_DEFAULT: float = 0.3
     MIN_EVIDENCE_COVERAGE: float = 0.7
+    #: Ngưỡng độ phủ riêng cho nhóm MUST_HAVE.
+    #:
+    #: `MIN_EVIDENCE_COVERAGE` là ngưỡng cho **toàn bộ** rubric, và nó từng là
+    #: điều kiện duy nhất để một hồ sơ được xếp hạng — cùng với một luật cứng
+    #: "còn tiêu chí MUST_HAVE nào UNCLEAR thì cả hồ sơ cần HR xác minh". Luật
+    #: cứng đó không đo được câu hỏi thật ("must-have đã đủ rõ chưa"), nên một
+    #: tiêu chí nặng 25% chưa rõ làm hồ sơ có 3/4 must-have rõ vẫn không có số
+    #: thứ hạng. Ngưỡng này thay luật cứng: hồ sơ chỉ cần HR khi phần MUST_HAVE
+    #: của nó chưa đủ rõ, và "đủ rõ" là một số đo được.
+    #:
+    #: Đặt bằng `MIN_EVIDENCE_COVERAGE` là giữ nguyên hành vi cũ ở mức chặt
+    #: nhất mà vẫn đo được; hạ xuống thì hồ sơ thiếu một tiêu chí must-have nhẹ
+    #: vẫn lên bảng xếp hạng (có gắn cờ riêng để HR thấy).
+    MIN_MANDATORY_COVERAGE: float = 0.7
     STRONG_MATCH_SCORE: int = 100
     MATCH_SCORE: int = 80
     NO_MATCH_SCORE: int = 0

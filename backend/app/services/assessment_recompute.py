@@ -181,14 +181,20 @@ def recompute_assessment(db, assessment_id: str) -> dict[str, Any]:
         criterion_id for criterion_id, verdict in verdicts.items()
         if str(verdict.get("decided_outcome") or "").upper() == "UNCLEAR"
     } | confirmed
+    scoring_diagnostics: dict = {}
     score, coverage, status, results, _needs_verification = matching_engine.calculate_assessment_scores(
-        criteria, findings, group_weights=group_weights, human_resolved=human_resolved)
+        criteria, findings, group_weights=group_weights, human_resolved=human_resolved,
+        diagnostics=scoring_diagnostics)
 
     db.execute(text("""
         UPDATE app_private.assessment_runs
-        SET matching_score = :score, evidence_coverage = :coverage, matching_status = :status
+        SET matching_score = :score, evidence_coverage = :coverage, matching_status = :status,
+            mandatory_coverage = :mandatory_coverage,
+            needs_mandatory_review = :needs_mandatory_review
         WHERE assessment_id = :id
-    """), {"id": assessment_id, "score": score, "coverage": coverage, "status": status})
+    """), {"id": assessment_id, "score": score, "coverage": coverage, "status": status,
+            "mandatory_coverage": scoring_diagnostics.get("mandatory_coverage"),
+            "needs_mandatory_review": bool(scoring_diagnostics.get("needs_mandatory_review"))})
 
     # Tài liệu nguồn của hồ sơ: `source_document_id` là NOT NULL và là khoá ngoại
     # tới application_documents, nên phải lấy tài liệu của chính hồ sơ này. Gán

@@ -410,3 +410,169 @@ async def test_real_llm_boundary_redacts_cv_profile_and_rubric_and_sets_guardrai
     assert "hr@example.test" not in str(captured[1])
     assert "English" in str(captured[1]) and "Search Platform" in str(captured[1])
     assert "123456789" not in str(captured[1])
+
+
+# ---------------------------------------------------------------------------
+# C2: hai cờ tách rời, và luật "must-have còn UNCLEAR" thay bằng phép đo
+#
+# Ca dưới đây là lý do phải sửa. Trọng số thật của một vị trí: must-have
+# 30/30/25/15 (nhóm 70%), nice-to-have 100 (nhóm 30%).
+#
+#   coverage toàn bộ = 0.72  → QUA ngưỡng 0.7
+#   coverage must-have = 0.60 → DƯỚI ngưỡng 0.7
+#
+# Luật cũ chặn mọi hồ sơ có must-have UNCLEAR, nên hồ sơ trên không có số thứ
+# hạng dù 3/4 tiêu chí bắt buộc đã rõ. Luật mới đo phần bắt buộc: nó lên bảng
+# xếp hạng, nhưng mang cờ riêng để HR biết còn đúng một câu hỏi bắt buộc.
+# ---------------------------------------------------------------------------
+
+def _c2_criteria():
+    return [
+        {"criterion_id": "m1", "category": "MUST_HAVE", "weight_in_group": 30},
+        {"criterion_id": "m2", "category": "MUST_HAVE", "weight_in_group": 30},
+        {"criterion_id": "m3", "category": "MUST_HAVE", "weight_in_group": 25},
+        {"criterion_id": "m4", "category": "MUST_HAVE", "weight_in_group": 15},
+        {"criterion_id": "n1", "category": "NICE_TO_HAVE", "weight_in_group": 100},
+    ]
+
+
+def _finding(criterion_id, outcome, strength=0.9):
+    return {"criterion_id": criterion_id, "outcome": outcome,
+            "confidence": strength, "confidence_band": "HIGH"}
+
+
+def test_a_clear_majority_of_must_haves_is_ranked_while_one_question_remains():
+    """3/4 must-have rõ, một tiêu chí nặng 25% chưa rõ ⇒ có hạng, có cờ."""
+    findings = [
+        _finding("m1", "MATCH"),
+        _finding("m2", "MATCH"),
+        _finding("m3", "UNCLEAR", 0.3),   # 25/70 = 17.9% nhóm bắt buộc
+        _finding("m4", "STRONG_MATCH"),
+        _finding("n1", "MATCH"),
+    ]
+    diagnostics = {}
+    _score, coverage, status, _results, _nv = matching_engine.calculate_assessment_scores(
+        _c2_criteria(), findings, diagnostics=diagnostics)
+
+    assert coverage == 0.82, "coverage toàn bộ phải qua ngưỡng 0.7 để ca này có nghĩa"
+    assert status == "MEETS_MANDATORY", (
+        "một tiêu chí bắt buộc nặng 25% chưa rõ không được chặn cả hồ sơ nữa")
+    assert diagnostics["mandatory_coverage"] == 0.75, "ví dụ thật: must-have 0.75"
+    assert diagnostics["needs_mandatory_review"] is False
+
+
+def test_a_thin_must_have_section_still_needs_hr():
+    """Must-have mỏng thì vẫn phải chặn — đây là điều kiện an toàn của luật mới."""
+    criteria = [
+        {"criterion_id": "m1", "category": "MUST_HAVE", "weight_in_group": 30},
+        {"criterion_id": "m2", "category": "MUST_HAVE", "weight_in_group": 30},
+        {"criterion_id": "m3", "category": "MUST_HAVE", "weight_in_group": 40},
+        {"criterion_id": "n1", "category": "NICE_TO_HAVE", "weight_in_group": 100},
+    ]
+    findings = [
+        _finding("m1", "MATCH"),
+        _finding("m2", "MATCH"),
+        _finding("m3", "UNCLEAR", 0.3),   # 40% của nhóm bắt buộc
+        _finding("n1", "MATCH"),
+    ]
+    diagnostics = {}
+    _score, coverage, _status, _results, _nv = matching_engine.calculate_assessment_scores(
+        criteria, findings, diagnostics=diagnostics)
+
+    assert coverage == 0.72, "coverage toàn bộ vẫn qua cổng — nên chỉ cờ must-have bắt được ca này"
+    assert diagnostics["mandatory_coverage"] == 0.6
+    assert diagnostics["needs_mandatory_review"] is True, (
+        "must-have 0.6 < 0.7 phải cần HR, dù coverage toàn bộ 0.72 đã qua cổng")
+
+
+def test_the_two_flags_are_independent():
+    """Cờ must-have không thay cho cổng coverage: hai nguyên nhân, hai cờ."""
+    # Coverage toàn bộ thấp, must-have đủ rõ: cần HR vì thiếu bằng chứng nói chung.
+    #
+    # Phải dùng một vị trí có trọng số nhóm khác 70/30: khi must-have chiếm 70%
+    # thì "mọi must-have đã rõ" đã cho coverage đúng 0.7, tức luôn qua cổng —
+    # không có ca nào để kiểm. 40/60 là cấu hình hợp lệ (HR đổi được), và ở đó
+    # hai nguyên nhân tách hẳn nhau.
+    criteria = [
+        {"criterion_id": "m1", "category": "MUST_HAVE", "weight_in_group": 100},
+        {"criterion_id": "n1", "category": "NICE_TO_HAVE", "weight_in_group": 100},
+    ]
+    findings = [
+        _finding("m1", "MATCH"),
+        _finding("n1", "UNCLEAR", 0.3),
+    ]
+    diagnostics = {}
+    _score, coverage, status, _results, _nv = matching_engine.calculate_assessment_scores(
+        criteria, findings, {"MUST_HAVE": 0.4, "NICE_TO_HAVE": 0.6},
+        diagnostics=diagnostics)
+
+    assert coverage < 0.7 and status == "NEEDS_HR_VERIFICATION"
+    assert diagnostics["mandatory_coverage"] == 1.0
+    assert diagnostics["needs_mandatory_review"] is False, (
+        "must-have đã đủ rõ; lý do cần HR là coverage chung, và hai cờ phải nói khác nhau")
+
+
+def test_keeping_the_old_behaviour_is_one_setting():
+    """Đặt ngưỡng must-have bằng ngưỡng chung là quay về mức chặt nhất, đo được."""
+    from app.core.config import settings
+
+    assert settings.MIN_MANDATORY_COVERAGE == settings.MIN_EVIDENCE_COVERAGE, (
+        "mặc định phải bằng ngưỡng chung: đổi hành vi chấm điểm là quyết định của "
+        "người dùng cấu hình, không phải của lần nâng cấp này")
+
+
+def test_possible_mismatch_never_gets_a_rank_number():
+    """Máy đã kết luận trượt must-have thì không được nằm trên bảng xếp hạng.
+
+    Điểm của hồ sơ này thường 0, nên nếu có hạng nó nằm cuối danh sách — đúng
+    chỗ không ai quay lại xem, và một lần loại oan ở đó không có cơ chế nào
+    phát hiện.
+    """
+    apps = [
+        {"application_id": "ok", "latest_assessment": {
+            "evidence_coverage": 1.0, "matching_status": "MEETS_MANDATORY", "matching_score": 90}},
+        {"application_id": "mismatch", "latest_assessment": {
+            "evidence_coverage": 1.0, "matching_status": "POSSIBLE_MISMATCH", "matching_score": 0}},
+    ]
+    ranked = {item["application_id"]: item
+              for item in matching_engine.rank_applications(apps, [])}
+
+    assert ranked["mismatch"]["rank_number"] is None
+    assert ranked["ok"]["rank_number"] == 1, "hồ sơ đủ điều kiện vẫn phải có hạng, không bị đẩy số"
+    assert ranked["mismatch"]["has_mismatch"] is True
+
+
+def test_a_thin_must_have_section_does_not_drag_the_whole_status():
+    """Cờ must-have **không** được tự đẩy `matching_status` sang cần xác minh.
+
+    Đây là ranh giới của C2. Nếu thay luật đếm cũ bằng một luật đếm khác — chỉ
+    đổi "có must-have UNCLEAR" thành "must-have coverage thấp" rồi vẫn gán
+    `matching_status = NEEDS_HR_VERIFICATION` — thì hồ sơ vẫn không có số thứ
+    hạng, và cả thay đổi này không có tác dụng gì. Cái phải đổi là **hệ quả**:
+    cờ riêng để HR thấy, còn hồ sơ vẫn lên bảng.
+
+    Chỉ khi phần bắt buộc mỏng tới mức nó kéo cả coverage xuống dưới ngưỡng
+    chung thì trạng thái mới đổi — và đó là việc của cổng coverage, không phải
+    của cờ này.
+    """
+    criteria = [
+        {"criterion_id": "m1", "category": "MUST_HAVE", "weight_in_group": 30},
+        {"criterion_id": "m2", "category": "MUST_HAVE", "weight_in_group": 30},
+        {"criterion_id": "m3", "category": "MUST_HAVE", "weight_in_group": 40},
+        {"criterion_id": "n1", "category": "NICE_TO_HAVE", "weight_in_group": 100},
+    ]
+    findings = [
+        _finding("m1", "MATCH"),
+        _finding("m2", "MATCH"),
+        _finding("m3", "UNCLEAR", 0.3),
+        _finding("n1", "MATCH"),
+    ]
+    diagnostics = {}
+    _score, coverage, status, _results, _nv = matching_engine.calculate_assessment_scores(
+        criteria, findings, diagnostics=diagnostics)
+
+    assert diagnostics["needs_mandatory_review"] is True
+    assert coverage == 0.72, "coverage chung vẫn qua ngưỡng — đây là điểm của cả ca test"
+    assert status == "MEETS_MANDATORY", (
+        "cờ must-have không được đổi matching_status: nếu đổi thì hồ sơ vẫn "
+        "không có số thứ hạng và C2 không có tác dụng gì")

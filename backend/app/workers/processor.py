@@ -1674,12 +1674,18 @@ class ProcessingWorker:
                                 overridden_count=len(absence_overrides),
                                 criterion_ids=[item["criterion_id"] for item in absence_overrides],
                             )
+                        scoring_diagnostics: dict = {}
                         score, coverage, match_status, results, needs_verification = matching_engine.calculate_assessment_scores(
                             criteria_items, validated, group_weights=group_weights,
-                            human_resolved=human_resolved)
+                            human_resolved=human_resolved,
+                            diagnostics=scoring_diagnostics)
+                        mandatory_coverage = scoring_diagnostics.get("mandatory_coverage")
+                        needs_mandatory_review = bool(scoring_diagnostics.get("needs_mandatory_review"))
                         scoring_observation.update(output={
                             "matching_status": match_status,
                             "evidence_coverage": coverage,
+                            "mandatory_coverage": mandatory_coverage,
+                            "needs_mandatory_review": needs_mandatory_review,
                             "needs_verification": needs_verification,
                             "result_count": len(results),
                         })
@@ -1736,15 +1742,25 @@ class ProcessingWorker:
                             name="evidence_verified_rate",
                             value=(verified_count / len(results) if results else 0.0),
                             data_type="NUMERIC", metadata=score_metadata)
+                    # Ghi kèm độ phủ của riêng nhóm bắt buộc và cờ "còn câu hỏi
+                    # bắt buộc". Không suy ra lại được về sau: `weight_in_group`
+                    # là số hiện tại của rubric, còn điểm đã lưu tính bằng trọng
+                    # số lúc chấm — sửa trọng số sau đó thì phép tính lại nói về
+                    # một lần chấm chưa từng xảy ra.
                     db.execute(text("""
                         UPDATE app_private.assessment_runs
                         SET status = 'COMPLETED', matching_status = :matching_status, matching_score = :score,
-                            evidence_coverage = :coverage, completed_at = NOW(),
+                            evidence_coverage = :coverage, mandatory_coverage = :mandatory_coverage,
+                            needs_mandatory_review = :needs_mandatory_review,
+                            completed_at = NOW(),
                             prompt_version = :prompt_version,
                             provider_model_snapshot = CAST(:provider_snapshot AS jsonb)
                         WHERE assessment_id = :assessment_id
                     """), {"assessment_id": assessment_id, "matching_status": match_status,
-                            "score": score, "coverage": coverage, "prompt_version": prompt_version,
+                            "score": score, "coverage": coverage,
+                            "mandatory_coverage": mandatory_coverage,
+                            "needs_mandatory_review": needs_mandatory_review,
+                            "prompt_version": prompt_version,
                             "provider_snapshot": json.dumps(provider_snapshot)})
                     #: `criterion_id` → dòng kết quả mới, để chép review của HR sang.
                     result_ids_by_criterion: dict[str, str] = {}
