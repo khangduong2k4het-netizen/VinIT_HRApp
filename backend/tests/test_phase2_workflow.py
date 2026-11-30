@@ -183,9 +183,8 @@ def test_published_template_is_immutable_and_private(client, seed):
                 "UPDATE app_private.rubric_template_versions SET created_at=now() WHERE template_version_id=:id",
                 "DELETE FROM app_private.rubric_template_versions WHERE template_version_id=:id",
                 "UPDATE app_private.rubric_templates SET title='tampered' WHERE template_id=(SELECT template_id FROM app_private.rubric_template_versions WHERE template_version_id=:id)"):
-        with pytest.raises(DBAPIError):
-            with engine.begin() as conn:
-                conn.execute(text(sql), {'id': v})
+        with pytest.raises(DBAPIError), engine.begin() as conn:
+            conn.execute(text(sql), {'id': v})
     with engine.connect() as conn:
         for role in ('anon', 'authenticated'):
             for table in ('rubric_templates', 'rubric_template_versions', 'rubric_template_items', 'shortlist_scorecards', 'shortlist_scorecard_criteria', 'scorecard_reopen_events'):

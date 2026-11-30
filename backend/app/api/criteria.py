@@ -403,23 +403,23 @@ async def approve_criteria(
             latest_jd = db.execute(text("SELECT jd_version_id FROM app_private.jd_versions WHERE position_id = :id ORDER BY version_number DESC LIMIT 1"), {"id": position_id}).scalar_one_or_none()
             if str(latest_jd) != str(cv["jd_version_id"]):
                 raise HTTPException(status_code=409, detail="JD đã thay đổi. Vui lòng tạo và duyệt tiêu chí cho phiên bản JD mới nhất.")
-        if new_status == "APPROVED" and request.action != ApprovalAction.DIRECT_APPROVE:
-            # One account may hold both roles.  The position and criteria rows
-            # are locked above so this check and the decision are indivisible.
-            # DIRECT_APPROVE is the explicit Admin/HR Lead bypass, so it does
-            # not require a prior, distinct HR approver.
-            if not cv["approved_by_hr"] or str(cv["approved_by_hr"]) == str(user_id):
-                raise HTTPException(status_code=409, detail="Hai bước duyệt phải do hai tài khoản khác nhau thực hiện")
+        # One account may hold both roles.  The position and criteria rows are
+        # locked above so this check and the decision are indivisible.
+        # DIRECT_APPROVE is the explicit Admin/HR Lead bypass, so it does not
+        # require a prior, distinct HR approver.
+        if (new_status == "APPROVED" and request.action != ApprovalAction.DIRECT_APPROVE
+                and (not cv["approved_by_hr"] or str(cv["approved_by_hr"]) == str(user_id))):
+            raise HTTPException(status_code=409, detail="Hai bước duyệt phải do hai tài khoản khác nhau thực hiện")
         if new_status == "APPROVED" and db.execute(text("""
             SELECT 1 FROM app_private.operations WHERE position_id = :position_id
               AND capability IN ('CV_PROCESSING', 'ASSESSMENT', 'RANKING')
               AND status IN ('PENDING', 'PROCESSING') LIMIT 1
         """), {"position_id": position_id}).first():
             raise HTTPException(status_code=409, detail="Vị trí đang xử lý hồ sơ. Vui lòng đợi tác vụ hoàn tất trước khi duyệt phiên bản mới.")
-        if new_status in ("PENDING_HM_APPROVAL", "APPROVED"):
-            if (cv["mandatory_weight_total"] <= 0 or cv["nice_to_have_weight_total"] < 0
-                    or cv["mandatory_weight_total"] + cv["nice_to_have_weight_total"] != 100):
-                raise HTTPException(status_code=400, detail="Trọng số hai nhóm không hợp lệ hoặc không bằng 100%")
+        if (new_status in ("PENDING_HM_APPROVAL", "APPROVED")
+                and (cv["mandatory_weight_total"] <= 0 or cv["nice_to_have_weight_total"] < 0
+                     or cv["mandatory_weight_total"] + cv["nice_to_have_weight_total"] != 100)):
+            raise HTTPException(status_code=400, detail="Trọng số hai nhóm không hợp lệ hoặc không bằng 100%")
         if new_status == "PENDING_HM_APPROVAL":
             _materialize_requirement_specs(db, cv_id_str)
             _validate_item_weight_totals(db, cv_id_str)

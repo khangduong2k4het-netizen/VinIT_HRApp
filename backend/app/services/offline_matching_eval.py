@@ -154,9 +154,9 @@ def strict_repeatability(payload: dict) -> dict:
         other = {item["criterion_id"]: item for item in c[app_id]["criterion_results"]}
         for criterion_id in base:
             old, new = base[criterion_id], other[criterion_id]
-            if old.get("category") == "MUST_HAVE" or new.get("category") == "MUST_HAVE":
-                if old["outcome"] != new["outcome"] or "NO_MATCH" in (old["outcome"], new["outcome"]):
-                    review.append({"application_id": app_id, "criterion_id": criterion_id})
+            if ((old.get("category") == "MUST_HAVE" or new.get("category") == "MUST_HAVE")
+                    and (old["outcome"] != new["outcome"] or "NO_MATCH" in (old["outcome"], new["outcome"]))):
+                review.append({"application_id": app_id, "criterion_id": criterion_id})
     return {"status": "INSUFFICIENT_DATA" if insufficient else "PASS" if all(checks.values()) else "FAIL",
             "insufficient": insufficient, "checks": checks, "assessments": compared,
             "ranking": ranking, "unranked_baseline": sorted(bu), "unranked_candidate": sorted(cu),

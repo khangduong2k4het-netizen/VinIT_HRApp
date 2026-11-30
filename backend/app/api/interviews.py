@@ -553,9 +553,9 @@ def update_interview(interview_id: UUID, payload: InterviewUpdate,
             raise HTTPException(409, "Buổi đã kết thúc hoặc đã huỷ, không sửa được nữa")
         # Optimistic lock: hai HR cùng mở form sửa thì người sau không ghi đè
         # lên thay đổi của người trước mà không biết.
-        if payload.expected_updated_at is not None:
-            if payload.expected_updated_at.astimezone(UTC) != row["updated_at"].astimezone(UTC):
-                raise HTTPException(409, "Lịch đã được người khác thay đổi, tải lại trước khi sửa")
+        if (payload.expected_updated_at is not None
+                and payload.expected_updated_at.astimezone(UTC) != row["updated_at"].astimezone(UTC)):
+            raise HTTPException(409, "Lịch đã được người khác thay đổi, tải lại trước khi sửa")
 
         values: dict = {}
         for field in ("round_number", "location_kind"):

@@ -87,7 +87,7 @@ def test_gates_and_all_provider_failures_leave_only_lexical(monkeypatch):
     loop = asyncio.new_event_loop()
     try:
         worker = ProcessingWorker.__new__(ProcessingWorker)
-        args = dict(application_id="a", document_id="d", deterministic_result=data, unresolved_criteria=[{"criterion_id": "x"}])
+        args = {"application_id": "a", "document_id": "d", "deterministic_result": data, "unresolved_criteria": [{"criterion_id": "x"}]}
         assert worker._semantic_fallback_chunks(FailedDb(), loop, **args) == data['fallback_chunks']
         assert not primary.calls and not backup.calls
         monkeypatch.setattr(module, "bge_pin_is_current", lambda db, chain: True)

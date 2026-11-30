@@ -2037,10 +2037,9 @@ def test_retention_locks_reopen_cancel_and_feedback_during_storage(client, seed,
                 ("UPDATE app_private.application_retention_cases SET status='CANCELLED' WHERE retention_case_id=:id", {"id": case}),
                 ("SELECT share_id FROM app_private.shortlist_shares WHERE share_id=:id FOR UPDATE", {"id": share}),
             ]:
-                with pytest.raises(DBAPIError):
-                    with engine.begin() as conn:
-                        conn.execute(text("SET LOCAL lock_timeout='200ms'"))
-                        conn.execute(text(sql), params)
+                with pytest.raises(DBAPIError), engine.begin() as conn:
+                    conn.execute(text("SET LOCAL lock_timeout='200ms'"))
+                    conn.execute(text(sql), params)
         finally:
             release.set()
         assert future.result(timeout=10)["status"] == "DELETED"

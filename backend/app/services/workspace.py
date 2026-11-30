@@ -583,9 +583,8 @@ def build_work_queue_items(
             add("CRITERIA_PENDING_HR", "HIGH", 1, _position_target(position_id, "criteria"))
         elif criteria_status == "PENDING_HM_APPROVAL" and (is_hr or is_hm):
             add("CRITERIA_PENDING_HM", "HIGH" if is_hm else "MEDIUM", 1, _position_target(position_id, "criteria"))
-        elif not jd_exists or not criteria_status or criteria_stale or criteria_status == "REJECTED":
-            if is_hr:
-                add("POSITION_SETUP", "HIGH", 1, workflow["next_action"]["target"])
+        elif (not jd_exists or not criteria_status or criteria_stale or criteria_status == "REJECTED") and is_hr:
+            add("POSITION_SETUP", "HIGH", 1, workflow["next_action"]["target"])
 
     days_left = deadline_days_left(deadline_at, now)
     # Gated on approved criteria, not merely on status: a position still in setup
@@ -650,9 +649,9 @@ def summarize_interview_work(
         starts_at = row.get("starts_at")
         if isinstance(starts_at, str):
             starts_at = datetime.fromisoformat(starts_at.replace("Z", "+00:00"))
-        if row.get("status") == "SCHEDULED" and isinstance(starts_at, datetime):
-            if starts_at.astimezone(ZoneInfo("Asia/Ho_Chi_Minh")).date() == vn_today:
-                interviews_today += 1
+        if (row.get("status") == "SCHEDULED" and isinstance(starts_at, datetime)
+                and starts_at.astimezone(ZoneInfo("Asia/Ho_Chi_Minh")).date() == vn_today):
+            interviews_today += 1
         due_at = row.get("scorecard_due_at")
         if isinstance(due_at, str):
             due_at = datetime.fromisoformat(due_at.replace("Z", "+00:00"))

@@ -75,9 +75,9 @@ class DocumentProcessor:
             try:
                 with zipfile.ZipFile(io.BytesIO(file_content)) as archive:
                     names = set(archive.namelist())
-                    if {"[Content_Types].xml", "word/document.xml"}.issubset(names):
-                        if sum(item.file_size for item in archive.infolist()) <= 100_000_000:
-                            return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    if ({"[Content_Types].xml", "word/document.xml"}.issubset(names)
+                            and sum(item.file_size for item in archive.infolist()) <= 100_000_000):
+                        return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
             except (zipfile.BadZipFile, OSError):
                 pass
         raise FileValidationError(f"File {filename} is not a valid PDF or DOCX")

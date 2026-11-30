@@ -78,3 +78,14 @@ extend-select = ["B023", "PLR0124", "PLW0602"]
 # coi noqa đó là thừa và muốn xoá — nhưng xoá đi thì script mất dấu "import này
 # cố ý đặt ở đây", và lần sau ai đó sort import sẽ làm hỏng thứ tự khởi tạo.
 "scripts/**" = ["RUF100"]
+# PLC0414: `from test_phase1_integration import seed as seed` — alias trùng tên
+# KHÔNG phải thừa. Đây là cách chính thức để một test file nhận lại fixture
+# pytest từ module khác, đồng thời nói với ruff "tên này được dùng" (bỏ alias
+# thì F401 báo ngay: import không dùng). Thay bằng `# noqa: F401` sẽ dài hơn và
+# giấu mất ý định re-export.
+# SIM117: `with pytest.raises(...): with <context cần đo>:` — KHÔNG gộp được.
+# Gộp thành `with pytest.raises(...), ctx:` sẽ đổi thứ tự __exit__ và làm mất
+# đúng thứ mà test đang đo (ví dụ `obs.span(...)` phải bao NGOÀI `raises` để
+# kiểm span ghi nhận lỗi sau khi raises đã bắt). ruff cũng không tự sửa 6 chỗ
+# này — chỉ 2 chỗ nó sửa được đã áp dụng.
+"tests/**" = ["PLC0414", "SIM117"]
