@@ -33,6 +33,29 @@ interface CVDocumentViewerProps {
 
 export default function CVDocumentViewer({ cvUrl, cvError, isPdf, canViewCv, selectedPage, onPageChange, requested = true, loading = false, onRequest, docxBlocks = null, docxError = null }: CVDocumentViewerProps) {
   const { t } = useI18n();
+  const pdfFrameRef = React.useRef<HTMLIFrameElement>(null);
+  // Trình đọc PDF của Chrome tự nhận focus mỗi lần khung (tải lại) — kể cả khi
+  // `#page=` đổi. Focus nằm trong khung thì j/k/1/2 không bao giờ tới listener
+  // `keydown` của trang, HR phải bấm ra ngoài CV sau mỗi lần xác minh. Lấy lại
+  // focus ngay khi khung giành nó; khung vẫn cuộn được bằng con lăn chuột, chỉ
+  // không giữ bàn phím. Thời điểm khung giành focus không cố định (ngay sau load,
+  // hoặc khi trình đọc PDF render xong trang), nên vừa nghe `focus` vừa dò lại.
+  React.useEffect(() => {
+    const frame = pdfFrameRef.current;
+    if (!frame) return;
+    const release = () => { if (document.activeElement === frame) frame.blur(); };
+    frame.addEventListener('focus', release);
+    release();
+    // Trình đọc PDF có lúc chỉ giành focus sau khi render xong (đo được >600ms) và
+    // không phát sự kiện `focus` trên thẻ iframe, nên dò ngắn trong 2 giây đầu.
+    const poll = window.setInterval(release, 100);
+    const stop = window.setTimeout(() => window.clearInterval(poll), 2000);
+    return () => {
+      frame.removeEventListener('focus', release);
+      window.clearInterval(poll);
+      window.clearTimeout(stop);
+    };
+  }, [cvUrl, isPdf, selectedPage]);
   return (
     <>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
@@ -68,7 +91,7 @@ export default function CVDocumentViewer({ cvUrl, cvError, isPdf, canViewCv, sel
         <CardContent sx={{ p: 0, height: '100%' }}>
           {cvUrl && isPdf ? (
             <Box sx={{ height: '100%', backgroundColor: '#525659', padding: 2 }}>
-              <iframe id="cv-pdf-viewer" src={`${cvUrl}#page=${selectedPage}`} width="100%" height="100%" style={{ border: 'none', backgroundColor: 'white' }} title={t("CV gốc")} />
+              <iframe ref={pdfFrameRef} id="cv-pdf-viewer" src={`${cvUrl}#page=${selectedPage}`} width="100%" height="100%" style={{ border: 'none', backgroundColor: 'white' }} title={t("CV gốc")} />
             </Box>
           ) : cvUrl && docxBlocks && docxBlocks.length > 0 ? (
             // A .docx cannot be shown as-is by the browser, and converting it on the

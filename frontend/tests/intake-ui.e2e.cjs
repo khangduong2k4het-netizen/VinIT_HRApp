@@ -96,7 +96,10 @@ const stamp = '2026-01-01T12:00:00+00:00';
     await englishPage.getByLabel('Candidate name').fill('Synthetic Person');
     await englishPage.getByLabel('Email').fill('person@example.test');
     await englishPage.locator('input[type=file]').setInputFiles({ name: 'fake.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-synthetic-only') });
-    await englishPage.getByRole('button', { name: 'Gửi hồ sơ' }).click();
+    // Ô đồng ý là bắt buộc: chưa tick thì apply() dừng trước khi gọi API và lỗi
+    // mạng không bao giờ tới màn hình.
+    await englishPage.getByRole('checkbox').check();
+    await englishPage.getByRole('button', { name: 'Submit application' }).click();
     await englishPage.getByText('We cannot tell whether the application was received', { exact: false }).first().waitFor({ timeout: 20000 });
     assert.equal(await englishPage.getByText('Không biết hồ sơ đã được nhận hay chưa', { exact: false }).count(), 0, 'the English UI must not fall back to the Vietnamese message');
     console.log('Careers failure message follows the selected language: OK');

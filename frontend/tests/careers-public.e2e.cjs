@@ -77,7 +77,9 @@ async function installCareersApi(context) {
   await page.goto(`${base}/careers`, { waitUntil: 'networkidle' });
   await page.getByRole('heading', { name: 'Vị trí đang tuyển dụng' }).waitFor();
   assert.equal(await page.getByRole('button', { name: 'Xem chi tiết' }).count(), 1);
-  assert.match(await page.locator('body').innerText(), /Chỉ kiểm thử với CV và thông tin tổng hợp/);
+  // Cảnh báo "chỉ kiểm thử với CV và thông tin tổng hợp" đã bị bỏ (form nay nhận
+  // email thật, xem careers-apply-form-copy.test.cjs), nên không kiểm nó ở đây
+  // nữa. Thứ thay thế nó là câu đồng ý 12 tháng, kiểm ngay dưới khi form mở.
 
   await page.getByRole('button', { name: 'English' }).click();
   // 8728dcc tách khoá trùng nên "Vị trí đang tuyển dụng" không còn dịch thành
@@ -85,17 +87,15 @@ async function installCareersApi(context) {
   await page.getByRole('heading', { name: 'Positions hiring now' }).waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.lang), 'en', '<html lang> must follow the switch');
   assert.equal(await page.getByRole('button', { name: 'View details' }).count(), 1);
-  // Cảnh báo "chỉ dùng dữ liệu tổng hợp" đã bỏ: form nay nhận email thật. Câu
-  // đồng ý lưu hồ sơ 12 tháng là bắt buộc, nên nó phải có mặt ngay ở màn hình
-  // ứng tuyển — đây là thứ thay cho cảnh báo cũ, không phải một câu khác.
-  assert.match(await page.locator('body').innerText(),
-    /VinCareer retaining it for 12 months/);
-
   await page.getByRole('button', { name: 'View details' }).click();
   await page.getByLabel('Candidate name').waitFor();
   assert.equal(await page.getByLabel('Email').count(), 1);
   assert.equal(await page.getByRole('button', { name: 'Submit application' }).count(), 1);
   assert.match(await page.locator('body').innerText(), /I agree to submit my application/);
+  // Câu đồng ý lưu hồ sơ 12 tháng là thứ thay cho cảnh báo "chỉ dùng dữ liệu
+  // tổng hợp" đã bỏ: nó phải có mặt ngay trên form, không phải một câu khác.
+  assert.match(await page.locator('body').innerText(),
+    /VinCareer retaining it for 12 months/);
   assert.match(await page.locator('body').innerText(), /No file selected/);
 
   // The demo path relies on this exact name; keep it addressable by name.
@@ -104,6 +104,8 @@ async function installCareersApi(context) {
   await page.getByRole('button', { name: 'Tiếng Việt' }).click();
   await page.getByRole('heading', { name: /Nộp hồ sơ cho vị trí này/ }).waitFor();
   assert.equal(await page.getByLabel('Tên ứng viên').count(), 1);
+  assert.match(await page.locator('body').innerText(),
+    /Tôi đồng ý nộp hồ sơ và đồng ý để VinCareer lưu giữ hồ sơ trong 12 tháng/);
   assert.deepEqual(pageErrors, [], `no client-side exceptions: ${pageErrors.join(' | ')}`);
   assert.deepEqual(unexpected, [], `all API calls are accounted for: ${unexpected.join(', ')}`);
   await context.close();
@@ -168,6 +170,8 @@ async function installCareersApi(context) {
 
   await phone.getByLabel('Tên ứng viên').fill('Ứng viên tổng hợp');
   await phone.getByLabel('Email').fill('ung.vien@example.test');
+  // Câu đồng ý 12 tháng là bắt buộc: không tick thì apply() chặn ngay, không gửi.
+  await phone.getByRole('checkbox').check();
   await phone.getByRole('button', { name: 'Gửi hồ sơ' }).click();
   await phone.getByText('Đã tiếp nhận hồ sơ', { exact: false }).waitFor();
 
