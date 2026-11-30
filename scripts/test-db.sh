@@ -14,6 +14,14 @@
 #   bash scripts/test-db.sh                       # cổng 55432, DB hra_phase1_test
 #   bash scripts/test-db.sh --port 55433 --name hra_a_test
 #   eval "$(bash scripts/test-db.sh --export)"    # in ra export TEST_DATABASE_URL
+#
+# Gọi script này RIÊNG (không qua local-pg.sh) thì phải tự thêm bin của bundle
+# pgserver vào PATH: local-pg.sh export PATH trong *tiến trình của nó* rồi gọi
+# script này như tiến trình con, nên shell của bạn không thấy psql và script
+# dừng với "Thiếu psql" dù bundle đã có trên máy. Lệnh hay dùng (interpreter phải
+# là cái đã cài bundle — `python3` hệ thống thường không có):
+#   PG="$(/tmp/venv/bin/python -c 'import pgserver, os; print(os.path.dirname(pgserver.__file__) + "/pginstall")')"
+#   PATH="$PG/bin:$PATH" bash scripts/test-db.sh --port 55433 --name hra_agentx_test
 set -euo pipefail
 
 PORT=55432
@@ -34,9 +42,10 @@ while [ $# -gt 0 ]; do
     --name) NAME="$2"; shift 2 ;;
     --user) USER="$2"; shift 2 ;;
     --export) EXPORT_ONLY=1; shift ;;
-    # 2,16: hết khối comment đầu file. Dải cũ 2,22 in cả `set -euo pipefail`
-    # và bốn biến cấu hình, tức là đọc --help thấy code shell.
-    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+    # 2,24: hết khối comment đầu file (kể cả đoạn PATH của bundle pgserver).
+    # Dải cũ 2,16 in cả `set -euo pipefail` và bốn biến cấu hình, tức là đọc
+    # --help thấy code shell.
+    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     *) echo "Tham số lạ: $1" >&2; exit 2 ;;
   esac
 done
@@ -62,7 +71,11 @@ if [ "$EXPORT_ONLY" = "1" ]; then
 fi
 
 if ! command -v psql >/dev/null 2>&1; then
-  echo "Thiếu psql. Trên máy: cài postgresql-client. Trong CI: job backend-integration." >&2
+  echo "Thiếu psql. Cách nhanh: chạy qua scripts/local-pg.sh --port 55433 --name hra_agentx_test" >&2
+  echo "(nó tự thêm bin của bundle pgserver vào PATH). Gọi riêng thì tự thêm trước:" >&2
+  echo "  PG=\"\$(/tmp/venv/bin/python -c 'import pgserver, os; print(os.path.dirname(pgserver.__file__) + \"/pginstall\")')\"" >&2
+  echo "  PATH=\"\$PG/bin:\$PATH\" bash scripts/test-db.sh --port 55433 --name hra_agentx_test" >&2
+  echo "Máy khác: cài postgresql-client. Trong CI: job backend-integration." >&2
   exit 1
 fi
 

@@ -54,6 +54,19 @@ dựng luôn binary (bundle `pgserver`, không cần root), data dir, hai shim e
 script trên; `--stop` để tắt. Đầu file đó ghi khác biệt **PG 16.2 ở máy vs PG 17 ở CI**
 (pgvector 0.6.2 vs 0.8.x) — nguyên nhân của những lần "xanh trên máy, đỏ trên CI".
 
+**Gọi `test-db.sh` riêng thì phải tự thêm bin của bundle `pgserver` vào `PATH`.**
+`local-pg.sh` export `PATH` ngay trong tiến trình của nó (dòng `export PATH="$PG/bin:$PATH"`)
+rồi gọi `test-db.sh` như tiến trình con; biến đó **không sống sang shell của bạn**, nên lệnh
+gọi rời sẽ dừng với `Thiếu psql` dù bundle đã có trên máy. Đừng vội đi cài
+`postgresql-client` — thêm đúng thư mục bin của bundle là đủ. Lưu ý `python3` hệ thống
+thường **không** có bundle; dùng đúng interpreter đã cài nó (ở đây là `/tmp/venv/bin/python`):
+
+```bash
+# python3 nào đã cài bundle pgserver — ở đây là interpreter của venv
+PG="$(/tmp/venv/bin/python -c 'import pgserver, os; print(os.path.dirname(pgserver.__file__) + "/pginstall")')"
+PATH="$PG/bin:$PATH" bash scripts/test-db.sh --port 55433 --name hra_agentx_test
+```
+
 Script này là **nguồn duy nhất** — CI cũng chạy đúng nó, nên máy và CI không
 lệch nhau. Nó tự lo phần dễ sai: tạo role stub, `schema auth`, và **bỏ qua
 `00035`** (xem mục 1.2). Đừng chép tay danh sách migration từ
