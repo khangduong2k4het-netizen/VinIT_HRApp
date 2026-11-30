@@ -9,6 +9,37 @@ nhánh đang làm, (3) push lên nhánh đó. Nhánh chung duy nhất của dự
 `freebuff/1434fda45407dc1a68600843` (nhánh `feature/ux-finish-application` đã được
 bỏ; nội dung của nó nằm trọn trong nhánh chung).
 
+## 2026-11-30 — Trace ID trong snapshot và cost_details cho Langfuse
+
+**Vì sao.** Hai khoảng trống đã ghi ở bản nghiên cứu: (1) `trace_id` không được lưu ở đâu nên không
+thể đi từ một hồ sơ sang đúng trace, chỉ dò được bằng metadata; (2) chỉ gửi `usage_details`, nên
+Langfuse chỉ tính được tiền khi tên model khớp bảng giá của project — model nội bộ thường không khớp
+và `totalCost` để trống dù ta đã biết chi phí.
+
+**Đã làm.** Không migration: khi assessment chuyển `COMPLETED`, worker ghi
+`provider_snapshot["langfuse_trace_id"]` (lấy từ span `hra.assessment`) vào cột JSONB
+`assessment_runs.provider_model_snapshot` đã có. Chưa bật observability thì `trace_id` là `None` và
+**không** ghi khoá rỗng — "không có trace" khác với "trace rỗng".
+
+`llm_client._observability_cost_details` tính chi phí của riêng lượt gọi từ token provider trả về và
+**giá Admin đã ghim trên route** (`input/output_price_per_million_usd`), rồi gửi kèm generation qua
+`cost_details` (`input`/`output`/`total`). Thiếu token hoặc thiếu giá thì không gửi: 0 đồng không phải
+"chưa biết", và một con số sai còn tệ hơn không có số. Đây là số của ta, không phải bảng giá của
+Langfuse, nên hai bên không lệch nhau khi model không nằm trong catalog của Langfuse.
+
+**Kiểm.** Hai test mới: một test gọi `_call_llm` thật với HTTP giả và runtime có giá (1000 token vào ×
+2 USD/1M + 500 token ra × 4 USD/1M = 0,004 USD) rồi kiểm `cost_details` trong update của generation;
+một test tích hợp chạy pipeline thật (upload DOCX + worker, LLM được stub) với observability client giả
+và kiểm `provider_model_snapshot->>'langfuse_trace_id'`, đồng thời kiểm `snapshot["runtime"]` vẫn còn
+nguyên. Kiểm ngược: bỏ dòng ghi trace id ⇒ test tích hợp đỏ; bỏ `cost_details=` ⇒ test chi phí đỏ.
+
+**Đã chạy.** `pytest backend/tests -q` với DB trắng cục bộ: **1050 passed, 0 skipped**. Ruff phạm vi CI
+(`F,B023,PLR0124,PLW0602`) và toàn bộ rule trên các file đổi: sạch. Sửa luôn một import `pytest` thừa
+trong `test_ranking_publish.py` mà ruff phạm vi CI đã bắt (F401).
+
+**Chưa kiểm.** Chưa có project Langfuse thật nên chưa xác minh Langfuse hiển thị đúng `costDetails`/
+`totalCost` từ payload này; trace id mới chỉ được lưu, **chưa** có nút "mở trace" ở giao diện.
+
 ## 2026-11-30 — Tab "Chất lượng AI": đọc Langfuse, không phụ thuộc Langfuse
 
 **Vì sao.** Tích hợp Langfuse đã gửi trace/score từ lâu nhưng chỉ xem được trong UI Langfuse; không ai

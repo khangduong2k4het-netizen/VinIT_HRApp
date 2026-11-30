@@ -348,3 +348,49 @@ async def test_invalid_llm_json_still_traces_safe_provider_usage(monkeypatch):
             assert any(update.get('level') == 'ERROR' for update in ctx.span.updates)
     finally:
         runtime_context.reset(token)
+
+
+@pytest.mark.asyncio
+async def test_generation_reports_cost_details_from_pinned_prices(monkeypatch):
+    """Langfuse không tự tính được tiền cho model nội bộ — gửi cost_details của ta.
+
+    Giá là giá Admin đã ghim trên route, không phải bảng giá của Langfuse. Nếu
+    không gửi, `totalCost` trong Langfuse rỗng dù ta đã biết chính xác chi phí.
+    """
+    import httpx
+
+    import app.services.llm_client as llm
+    from app.services import langfuse_observability as obs
+    from app.services.ai_config import runtime_context
+    from app.services.llm_client import LLMClient
+
+    class HttpClient:
+        def __init__(self, **kwargs): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return False
+        async def post(self, url, **kwargs):
+            return httpx.Response(200, request=httpx.Request('POST', url), json={
+                'model': 'synthetic',
+                'usage': {'prompt_tokens': 1000, 'completion_tokens': 500},
+                'choices': [{'message': {'content': '{"ok": true}'}}],
+            })
+
+    fake = FakeClient()
+    obs.reset_observability_client(fake)
+    monkeypatch.setattr(llm.httpx, 'AsyncClient', HttpClient)
+    monkeypatch.setattr(llm, 'record_attempt', lambda *args, **kwargs: None)
+    token = runtime_context.set({
+        'provider': 'compatible', 'model_name': 'synthetic',
+        'api_base': 'http://127.0.0.1:11434/v1', 'temperature_default': 0,
+        'input_price_per_million_usd': 2.0, 'output_price_per_million_usd': 4.0,
+    })
+    try:
+        assert await LLMClient()._call_llm('system', 'synthetic') == {'ok': True}
+        update = next(item for ctx in fake.contexts for item in ctx.span.updates if 'cost_details' in item)
+        # 1000 × 2/1e6 + 500 × 4/1e6 = 0.002 + 0.002
+        assert update['cost_details']['input'] == pytest.approx(0.002)
+        assert update['cost_details']['output'] == pytest.approx(0.002)
+        assert update['cost_details']['total'] == pytest.approx(0.004)
+    finally:
+        runtime_context.reset(token)
+        obs.reset_observability_client(None)

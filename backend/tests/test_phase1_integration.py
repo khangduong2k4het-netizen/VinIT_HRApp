@@ -3412,3 +3412,61 @@ def test_two_reviews_update_one_ranking_snapshot_instead_of_publishing_more(clie
     assert len(items_after_second) == 1, "cập nhật dòng cũ, không nhân bản"
     assert float(items_after_second[0]["evidence_coverage"]) == 1.0
     assert items_after_second[0]["rank_number"] == 1, "đủ phủ thì có hạng ngay trong ảnh chụp đó"
+
+
+def test_completed_assessment_stores_langfuse_trace_id_in_snapshot(client, seed, tmp_path, monkeypatch):
+    """Một hồ sơ phải dẫn được tới đúng trace mà không cần migration.
+
+    `provider_model_snapshot` đã là JSONB, nên trace id nằm ở đó. Chưa bật
+    observability thì không ghi gì — một khoá rỗng còn tệ hơn không có khoá.
+    """
+    from app.core.config import settings
+    from app.services import langfuse_observability as observability
+    from app.workers.processor import llm_client, worker
+
+    TRACE_ID = "trace-synthetic-4f2a"
+
+    class Span:
+        trace_id = TRACE_ID
+        def update(self, **kwargs): pass
+        def score(self, **kwargs): pass
+
+    class Context:
+        def __enter__(self): return Span()
+        def __exit__(self, *args): return False
+
+    class Client:
+        def start_as_current_observation(self, **kwargs): return Context()
+
+    async def extract(**kwargs):
+        return {"education": [], "work_history": [], "skills": ["Python"], "certifications": []}
+
+    async def match(**kwargs):
+        return {"findings": []}
+
+    monkeypatch.setattr(settings, "LOCAL_STORAGE_PATH", str(tmp_path))
+    monkeypatch.setattr(llm_client, "extract_candidate_profile", extract)
+    monkeypatch.setattr(llm_client, "match_criterion_evidence", match)
+    observability.reset_observability_client(Client())
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("UPDATE app_private.criteria_versions SET status='APPROVED' WHERE criteria_version_id=:id"),
+                         {"id": seed["cv"]})
+        document = Document()
+        document.add_paragraph("Developed Python systems for five years. test@example.com")
+        content = io.BytesIO(); document.save(content)
+        upload = client.post(f"/v1/applications/upload-batch/{seed['pos']}",
+                             headers=headers(seed["hr"]),
+                             files={"files": ("candidate.docx", content.getvalue())})
+        assert upload.status_code == 202, upload.text
+        worker._process_pending_operations()
+
+        with engine.connect() as conn:
+            snapshot = conn.execute(text("""
+                SELECT provider_model_snapshot FROM app_private.assessment_runs
+                WHERE status='COMPLETED'
+            """)).scalar_one()
+        assert snapshot["langfuse_trace_id"] == TRACE_ID
+        assert snapshot["runtime"]["model_name"], "snapshot cũ vẫn còn nguyên, chỉ thêm khoá"
+    finally:
+        observability.reset_observability_client(None)
