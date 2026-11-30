@@ -44,7 +44,18 @@ def test_html_extract_keeps_requirements_excludes_form_navigation_and_scripts():
 
 def test_reject_dns_private_and_mixed_answers_before_any_socket(monkeypatch):
     for ips in [['127.0.0.1'], ['8.8.8.8', '169.254.169.254'], ['::1']]:
-        monkeypatch.setattr('app.services.jd_import.socket.getaddrinfo', lambda *a, **k: [(None, None, None, None, (ip, 443)) for ip in ips])
+        # `answers=ips` là bắt buộc, không phải cho đẹp: lambda trong vòng lặp
+        # bắt biến theo *tham chiếu*, nên nếu để trần `ips` thì cả ba lần lặp
+        # đều dùng giá trị CUỐI (`['::1']`). Đo được: 3 lambda trả về cùng một
+        # danh sách. Hệ quả là hai ca nguy hiểm nhất — loopback IPv4 và địa chỉ
+        # metadata `169.254.169.254` — chưa từng được kiểm, dù test mang tên
+        # "reject dns private and mixed answers".
+        monkeypatch.setattr(
+            'app.services.jd_import.socket.getaddrinfo',
+            lambda *a, answers=ips, **k: [
+                (None, None, None, None, (ip, 443)) for ip in answers
+            ],
+        )
         with pytest.raises(ImportErrorDetail):
             fetch_job('https://careerportalvinuni.talent.vn/job/test-123')
 
