@@ -107,6 +107,12 @@ class HrCriterionReviewOut(BaseSchema):
     reviewer_user_id: UUID
     reviewer_name: str | None = None
     created_at: datetime
+    #: Điểm và trạng thái của cả hồ sơ sau khi tính lại, cùng hình dạng với
+    #: response của `/verdict`. Xác nhận bằng chứng là một câu trả lời, nên nó
+    #: cũng đổi độ phủ và trạng thái; trả về đây để giao diện không phải tự đoán.
+    matching_score: float | None = None
+    evidence_coverage: float | None = None
+    matching_status: str | None = None
 
 
 class HrCriterionReviewCreate(BaseSchema):
@@ -236,6 +242,9 @@ class AssessmentRun(BaseSchema, TimestampMixin):
     prompt_version: str | None = None
     provider_model_snapshot: dict | None = None
     criterion_results: list[CriterionResult] = Field(default_factory=list)
+    #: Ngưỡng độ phủ đang áp dụng, để giao diện không viết lại 0.7. Đổi biến môi
+    #: trường là màn hình đổi theo, không cần sửa frontend.
+    coverage_threshold: float | None = None
 
 
 class ApplicationStatusUpdate(BaseSchema):
@@ -308,4 +317,7 @@ class RankingItem(BaseSchema):
     ltr_score: float | None = None
     needs_verification: bool
     has_mismatch: bool
+    #: Ngưỡng độ phủ đang áp dụng đi kèm từng dòng, để giao diện không giữ bản
+    #: sao 0.7 của riêng nó.
+    coverage_threshold: float | None = None
     criterion_results: list[RankingCriterionResult] = Field(default_factory=list)

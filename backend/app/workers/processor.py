@@ -45,6 +45,7 @@ from app.services.embedding import (
     vector_literal,
 )
 from app.services.extraction_quality import assess_extraction_quality
+from app.services.hr_review_store import copy_latest_reviews_to_results
 from app.services.hr_verdict_store import latest_hr_verdicts
 from app.services.hr_verdicts import (
     apply_hr_verdicts,
@@ -1725,6 +1726,8 @@ class ProcessingWorker:
                     """), {"assessment_id": assessment_id, "matching_status": match_status,
                             "score": score, "coverage": coverage, "prompt_version": prompt_version,
                             "provider_snapshot": json.dumps(provider_snapshot)})
+                    #: `criterion_id` → dòng kết quả mới, để chép review của HR sang.
+                    result_ids_by_criterion: dict[str, str] = {}
                     for result in results:
                         result_id = db.execute(text("""
                             INSERT INTO app_private.criterion_assessment_results
@@ -1748,6 +1751,7 @@ class ProcessingWorker:
                                 "evidence_strength": result.get("evidence_strength"),
                                 "evidence_chunk_id": result.get("evidence_chunk_id"),
                                 "rule_version": result.get("rule_version")}).scalar_one()
+                        result_ids_by_criterion[str(result["criterion_id"])] = str(result_id)
                         evidence = result.get("evidence") or {}
                         if evidence.get("verbatim_quote"):
                             db.execute(text("""
@@ -1760,6 +1764,15 @@ class ProcessingWorker:
                                     "quote": evidence["verbatim_quote"], "page_number": evidence.get("page_number"),
                                     "position_in_text": evidence.get("position_in_text"),
                                     "verification_status": evidence_status_for(result)})
+                    # Review của HR phải sống qua lần chấm lại. Nếu không, HR vừa
+                    # xác nhận xong, máy chấm lại (CV mới, rubric mới) và hồ sơ
+                    # quay về hàng "cần xác minh" cho đúng việc vừa trả lời.
+                    # Chép theo phạm vi (application × phiên bản rubric), cùng
+                    # cách quyết định kết luận đã làm được.
+                    copy_latest_reviews_to_results(
+                        db, position_id=position_id, application_id=application_id,
+                        criteria_version_id=criteria_version_id,
+                        result_ids_by_criterion=result_ids_by_criterion)
                     db.commit()
                 except LostOwnership:
                     if assessment_observation is not None:

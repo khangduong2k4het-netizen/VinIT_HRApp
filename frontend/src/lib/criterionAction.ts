@@ -1,4 +1,4 @@
-import type { CriterionResult, HrCriterionReview } from '@/types';
+import type { CriterionResult, HrCriterionReview, HrCriterionVerdict } from '@/types';
 
 /**
  * What a reviewer should do next about one criterion, decided from data that
@@ -37,8 +37,17 @@ function latestReview(reviews?: HrCriterionReview[]) {
 export function determineCriterionAction(
   result: Pick<CriterionResult, 'outcome' | 'requires_verification' | 'evidence' | 'page_number' | 'verbatim_quote'> & {
     hr_reviews?: HrCriterionReview[];
+    hr_verdict?: HrCriterionVerdict | null;
   },
 ): CriterionAction {
+  // Quyết định của HR về *kết luận* là sự thật mới nhất và đứng trên mọi suy
+  // luận từ dữ liệu máy: kết luận đã do người ký, nên không được mời họ "kiểm
+  // tra thủ công" đúng việc họ vừa quyết. Xếp trên cả review (quyết định về
+  // trích dẫn) và trên nhánh FAILED (máy tìm không thấy câu).
+  if (result.hr_verdict) {
+    return { code: 'CONFIRMED', text: 'HR đã ra kết luận cho tiêu chí này — không cần kiểm tra lại', weight: 'none' };
+  }
+
   const review = latestReview(result.hr_reviews);
   const citation = result.evidence?.[0];
   const state = citation?.verification_status;

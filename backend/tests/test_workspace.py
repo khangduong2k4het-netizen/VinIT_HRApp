@@ -68,6 +68,10 @@ def test_summarize_applications_separates_review_queues():
         "possible_mismatch": 1,
         "meets_mandatory": 1,
         "duplicate_pending": 1,
+        # Hàng đợi riêng của CV không đọc được; fixture này không có hồ sơ nào
+        # như vậy, nhưng khoá phải tồn tại để dashboard và trang xếp hạng cùng
+        # một hợp đồng.
+        "cv_unreadable": 0,
         "shortlisted": 1,
         "verification_complete": 0,
     }
@@ -587,3 +591,71 @@ def test_next_application_id_follows_each_queue_definition():
     # Hồ sơ thiếu mốc thời gian xếp sau, không chen lên đầu.
     tie = [_application("undated", created_at=None, needs_review=True), _application("dated", needs_review=True)]
     assert next_application_id(tie, "FILE_REVIEW") == "dated"
+
+
+# --- B1/B2: một nguồn cho ngưỡng, và CV hỏng có hàng đợi riêng -----------------
+from app.core.config import settings as app_settings
+
+
+def test_the_coverage_threshold_is_read_from_settings(monkeypatch):
+    """Đổi `MIN_EVIDENCE_COVERAGE` là mọi nơi dùng chung một con số.
+
+    Trước đây bốn bản sao 0.7 nằm ở config, workspace, dashboard và giao diện.
+    Chỉ cần đổi biến môi trường, dashboard và worker nói hai chuyện khác nhau về
+    cùng một hồ sơ — và không ai biết cho tới khi HR thấy hồ sơ 69% có số thứ
+    hạng trong khi màn hình khác báo "chưa đủ".
+    """
+    row = {"application_status": "IN_REVIEW", "matching_status": "MEETS_MANDATORY",
+           "evidence_coverage": 0.6}
+
+    monkeypatch.setattr(app_settings, "MIN_EVIDENCE_COVERAGE", 0.7)
+    assert summarize_applications([row])["needs_verification"] == 1
+    assert next_application_id([_application("a", matching_status="MEETS_MANDATORY",
+                                             evidence_coverage=0.6)],
+                               "NEEDS_VERIFICATION") == "a"
+
+    monkeypatch.setattr(app_settings, "MIN_EVIDENCE_COVERAGE", 0.5)
+    assert summarize_applications([row])["needs_verification"] == 0
+    assert next_application_id([_application("a", matching_status="MEETS_MANDATORY",
+                                             evidence_coverage=0.6)],
+                               "NEEDS_VERIFICATION") is None
+
+
+def test_cv_unreadable_is_its_own_queue_not_needs_verification():
+    rows = [
+        _application("broken", matching_status="CV_UNREADABLE", evidence_coverage=None),
+        _application("waiting", matching_status="NEEDS_HR_VERIFICATION", evidence_coverage=0.4),
+    ]
+    counts = summarize_applications(rows)
+
+    assert counts["cv_unreadable"] == 1
+    # Không có bằng chứng nào để xác minh: gộp vào đây là mở hồ sơ trống rồi
+    # không có cách nào đóng mục đó.
+    assert counts["needs_verification"] == 1
+    assert counts["not_assessed"] == 0, "hồ sơ đã được chấm — chỉ là CV hỏng"
+    assert next_application_id(rows, "CV_UNREADABLE") == "broken"
+    assert next_application_id(rows, "NEEDS_VERIFICATION") == "waiting"
+
+
+def test_cv_unreadable_work_item_links_to_the_queue_and_names_reprocess():
+    counts = _counts(total=2, cv_unreadable=1)
+    items = build_work_queue_items(
+        position={"position_id": "pos-1", "position_code": "REQ-1", "title": "Engineer",
+                  "status": "OPEN", "position_roles": ["HR_RECRUITER"], "system_roles": []},
+        counts=counts,
+        workflow={"next_action": {"code": "VIEW_RANKING", "blocked_reason_code": None,
+                                  "target": {"pathname": "/positions/pos-1/applicants", "search": ""}}},
+        criteria_status="APPROVED",
+        criteria_stale=False,
+        jd_exists=True,
+        is_hr=True,
+        is_hm=False,
+        criteria_approved=True,
+    )
+
+    item = next(entry for entry in items if entry["type"] == "CV_UNREADABLE")
+    assert item["count"] == 1
+    assert item["priority"] == "HIGH"
+    assert _queue_from_search(item["target"]["search"]) == "CV_UNREADABLE"
+    assert _queue_from_search(item["target"]["search"]) in RANKING_QUEUE_CODES
+    assert item["needs_reprocess"] is True

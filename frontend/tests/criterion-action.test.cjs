@@ -127,3 +127,48 @@ test('every code the function can return is reachable', () => {
     'NOT_IN_CV', 'OPEN_CV', 'REVIEWED_AS_WRONG',
   ]);
 });
+
+// --- Quyết định của HR về kết luận là sự thật mới nhất -----------------------
+const verdict = {
+  decided_outcome: 'MATCH',
+  machine_outcome: 'UNCLEAR',
+  direction: 'UPGRADE',
+  reviewer_name: 'Linh',
+};
+
+test('một quyết định của HR đứng trên cả trích dẫn hỏng', () => {
+  // Máy tìm không thấy câu, nhưng HR đã kết luận — mời họ "kiểm tra thủ công"
+  // đúng việc vừa quyết là bắt làm lại.
+  const action = determineCriterionAction(criterion({
+    requires_verification: true,
+    hr_verdict: verdict,
+    evidence: [{ evidence_id: 'e1', page_number: 2, verification_status: 'FAILED' }],
+  }));
+  assert.equal(action.code, 'CONFIRMED');
+  assert.equal(action.weight, 'none');
+  assert.doesNotMatch(action.text, /kiểm tra thủ công/);
+});
+
+test('một quyết định của HR cũng đứng trên trích dẫn đã xác minh', () => {
+  // Không verdict: máy đã xác minh ⇒ "không cần làm gì". Có verdict: câu trả
+  // lời là của HR, và thẻ phải nói đúng điều đó.
+  assert.equal(determineCriterionAction(criterion()).code, 'ENOUGH_EVIDENCE');
+  const action = determineCriterionAction(criterion({ hr_verdict: verdict }));
+  assert.equal(action.code, 'CONFIRMED');
+  assert.match(action.text, /HR đã ra kết luận/);
+});
+
+test('không có verdict và trích dẫn hỏng vẫn là việc kiểm tra thủ công', () => {
+  const action = determineCriterionAction(criterion({
+    evidence: [{ evidence_id: 'e1', page_number: 2, verification_status: 'FAILED' }],
+  }));
+  assert.equal(action.code, 'MISMATCH_CHECK');
+});
+
+test('không có verdict và chưa ai xem vẫn mời đối chiếu', () => {
+  const action = determineCriterionAction(criterion({
+    requires_verification: true,
+    evidence: [{ evidence_id: 'e1', page_number: 2, verification_status: 'PENDING' }],
+  }));
+  assert.equal(action.code, 'NEEDS_CHECK');
+});

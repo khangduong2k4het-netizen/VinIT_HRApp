@@ -2,11 +2,20 @@ import type { RankingItem } from '@/types';
 import { WORK_CONCEPT_LABELS } from './workVocabulary';
 
 /**
- * Evidence coverage under this value means the assessment is not solid enough to
- * rank. Mirrors `MIN_EVIDENCE_COVERAGE` in backend/app/core/config.py — keep the
- * two in step until the API returns the threshold in its payload.
+ * Độ phủ thấp hơn ngưỡng đang áp dụng.
+ *
+ * Ngưỡng **không** được viết lại ở đây: API trả nó cùng từng dòng
+ * (`coverage_threshold`, lấy từ `settings.MIN_EVIDENCE_COVERAGE`). Một bản sao
+ * 0.7 trong giao diện là đủ để màn hình nói "đủ điều kiện" trong khi backend từ
+ * chối xếp hạng — chỉ cần ai đó đổi biến môi trường.
+ *
+ * Trả `false` khi thiếu một trong hai số: không biết ngưỡng thì không được đoán
+ * là "thấp".
  */
-export const COVERAGE_THRESHOLD = 0.7;
+export function isLowCoverage(coverage: number | null | undefined, threshold: number | null | undefined) {
+  if (coverage == null || threshold == null) return false;
+  return coverage < threshold;
+}
 
 /**
  * Applications still in the screening stage. Everything else (rejected,
@@ -24,6 +33,9 @@ export type ApplicantQueue =
   | 'NEEDS_VERIFICATION'
   | 'POSSIBLE_MISMATCH'
   | 'NOT_ASSESSED'
+  //: CV không trích xuất được chữ. Khác NEEDS_VERIFICATION: không có bằng chứng
+  //: nào để xác minh, việc cần làm là xin lại CV (nút "Xử lý lại CV").
+  | 'CV_UNREADABLE'
   | 'MEETS_MANDATORY'
   //: Hồ sơ máy đã chấm tự tin và HR nên kiểm lại. Không phải việc tồn đọng —
   //: đây là mẫu hiệu chuẩn, để một kết luận tự tin mà sai không lặp lại trên
@@ -51,6 +63,7 @@ export const APPLICANT_QUEUES: ApplicantQueue[] = [
   'NEEDS_VERIFICATION',
   'POSSIBLE_MISMATCH',
   'NOT_ASSESSED',
+  'CV_UNREADABLE',
   'MEETS_MANDATORY',
   'CALIBRATION',
 ];
@@ -67,6 +80,7 @@ export const APPLICANT_QUEUE_LABELS: Record<ApplicantQueue, string> = {
   DUPLICATE: WORK_CONCEPT_LABELS.DUPLICATE,
   POSSIBLE_MISMATCH: WORK_CONCEPT_LABELS.POSSIBLE_MISMATCH,
   NOT_ASSESSED: WORK_CONCEPT_LABELS.NOT_ASSESSED,
+  CV_UNREADABLE: WORK_CONCEPT_LABELS.CV_UNREADABLE,
   MEETS_MANDATORY: WORK_CONCEPT_LABELS.MEETS_MANDATORY,
   CALIBRATION: 'Kiểm lại chất lượng chấm',
 };
@@ -107,11 +121,13 @@ export function needsVerification(item: RankingItem) {
   // "not assessed" queue only; counting them here made one application show up
   // in two queues and made the dashboard figure impossible to reconcile.
   if (!item.matching_status || item.matching_status === 'NOT_ASSESSED') return false;
-  return Boolean(
-    item.needs_verification
-    || item.matching_status === 'NEEDS_HR_VERIFICATION'
-    || (item.evidence_coverage != null && item.evidence_coverage < COVERAGE_THRESHOLD),
-  );
+  // CV không đọc được không phải việc "xác minh bằng chứng": không có bằng
+  // chứng nào để xác minh. Cùng luật với `workspace._needs_verification`.
+  if (item.matching_status === 'CV_UNREADABLE') return false;
+  // `needs_verification` đã do backend tính bằng ngưỡng đang hiệu lực, nên
+  // không so lại với một bản sao 0.7 ở đây. Cờ trạng thái giữ lại cho payload
+  // cũ chưa có cờ kia.
+  return Boolean(item.needs_verification || item.matching_status === 'NEEDS_HR_VERIFICATION');
 }
 
 /** A row that was never assessed has no rank, whatever the queue says. */
@@ -135,6 +151,8 @@ export function matchesApplicantQueue(item: RankingItem, queue: ApplicantQueue) 
       return Boolean(item.has_mismatch || item.matching_status === 'POSSIBLE_MISMATCH');
     case 'NOT_ASSESSED':
       return !item.matching_status || item.matching_status === 'NOT_ASSESSED';
+    case 'CV_UNREADABLE':
+      return item.matching_status === 'CV_UNREADABLE';
     case 'MEETS_MANDATORY':
       return item.matching_status === 'MEETS_MANDATORY' && !item.has_mismatch && !needsVerification(item);
     case 'CALIBRATION':
@@ -160,6 +178,8 @@ export function applicantQueueCounts(items: RankingItem[]) {
 function reviewPriority(item: RankingItem) {
   if (!inScreening(item.application_status)) return 6;
   if (item.file_processing_status === 'NEEDS_HR_REVIEW') return 0;
+  // CV hỏng cần một bản khác trước khi bất cứ ai chấm được — xếp ngang việc file.
+  if (item.matching_status === 'CV_UNREADABLE') return 0;
   if (item.has_duplicate_warning) return 1;
   if (needsVerification(item)) return 2;
   if (item.has_mismatch || item.matching_status === 'POSSIBLE_MISMATCH') return 3;

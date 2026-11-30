@@ -3220,3 +3220,138 @@ def test_hr_can_verify_a_criterion_and_the_queue_closes(client, seed):
     # Newest first: the confirmation, then the original rejection.
     assert [r["decision"] for r in results[0]["hr_reviews"]] == ["CONFIRMED", "REJECTED"]
     assert detail["application_status"] == "NEW"
+
+
+def test_confirming_evidence_recomputes_and_publishes_a_rank(client, seed):
+    """Xác nhận bằng chứng phải đổi độ phủ, trạng thái và số thứ hạng.
+
+    Trước đây `/review` chỉ ghi `hr_criterion_reviews`: hàng đợi trên dashboard
+    đóng nhưng hồ sơ vẫn 0 hạng và vẫn báo "cần xác minh" ở mọi chỗ khác.
+    """
+    from app.core.config import settings
+
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE app_private.criteria_versions SET status='APPROVED' WHERE criteria_version_id=:id"), {"id": seed["cv"]})
+        document, profile, assessment = uid(), uid(), uid()
+        conn.execute(text("""INSERT INTO app_private.application_documents(document_id,application_id,bucket,storage_path,original_filename,mime_type,size_bytes,file_processing_status)
+            VALUES (:doc,:app,'cv-originals','synthetic','synthetic.pdf','application/pdf',100,'COMPLETED')"""),
+                     {"doc": document, "app": seed["app"]})
+        conn.execute(text("INSERT INTO app_private.profile_versions(profile_version_id,application_id,source_document_id,version_number,status) VALUES (:id,:app,:doc,1,'COMPLETED')"),
+                     {"id": profile, "app": seed["app"], "doc": document})
+        # Độ phủ dưới ngưỡng: hồ sơ chưa từng được xếp hạng.
+        conn.execute(text("""INSERT INTO app_private.assessment_runs(assessment_id,position_id,application_id,jd_version_id,criteria_version_id,profile_version_id,status,matching_status,matching_score,evidence_coverage)
+            VALUES (:id,:pos,:app,:jd,:cv,:profile,'COMPLETED','NEEDS_HR_VERIFICATION',80,0.40)"""),
+                     {"id": assessment, "pos": seed["pos"], "app": seed["app"], "jd": seed["jd"],
+                      "cv": seed["cv"], "profile": profile})
+        result_id = conn.execute(text("""INSERT INTO app_private.criterion_assessment_results(assessment_id,criterion_id,outcome,score,requires_hr_verification)
+            VALUES (:assessment,:criterion,'UNCLEAR',NULL,TRUE) RETURNING result_id"""),
+                                 {"assessment": assessment, "criterion": seed["criterion"]}).scalar_one()
+
+    before = client.get(f"/v1/applications/{seed['app']}", headers=headers(seed["hr"])).json()["latest_assessment"]
+    assert float(before["evidence_coverage"]) < settings.MIN_EVIDENCE_COVERAGE
+    assert client.get(f"/v1/assessments/ranking/latest/{seed['pos']}", headers=headers(seed["hr"])).json() == []
+
+    created = client.post(
+        f"/v1/assessments/results/{result_id}/review", headers=headers(seed["hr"]),
+        json={"decision": "CONFIRMED"},
+    )
+    assert created.status_code == 201, created.text
+    body = created.json()
+    # Response mang con số mới — giao diện không phải gọi lại ba endpoint.
+    assert body["matching_status"] == "MEETS_MANDATORY"
+    assert float(body["evidence_coverage"]) == 1.0
+
+    after = client.get(f"/v1/applications/{seed['app']}", headers=headers(seed["hr"])).json()["latest_assessment"]
+    assert after["matching_status"] == "MEETS_MANDATORY"
+    assert float(after["evidence_coverage"]) == 1.0
+    assert after["coverage_threshold"] == settings.MIN_EVIDENCE_COVERAGE
+
+    ranking = client.get(f"/v1/assessments/ranking/latest/{seed['pos']}", headers=headers(seed["hr"])).json()
+    row = next(item for item in ranking if item["application_id"] == seed["app"])
+    assert row["rank_number"] == 1, "hồ sơ đã đủ độ phủ thì phải có số thứ hạng ngay"
+    assert row["coverage_threshold"] == settings.MIN_EVIDENCE_COVERAGE
+    assert row["needs_verification"] is False
+
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT requires_hr_verification FROM app_private.criterion_assessment_results WHERE result_id=:id"),
+                            {"id": result_id}).scalar_one() is False
+
+
+def test_a_review_survives_a_reassessment(client, seed, tmp_path, monkeypatch):
+    """Review của HR phải theo hồ sơ sang assessment mới.
+
+    Review gắn với `result_id`; mỗi lần chấm lại sinh dòng kết quả mới. Không chép
+    sang thì HR vừa xác nhận xong, máy chấm lại, và hồ sơ quay về hàng "cần xác
+    minh" cho đúng việc vừa trả lời.
+    """
+    from app.core.config import settings
+    from app.schemas.criteria import CriterionRating
+    from app.services.matching import matching_engine
+    from app.workers.processor import llm_client, worker
+
+    monkeypatch.setattr(settings, "LOCAL_STORAGE_PATH", str(tmp_path))
+    monkeypatch.setitem(matching_engine.SCORE_MAP, CriterionRating.STRONG_MATCH, 95)
+
+    async def extract(**kwargs):
+        return {"education": [], "work_history": [], "skills": ["Python"], "certifications": []}
+
+    async def match(**kwargs):
+        return {"findings": [{
+            "criterion_id": kwargs["rubric"][0]["criterion_id"], "outcome": "STRONG_MATCH",
+            "confidence": .9, "confidence_band": "HIGH",
+            "evidence": {"verbatim_quote": "Developed Python systems for five years", "page_number": 1},
+        }]}
+
+    monkeypatch.setattr(llm_client, "extract_candidate_profile", extract)
+    monkeypatch.setattr(llm_client, "match_criterion_evidence", match)
+    document = Document()
+    document.add_paragraph("Developed Python systems for five years. test@example.com")
+    content = io.BytesIO()
+    document.save(content)
+
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE app_private.criteria_versions SET status='APPROVED' WHERE criteria_version_id=:id"), {"id": seed["cv"]})
+    response = client.post(
+        f"/v1/applications/upload-batch/{seed['pos']}", headers=headers(seed["hr"]),
+        files=[("files", ("candidate.docx", content.getvalue(), "application/octet-stream"))],
+    )
+    assert response.status_code == 202, response.text
+    worker._process_pending_operations()
+
+    with engine.connect() as conn:
+        app_id = str(conn.execute(text("""SELECT application_id FROM app_private.cv_batch_items
+            WHERE batch_id=(SELECT batch_id FROM app_private.cv_batches WHERE operation_id=:op)
+              AND application_id IS NOT NULL"""), {"op": response.json()["operation_id"]}).scalar_one())
+        first_result = str(conn.execute(text("""SELECT r.result_id FROM app_private.criterion_assessment_results r
+            JOIN app_private.assessment_runs ar ON ar.assessment_id = r.assessment_id
+            WHERE ar.application_id=:app AND ar.status='COMPLETED'"""), {"app": app_id}).scalar_one())
+
+    reviewed = client.post(
+        f"/v1/assessments/results/{first_result}/review", headers=headers(seed["hr"]),
+        json={"decision": "CONFIRMED"},
+    )
+    assert reviewed.status_code == 201, reviewed.text
+
+    # Đổi ngưỡng phủ làm fingerprint đổi ⇒ lần chấm lại thật sự tạo assessment mới
+    # (cùng CV thì hệ thống tái sử dụng assessment cũ, và review đương nhiên còn).
+    monkeypatch.setattr(settings, "MIN_EVIDENCE_COVERAGE", 0.6)
+    with engine.begin() as conn:
+        conn.execute(text("""UPDATE app_private.application_documents SET file_processing_status='NEEDS_HR_REVIEW'
+            WHERE application_id=:app"""), {"app": app_id})
+    queued = client.post(f"/v1/applications/{app_id}/reprocess", headers=headers(seed["hr"]))
+    assert queued.status_code == 202, queued.text
+    worker._process_pending_operations()
+
+    with engine.connect() as conn:
+        assessments = [str(row) for row in conn.execute(text("""SELECT assessment_id FROM app_private.assessment_runs
+            WHERE application_id=:app AND status='COMPLETED' ORDER BY created_at DESC, assessment_id DESC"""),
+            {"app": app_id}).scalars().all()]
+        assert len(assessments) == 2, assessments
+        rows = conn.execute(text("""SELECT r.result_id, rv.decision, rv.reviewed_by
+            FROM app_private.criterion_assessment_results r
+            LEFT JOIN app_private.hr_criterion_reviews rv ON rv.result_id = r.result_id
+            WHERE r.assessment_id=:assessment"""), {"assessment": assessments[0]}).mappings().all()
+        assert len(rows) == 1
+        assert rows[0]["decision"] == "CONFIRMED", "review phải sống qua lần chấm lại"
+        assert str(rows[0]["reviewed_by"]) == seed["hr"], "không được đổi người đã xem"
+        assert str(rows[0]["result_id"]) != first_result, "review mới phải trỏ tới kết quả mới"

@@ -83,8 +83,8 @@ import {
   APPLICANT_CRITERION_OUTCOMES,
   APPLICANT_CRITERION_OUTCOME_LABELS,
   APPLICANT_QUEUE_LABELS,
-  COVERAGE_THRESHOLD,
   hasApplicantCriteriaFilter,
+  isLowCoverage,
   applicantProfileHref,
   applicantQueueCounts,
   applicantSearchParams,
@@ -1286,7 +1286,7 @@ export default function ApplicantsRankingPage() {
               <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1.5 }}>
                 {item.file_processing_status === 'NEEDS_HR_REVIEW' && <Chip size="small" color="error" variant="outlined" label={t("Cần HR xử lý CV")} />}
                 {item.has_duplicate_warning && <Chip size="small" color="warning" variant="outlined" label={t("Hồ sơ trùng lặp")} />}
-                {item.evidence_coverage != null && item.evidence_coverage < COVERAGE_THRESHOLD && <Chip size="small" color="warning" variant="outlined" label={t("Độ phủ thấp — cần xác minh")} />}
+                {isLowCoverage(item.evidence_coverage, item.coverage_threshold) && <Chip size="small" color="warning" variant="outlined" label={t("Độ phủ thấp — cần xác minh")} />}
               </Box>
               {item.has_duplicate_warning && renderDuplicateCounterparts(item)}
               <Typography variant="body2" sx={{ mt: 1.5 }}>{t("Điểm: ")}<strong>{overallScoreLabel(item.matching_score)}</strong>{isPartialScore(item) && <Chip size="small" label={t("một phần")} sx={{ height: 20, fontSize: 10, ml: 0.5, backgroundColor: '#FFFAEB', color: '#B54708', fontWeight: 700 }} />}{t("· Độ phủ: ")}<strong>{item.evidence_coverage == null ? '—' : `${Math.round(item.evidence_coverage * 100)}%`}</strong></Typography>
@@ -1405,7 +1405,7 @@ export default function ApplicantsRankingPage() {
                           sx={{ height: 20, fontSize: 10, backgroundColor: '#FEF0C7', color: '#B54708' }}
                         />
                       )}
-                      {item.evidence_coverage != null && item.evidence_coverage < COVERAGE_THRESHOLD && (
+                      {isLowCoverage(item.evidence_coverage, item.coverage_threshold) && (
                         <Chip
                           label={t("Chưa đủ dữ liệu để xếp hạng ổn định")}
                           size="small"
@@ -1461,7 +1461,7 @@ export default function ApplicantsRankingPage() {
                             backgroundColor: '#F2F4F7',
                             '& .MuiLinearProgress-bar': {
                               backgroundColor:
-                                (item.evidence_coverage ?? 0) >= COVERAGE_THRESHOLD ? '#067647'
+                                item.coverage_threshold != null && (item.evidence_coverage ?? 0) >= item.coverage_threshold ? '#067647'
                                 : (item.evidence_coverage ?? 0) >= 0.5 ? '#B54708'
                                 : '#C72127',
                               borderRadius: 4,

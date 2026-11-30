@@ -9,6 +9,60 @@ nhánh đang làm, (3) push lên nhánh đó. Nhánh chung duy nhất của dự
 `freebuff/1434fda45407dc1a68600843` (nhánh `feature/ux-finish-application` đã được
 bỏ; nội dung của nó nằm trọn trong nhánh chung).
 
+## 2026-11-30 — Xác nhận của HR có tác dụng thật; ngưỡng phủ một nguồn; CV hỏng có hàng đợi riêng
+
+**Vấn đề.** Ba đường làm việc của HR không gặp nhau ở dữ liệu: (1) `POST /results/{id}/review`
+chỉ ghi `hr_criterion_reviews`, nên bấm "xác nhận" xong hàng đợi trên dashboard đóng nhưng
+`assessment_runs` không đổi — hồ sơ vẫn 0 hạng, vẫn "cần xác minh" ở trang xếp hạng; (2) thẻ
+tiêu chí bỏ qua `hr_verdict` nên vẫn mời "kiểm tra thủ công" đúng việc HR vừa kết luận;
+(3) review gắn với `result_id`, mà mỗi lần chấm lại sinh dòng kết quả mới, nên review cũ chết
+im lặng. Kèm theo: ngưỡng phủ `0.7` có bốn bản sao (config, workspace, dashboard, giao diện),
+và `CV_UNREADABLE` rơi khỏi mọi hàng đợi.
+
+**Đợt A.**
+
+- **A1.** `/review` gọi `recompute_assessment` ngay trong transaction và sau đó
+  `ranking_publish.refresh_ranking` ghi một lần chạy xếp hạng mới. Một tiêu chí có review
+  **CONFIRMED** nay được coi là đã trả lời: độ phủ tăng, trạng thái đổi, cờ
+  `requires_hr_verification` hạ — nhưng `outcome`/`score` của máy không bị ghi đè (review là
+  quyết định về *trích dẫn*, không phải về *kết luận*). Review **REJECTED** không đóng gì cả.
+  Response `/review` mang thêm `matching_score`/`evidence_coverage`/`matching_status`.
+- **A2.** `determineCriterionAction` nhận `hr_verdict` và xếp nó **trên** nhánh
+  `verification_status === 'FAILED'` (và trên review): HR đã quyết thì không hiện "cần kiểm tra
+  thủ công". `GET /applications/{id}` nay trả `hr_verdict` cho từng tiêu chí.
+- **A3.** `hr_review_store.copy_latest_reviews_to_results` chép **review mới nhất** của từng
+  tiêu chí sang dòng kết quả mới, phạm vi `(application_id, criteria_version_id)` — cùng phạm vi
+  quyết định kết luận đã dùng. Giữ nguyên `reviewed_by` và `created_at` của lần xem gốc. Không
+  đổi lược đồ DB, không thêm bảng.
+
+**Đợt B.**
+
+- **B1.** `workspace.py` và `dashboard.py` đọc `settings.MIN_EVIDENCE_COVERAGE` tại chỗ dùng;
+  API trả `coverage_threshold` trong từng dòng xếp hạng, `latest_assessment` và summary
+  dashboard. Giao diện bỏ hẳn hằng số `COVERAGE_THRESHOLD`; các màn hình dùng `isLowCoverage`
+  với ngưỡng nhận từ payload.
+- **B2.** `cv_unreadable` có ô đếm riêng, mục hàng đợi riêng (`CV_UNREADABLE`, deep link
+  `?queue=CV_UNREADABLE` mở hồ sơ có nút "Xử lý lại CV"), nhãn riêng, và
+  `matching_status_counts` trên dashboard không còn gộp nó vào `NOT_ASSESSED`.
+
+**Lỗi thật phát hiện khi làm.** `assessment_recompute` đọc `document_row["document_id"]` từ
+`db.execute(...).first()` (không `.mappings()`). Row của SQLAlchemy 2.0 không nhận khoá chuỗi,
+nên đường `/verdict` nổ `TypeError` trên hồ sơ thật — unit test dùng session giả không thấy.
+Đã sửa bằng `.mappings().first()`.
+
+**Kiểm ngược (đã chạy, mỗi lần đều đỏ đúng chỗ rồi khôi phục).** Gỡ `recompute_assessment` khỏi
+`/review` ⇒ test A1 đỏ; gỡ `refresh_ranking` ⇒ test A1 đỏ (không có `rank_number`); gỡ lệnh chép
+review ở worker ⇒ test A3 đỏ; bỏ nhánh `hr_verdict` ⇒ 2 test frontend đỏ; viết lại `0.7` trong
+`workspace.py` ⇒ test ngưỡng đỏ; bỏ `CV_UNREADABLE` khỏi `_WORK_TYPE_QUEUES` ⇒ test hàng đợi CV đỏ.
+
+**Đã chạy.** `pytest backend/tests -q` với `TEST_DATABASE_URL` trỏ DB trắng cục bộ: **1036 passed,
+0 skipped**. `npm run test:unit`: **277 passed**. `npm run type-check`: sạch. `npm run test:i18n`:
+6 pass.
+
+**Chưa kiểm.** Nhóm e2e `green` và giao diện thật không chạy trong lượt này (không có trình
+duyệt); chip "CV không đọc được" và màu độ phủ mới chỉ được kiểm ở mức đơn vị/kiểu, chưa nhìn
+tận màn hình. CI (PostgreSQL 17 + pgvector 0.8.x) chưa chạy — số liệu trên là PG 16.2 cục bộ.
+
 ## 2026-11-30 — CV mở ra không được cướp phím tắt; 43/43 bài e2e xanh
 
 **Vấn đề 1 (lỗi thật).** `review-auto-advance.e2e.cjs` đỏ ở đoạn "CV đang mở": mở CV bằng

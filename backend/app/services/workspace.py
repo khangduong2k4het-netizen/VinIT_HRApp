@@ -12,7 +12,15 @@ from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
-COVERAGE_THRESHOLD = 0.7
+from app.core.config import settings
+
+# Ngưỡng độ phủ **không** có bản sao ở đây. Bốn nơi từng mỗi nơi giữ một số 0.7
+# (config, worker nghiệp vụ, dashboard, giao diện). Chỉ cần đổi biến môi trường
+# là ba nơi còn lại nói một chuyện khác — và không ai biết cho tới khi HR thấy hồ
+# sơ 69% được xếp hạng trong khi màn hình khác bảo chưa đủ.
+#
+# Đọc `settings` ngay tại chỗ dùng, không đóng băng thành hằng số lúc import: test
+# và lần đổi cấu hình tại chỗ phải thấy giá trị mới.
 
 # Defaults only. HR can change both through the Settings screen
 # (app_private.app_settings); these values are what the app uses when a stored
@@ -62,6 +70,10 @@ def summarize_applications(applications: Iterable[Mapping[str, Any]]) -> dict[st
         "possible_mismatch": 0,
         "meets_mandatory": 0,
         "duplicate_pending": 0,
+        #: CV không đọc được là việc của *tài liệu*: cần một bản CV khác, không
+        #: phải đọc và xác minh bằng chứng. Đếm riêng để nó có mục trong hàng đợi
+        #: và không bị gộp vào ô nào khác.
+        "cv_unreadable": 0,
         "shortlisted": 0,
         # Applications a reviewer has finished checking: every criterion the
         # machine flagged now carries a review. Kept visible so the dashboard can
@@ -96,7 +108,7 @@ def summarize_applications(applications: Iterable[Mapping[str, Any]]) -> dict[st
         # "meets_mandatory". Gộp vào bất kỳ ô nào cũng làm con số trên dashboard
         # sai theo một hướng khác nhau.
         if matching_status == "CV_UNREADABLE":
-            counts["cv_unreadable"] = counts.get("cv_unreadable", 0) + 1
+            counts["cv_unreadable"] += 1
             continue
         # A criterion the machine flagged is only still "waiting for HR" while no
         # reviewer has looked at it. When every flagged criterion of this
@@ -108,7 +120,8 @@ def summarize_applications(applications: Iterable[Mapping[str, Any]]) -> dict[st
         needs_verification = _needs_verification(app)
         if not needs_verification and (
             _as_int(app.get("pending_reviews")) == 0 and _as_int(app.get("reviewed_criteria")) > 0
-            and (matching_status == "NEEDS_HR_VERIFICATION" or (coverage_value is not None and coverage_value < COVERAGE_THRESHOLD))
+            and (matching_status == "NEEDS_HR_VERIFICATION"
+                 or (coverage_value is not None and coverage_value < settings.MIN_EVIDENCE_COVERAGE))
         ):
             counts["verification_complete"] = counts.get("verification_complete", 0) + 1
         counts["assessed"] += 1
@@ -130,6 +143,7 @@ _WORK_TYPE_QUEUES = {
     "NEEDS_VERIFICATION": "needs_verification",
     "POSSIBLE_MISMATCH": "possible_mismatch",
     "NOT_ASSESSED": "not_assessed",
+    "CV_UNREADABLE": "cv_unreadable",
 }
 
 
@@ -153,7 +167,7 @@ def _needs_verification(app: Mapping[str, Any]) -> bool:
     except (TypeError, ValueError):
         coverage_value = None
     needs_verification = matching_status == "NEEDS_HR_VERIFICATION" or (
-        coverage_value is not None and coverage_value < COVERAGE_THRESHOLD
+        coverage_value is not None and coverage_value < settings.MIN_EVIDENCE_COVERAGE
     )
     if needs_verification and _as_int(app.get("pending_reviews")) == 0 and _as_int(app.get("reviewed_criteria")) > 0:
         return False
@@ -172,6 +186,8 @@ def _matches_work_type(app: Mapping[str, Any], work_type: str) -> bool:
         return _needs_verification(app)
     if queue == "possible_mismatch":
         return app.get("matching_status") == "POSSIBLE_MISMATCH"
+    if queue == "cv_unreadable":
+        return app.get("matching_status") == "CV_UNREADABLE"
     return not app.get("matching_status") or app.get("matching_status") == "NOT_ASSESSED"
 
 
@@ -605,6 +621,10 @@ def build_work_queue_items(
     )
     if is_hr and can_review_applications:
         add("FILE_REVIEW", "HIGH", _as_int(counts.get("file_review")), _applicants_target(position_id, "file_review"))
+        # Mục riêng, không gộp vào FILE_REVIEW: hai việc khác nhau (đọc file hỏng
+        # so với xin lại CV). Deep link mở đúng ứng viên có nút "Xử lý lại CV".
+        add("CV_UNREADABLE", "HIGH", _as_int(counts.get("cv_unreadable")),
+            _applicants_target(position_id, "cv_unreadable"), {"needs_reprocess": True})
         add("NEEDS_VERIFICATION", "HIGH", _as_int(counts.get("needs_verification")), _applicants_target(position_id, "needs_verification"))
         add("DUPLICATE_PENDING", "MEDIUM", _as_int(counts.get("duplicate_pending")), _applicants_target(position_id, "duplicate"))
         add("POSSIBLE_MISMATCH", "MEDIUM", _as_int(counts.get("possible_mismatch")), _applicants_target(position_id, "possible_mismatch"))

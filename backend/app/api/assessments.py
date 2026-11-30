@@ -36,6 +36,7 @@ from app.services.hr_verdicts import (
     verdict_direction,
     verdict_problem,
 )
+from app.services.ranking_publish import refresh_ranking
 
 router = APIRouter()
 
@@ -128,6 +129,7 @@ async def get_assessment(assessment_id: UUID, current_user: dict = Depends(get_c
         """), {"user_id": current_user["user_id"], "assessment_id": str(assessment_id)}).first():
             raise HTTPException(status_code=403, detail="Bạn không có quyền xem đánh giá này")
         assessment = dict(row)
+        assessment["coverage_threshold"] = settings.MIN_EVIDENCE_COVERAGE
         assessment["provider_model_snapshot"] = sanitize_provider_snapshot(
             assessment.get("provider_model_snapshot"),
             operations_access=is_system_admin(current_user["user_id"]),
@@ -220,6 +222,10 @@ async def get_latest_ranking(position_id: UUID, current_user: dict = Depends(get
             item = dict(row)
             item["matching_status"] = item["matching_status"] or "NOT_ASSESSED"
             item["has_mismatch"] = item["matching_status"] == "POSSIBLE_MISMATCH"
+            # Ngưỡng phủ đi kèm dữ liệu, không để giao diện tự viết lại 0.7. Hai
+            # bản sao của cùng một ngưỡng là hai niềm tin khác nhau về cùng một
+            # hồ sơ, và chúng lệch nhau ngay lần đầu ai đó đổi biến môi trường.
+            item["coverage_threshold"] = settings.MIN_EVIDENCE_COVERAGE
             # A row that was never assessed has no score to verify; it belongs to
             # the "not assessed" queue. Marking it here as well made the ranking
             # chip and the dashboard disagree with each other.
@@ -289,7 +295,8 @@ async def decide_criterion_outcome(
     try:
         row = db.execute(text("""
             SELECT r.result_id, r.assessment_id, r.criterion_id, r.outcome, r.decision_source,
-                   ar.position_id, ar.application_id, c.category, c.name AS criterion_name
+                   ar.position_id, ar.application_id, ar.criteria_version_id,
+                   c.category, c.name AS criterion_name
             FROM app_private.criterion_assessment_results r
             JOIN app_private.assessment_runs ar ON ar.assessment_id = r.assessment_id
             JOIN app_private.criteria_items c ON c.criterion_id = r.criterion_id
@@ -359,6 +366,11 @@ async def decide_criterion_outcome(
         }).mappings().one()
 
         recomputed = recompute_assessment(db, str(row["assessment_id"]))
+        # Điểm vừa đổi thì bảng xếp hạng phải phản ánh nó ngay: `ranking_items` là
+        # ảnh chụp, nên không ghi lại là hồ sơ vẫn hiện số thứ hạng cũ (hoặc
+        # không có hạng) dù độ phủ đã vượt ngưỡng.
+        refresh_ranking(db, position_id=position_id,
+                        criteria_version_id=str(row["criteria_version_id"]))
 
         db.execute(text("""
             INSERT INTO app_private.audit_events
@@ -569,7 +581,8 @@ async def review_criterion_result(
     db = SessionLocal()
     try:
         row = db.execute(text("""
-            SELECT r.result_id, r.assessment_id, ar.position_id, ar.application_id
+            SELECT r.result_id, r.assessment_id, ar.position_id, ar.application_id,
+                   ar.criteria_version_id
             FROM app_private.criterion_assessment_results r
             JOIN app_private.assessment_runs ar ON ar.assessment_id = r.assessment_id
             WHERE r.result_id = :id
@@ -596,6 +609,13 @@ async def review_criterion_result(
             "comment": (payload.comment or "").strip() or None,
             "user": current_user["user_id"],
         }).mappings().one()
+        # Xác nhận bằng chứng là một câu trả lời, không chỉ một dòng log. Tính lại
+        # ngay trong cùng transaction để độ phủ/trạng thái trong response là sự
+        # thật sau thao tác — trước đây HR xác nhận xong, hồ sơ vẫn 0 điểm, vẫn
+        # dưới ngưỡng và vẫn không có số thứ hạng.
+        recomputed = recompute_assessment(db, str(row["assessment_id"]))
+        refresh_ranking(db, position_id=position_id,
+                        criteria_version_id=str(row["criteria_version_id"]))
         db.execute(text("""
             INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, position_id, outcome)
             VALUES (:user, 'HR_EVIDENCE_REVIEW', 'CRITERION_RESULT', :result, :position, 'SUCCESS')
@@ -605,6 +625,11 @@ async def review_criterion_result(
         name = db.execute(text("SELECT display_name FROM app_private.user_profiles WHERE user_id = :id"),
                           {"id": current_user["user_id"]}).scalar_one_or_none()
         out["reviewer_name"] = name
+        # Con số mới của cả hồ sơ, cùng hình dạng với response của `/verdict`, để
+        # giao diện cập nhật tiêu đề ngay mà không phải tải lại bảy endpoint.
+        out["matching_score"] = recomputed["matching_score"]
+        out["evidence_coverage"] = recomputed["evidence_coverage"]
+        out["matching_status"] = recomputed["matching_status"]
         return out
     except Exception:
         db.rollback()
