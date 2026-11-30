@@ -23,6 +23,7 @@ from app.core.config import settings
 from app.core.logging import get_logger
 from app.db.database import SessionLocal, engine
 from app.services import langfuse_observability as observability
+from app.services.absence_check import apply_absence_rule
 from app.services.ai_config import (
     get_active_runtime,
     runtime_context,
@@ -1653,6 +1654,25 @@ class ProcessingWorker:
                             criterion_id for criterion_id, verdict in human_verdicts.items()
                             if str(verdict.get("decided_outcome") or "").upper() == "UNCLEAR"
                         }
+                        # Tiêu chí mà CV KHÔNG HỀ nhắc tới là NO_MATCH, không phải
+                        # "cần HR xác minh". Đo trên 3 CV thật: 15/21 tiêu chí ra
+                        # UNCLEAR và 11 trong đó có lý do "CV không nhắc tới" —
+                        # từng cái thành một dòng việc cho HR, dù máy đã chắc.
+                        #
+                        # Đặt SAU `apply_hr_verdicts` là có chủ ý: quyết định của
+                        # người luôn thắng máy.
+                        validated, absence_overrides = apply_absence_rule(
+                            validated,
+                            deterministic_result.get("requirement_specs") or {},
+                            cv_text,
+                            human_resolved=human_resolved)
+                        if absence_overrides:
+                            logger.info(
+                                "criteria absent from CV marked NO_MATCH",
+                                application_id=str(application_id),
+                                overridden_count=len(absence_overrides),
+                                criterion_ids=[item["criterion_id"] for item in absence_overrides],
+                            )
                         score, coverage, match_status, results, needs_verification = matching_engine.calculate_assessment_scores(
                             criteria_items, validated, group_weights=group_weights,
                             human_resolved=human_resolved)
