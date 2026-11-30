@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import re
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Optional
 
 from app.services.deterministic_matching import deterministic_matcher
 
@@ -57,7 +56,7 @@ def coerce_text(value) -> str:
     return str(value).strip()
 
 
-def coerce_category(value) -> Optional[str]:
+def coerce_category(value) -> str | None:
     """Chuẩn hoá nhãn nhóm; trả ``None`` nếu không nhận ra.
 
     Khoá tra cứu bỏ khoảng trắng thừa và không phân biệt hoa thường, để
@@ -71,7 +70,7 @@ def coerce_category(value) -> Optional[str]:
     return _CATEGORY_ALIASES.get(key)
 
 
-def coerce_weight(value) -> Optional[float]:
+def coerce_weight(value) -> float | None:
     """Ép trọng số về ``float``, hiểu được các kiểu model hay trả.
 
     Chấp nhận ``60``, ``"60"``, ``"60%"``, ``"0.6"``.  Trả ``None`` khi không

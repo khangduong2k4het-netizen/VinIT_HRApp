@@ -3,7 +3,6 @@ import os
 import tempfile
 import zipfile
 from enum import Enum
-from typing import Optional, Tuple
 
 import pytesseract
 from docx import Document
@@ -37,7 +36,7 @@ def _ocr_languages() -> str:
     return _OCR_LANG_CACHE
 
 
-_OCR_LANG_CACHE: Optional[str] = None
+_OCR_LANG_CACHE: str | None = None
 from app.core.exceptions import FileValidationError
 from app.core.logging import get_logger
 
@@ -108,7 +107,7 @@ class DocumentProcessor:
             logger.warning("Error detecting PDF type, assuming scanned or unsupported", error_type=type(e).__name__)
             return DocumentType.PDF_SCANNED
 
-    async def extract_text_from_pdf_text(self, file_content: bytes) -> Tuple[str, list]:
+    async def extract_text_from_pdf_text(self, file_content: bytes) -> tuple[str, list]:
         """Extract text directly from PDF with embedded text"""
         pdf_file = io.BytesIO(file_content)
         reader = PdfReader(pdf_file)
@@ -124,7 +123,7 @@ class DocumentProcessor:
         full_text = "\n\n".join([f"--- Page {p['page_number']} ---\n{p['content']}" for p in pages_text])
         return full_text, pages_text
 
-    async def extract_text_from_pdf_scan(self, file_content: bytes) -> Tuple[str, list]:
+    async def extract_text_from_pdf_scan(self, file_content: bytes) -> tuple[str, list]:
         """Run OCR on scanned PDF to extract text"""
         pages_text = []
 
@@ -151,7 +150,7 @@ class DocumentProcessor:
         full_text = "\n\n".join([f"--- Page {p['page_number']} ---\n{p['content']}" for p in pages_text])
         return full_text, pages_text
 
-    async def extract_text_from_docx(self, file_content: bytes) -> Tuple[str, list]:
+    async def extract_text_from_docx(self, file_content: bytes) -> tuple[str, list]:
         """Extract text from DOCX file"""
         docx_file = io.BytesIO(file_content)
         doc = Document(docx_file)
@@ -165,7 +164,7 @@ class DocumentProcessor:
 
         return full_text, pages_text
 
-    async def process_document(self, file_content: bytes, filename: str, content_type: str) -> Tuple[str, list, DocumentType]:
+    async def process_document(self, file_content: bytes, filename: str, content_type: str) -> tuple[str, list, DocumentType]:
         """Process document: validate, detect type, extract text"""
         await self.validate_file(file_content, filename, content_type)
         doc_type = await self.detect_document_type(file_content, content_type)

@@ -1,6 +1,5 @@
 """ADMIN-only user provisioning and account/role administration."""
 import json
-from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -31,9 +30,9 @@ def _lock_management(db, actor_id: str) -> None:
 
 @router.get("")
 def list_managed_users(
-    search: Optional[str] = Query(None, max_length=120),
-    role: Optional[Role] = None,
-    account_status: Optional[AccountStatus] = None,
+    search: str | None = Query(None, max_length=120),
+    role: Role | None = None,
+    account_status: AccountStatus | None = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(25, ge=1, le=100),
     current_user: dict = Depends(require_admin_role),

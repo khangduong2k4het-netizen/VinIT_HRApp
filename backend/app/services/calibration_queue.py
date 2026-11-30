@@ -23,7 +23,7 @@ hình.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Iterable, List
+from typing import Any, Iterable
 
 #: Trọng số rủi ro. Điểm cao + độ phủ thấp là tổ hợp nguy hiểm nhất: hệ thống
 #: đang xếp hồ sơ lên đầu danh sách dựa trên rất ít bằng chứng.
@@ -31,7 +31,7 @@ _HIGH_SCORE = 80.0
 _THIN_COVERAGE = 0.85
 
 
-def calibration_risk(item: Dict[str, Any]) -> float:
+def calibration_risk(item: dict[str, Any]) -> float:
     """Điểm rủi ro càng cao càng nên được người kiểm tra trước.
 
     Chỉ dùng dữ liệu đã có trên bảng xếp hạng. Không gọi mô hình, không đọc
@@ -61,11 +61,11 @@ def calibration_risk(item: Dict[str, Any]) -> float:
 
 
 def select_calibration_sample(
-    items: Iterable[Dict[str, Any]],
+    items: Iterable[dict[str, Any]],
     *,
     limit: int = 20,
     skip_ids: Iterable[str] = (),
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """Chọn ``limit`` hồ sơ đáng kiểm nhất, mỗi hồ sơ kèm ``calibration_risk``.
 
     ``skip_ids`` là những hồ sơ một người đã ra quyết định trên đó — kiểm lại
@@ -76,7 +76,7 @@ def select_calibration_sample(
     hồ sơ này có mặt, để HR quyết định có mở hay không).
     """
     skip = {str(item) for item in skip_ids}
-    ranked: List[Dict[str, Any]] = []
+    ranked: list[dict[str, Any]] = []
     for item in items:
         application_id = str(item.get("application_id") or "")
         if application_id and application_id in skip:
@@ -101,7 +101,7 @@ def select_calibration_sample(
     return ranked[:limit]
 
 
-def calibration_reason(item: Dict[str, Any]) -> str:
+def calibration_reason(item: dict[str, Any]) -> str:
     """Một câu nói *vì sao* hồ sơ này có trong hàng đợi hiệu chuẩn.
 
     Không có câu này, hàng đợi trông như một danh sách ngẫu nhiên và HR sẽ
@@ -120,7 +120,7 @@ def calibration_reason(item: Dict[str, Any]) -> str:
     return "Mẫu kiểm tra định kỳ."
 
 
-def calibration_candidate(item: Dict[str, Any]) -> bool:
+def calibration_candidate(item: dict[str, Any]) -> bool:
     """Hồ sơ này có nên xuất hiện trong hàng đợi hiệu chuẩn không.
 
     Hàm này tồn tại để danh sách xếp hạng và endpoint ``/calibration`` trả lời

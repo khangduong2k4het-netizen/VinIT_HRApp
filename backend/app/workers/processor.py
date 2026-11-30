@@ -13,7 +13,6 @@ import time
 from collections import Counter
 from contextlib import ExitStack
 from datetime import date
-from typing import Optional
 from uuid import UUID, uuid4
 
 from sqlalchemy import text
@@ -108,7 +107,7 @@ def _normalise_for_match(value: str) -> str:
     return re.sub(r"\s+", " ", (value or "").strip()).casefold()
 
 
-def _verified_candidate_name(raw: object, cv_text: str) -> Optional[str]:
+def _verified_candidate_name(raw: object, cv_text: str) -> str | None:
     """Kiểm chứng tên do model bóc tách: chỉ nhận khi tên đó có thật trong CV.
 
     Vì sao không tin model ngay: nó có thể chép lại tên công ty, trường học,
@@ -1795,7 +1794,7 @@ class ProcessingWorker:
         ):
             self._generate_ranking(operation_id, db, criteria_version_id=criteria_version_id)
 
-    def _generate_ranking(self, operation_id: UUID, db, criteria_version_id: Optional[str] = None):
+    def _generate_ranking(self, operation_id: UUID, db, criteria_version_id: str | None = None):
         """Generate a snapshot for one position and one approved rubric version."""
         position_id = self._operation_position(operation_id, db)
         if criteria_version_id is None:

@@ -1971,7 +1971,7 @@ def _due_retention_case(client, seed, confirm=False):
 @pytest.mark.parametrize("action", ["confirm", "execute"])
 @pytest.mark.parametrize("change", ["reopened", "reclosed"])
 def test_retention_rejects_changed_closure_before_storage(client, seed, monkeypatch, action, change):
-    import app.services.retention as retention
+    from app.services import retention
     case = _due_retention_case(client, seed, confirm=action == "execute")
     reopened = client.patch(f"/v1/positions/{seed['pos']}", headers=headers(seed["hr"]), json={"status": "OPEN"})
     assert reopened.status_code == 200, reopened.text
@@ -1989,7 +1989,7 @@ def test_retention_rejects_changed_closure_before_storage(client, seed, monkeypa
 
 @pytest.mark.parametrize("field", ["feedback", "note"])
 def test_retention_blocks_shared_text_without_deleting_other_candidates(client, seed, monkeypatch, field):
-    import app.services.retention as retention
+    from app.services import retention
     other_app = uid()
     with engine.begin() as conn:
         conn.execute(text("INSERT INTO app_private.applications(application_id, position_id, created_by) VALUES (:id,:pos,:hr)"), {"id": other_app, "pos": seed["pos"], "hr": seed["hr"]})
@@ -2017,7 +2017,7 @@ def test_retention_locks_reopen_cancel_and_feedback_during_storage(client, seed,
 
     from sqlalchemy.exc import DBAPIError
 
-    import app.services.retention as retention
+    from app.services import retention
     with engine.begin() as conn:
         share = conn.execute(text("INSERT INTO app_private.shortlist_shares(position_id,created_by,shared_with) VALUES (:pos,:hr,:hm) RETURNING share_id"), {"pos": seed["pos"], "hr": seed["hr"], "hm": seed["hm"]}).scalar_one()
         conn.execute(text("INSERT INTO app_private.shortlist_share_items(share_id,position_id,application_id) VALUES (:share,:pos,:app)"), {"share": share, "pos": seed["pos"], "app": seed["app"]})
@@ -2065,7 +2065,7 @@ def test_duplicate_signal_read_is_hr_only_and_position_scoped(client, seed):
 
 
 def test_retention_recovery_after_partial_storage_failure(client, seed, monkeypatch, tmp_path):
-    import app.services.retention as retention
+    from app.services import retention
     from app.core.config import settings
     monkeypatch.setattr(settings, "STORAGE_BACKEND", "local")
     monkeypatch.setattr(settings, "LOCAL_STORAGE_PATH", str(tmp_path))
@@ -2104,7 +2104,7 @@ def test_retention_recovery_after_partial_storage_failure(client, seed, monkeypa
 
 
 def test_retention_connection_loss_keeps_fence(client, seed, monkeypatch):
-    import app.services.retention as retention
+    from app.services import retention
     case = _due_retention_case(client, seed, confirm=True)
     def kill_database_connection(*_):
         with engine.begin() as conn:
@@ -2125,7 +2125,7 @@ def test_retention_connection_loss_keeps_fence(client, seed, monkeypatch):
 
 
 def test_retention_blocks_active_operations_before_storage(client, seed, monkeypatch):
-    import app.services.retention as retention
+    from app.services import retention
     case = _due_retention_case(client, seed, confirm=True)
     with engine.begin() as conn:
         conn.execute(text("INSERT INTO app_private.operations(position_id,capability,requested_by,status) VALUES (:pos,'CV_PROCESSING',:hr,'PENDING')"), {"pos":seed["pos"], "hr":seed["hr"]})
@@ -2137,7 +2137,7 @@ def test_retention_blocks_active_operations_before_storage(client, seed, monkeyp
 
 
 def test_retention_blocks_new_general_feedback_after_purge(client, seed, monkeypatch):
-    import app.services.retention as retention
+    from app.services import retention
     other_app = uid()
     with engine.begin() as conn:
         conn.execute(text("INSERT INTO app_private.applications(application_id,position_id,created_by) VALUES (:id,:pos,:hr)"), {"id":other_app, "pos":seed["pos"], "hr":seed["hr"]})
@@ -2160,7 +2160,7 @@ def test_retention_recovery_rejects_live_executor(client, seed, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
 
-    import app.services.retention as retention
+    from app.services import retention
     case = _due_retention_case(client, seed, confirm=True)
     entered, release = Event(), Event()
     def delete(*_):
@@ -2192,7 +2192,7 @@ def test_duplicate_identity_detector_phone_and_missing_values():
 
 
 def test_retention_crash_leaves_durable_fence_without_diagnostic(client, seed, monkeypatch):
-    import app.services.retention as retention
+    from app.services import retention
     case = _due_retention_case(client, seed, confirm=True)
     def crash(*_):
         raise SystemExit("simulated process death")
@@ -2207,7 +2207,7 @@ def test_retention_crash_leaves_durable_fence_without_diagnostic(client, seed, m
 
 
 def test_retention_fence_blocks_feedback_and_new_work_after_failure(client, seed, monkeypatch):
-    import app.services.retention as retention
+    from app.services import retention
     with engine.begin() as conn:
         share = conn.execute(text("INSERT INTO app_private.shortlist_shares(position_id,created_by,shared_with) VALUES (:pos,:hr,:hm) RETURNING share_id"), {"pos":seed["pos"], "hr":seed["hr"], "hm":seed["hm"]}).scalar_one()
         conn.execute(text("INSERT INTO app_private.shortlist_share_items(share_id,position_id,application_id) VALUES (:share,:pos,:app)"), {"share":share, "pos":seed["pos"], "app":seed["app"]})

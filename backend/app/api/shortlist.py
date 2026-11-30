@@ -1,5 +1,4 @@
 from datetime import datetime, timezone
-from typing import List, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -17,14 +16,14 @@ router = APIRouter()
 class CreateShortlistShareRequest(BaseModel):
     position_id: UUID
     shared_with_user_id: UUID
-    application_ids: List[UUID] = Field(min_length=1, max_length=500)
-    note: Optional[str] = Field(default=None, max_length=2000)
+    application_ids: list[UUID] = Field(min_length=1, max_length=500)
+    note: str | None = Field(default=None, max_length=2000)
     allow_cv_view: bool = False
-    due_at: Optional[AwareDatetime] = None
+    due_at: AwareDatetime | None = None
 
 
 class ShortlistFeedbackRequest(BaseModel):
-    application_id: Optional[UUID] = None
+    application_id: UUID | None = None
     content: str = Field(min_length=1, max_length=3000)
 
 

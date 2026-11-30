@@ -1,6 +1,5 @@
 import hashlib
 import json
-from typing import List, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
@@ -77,9 +76,9 @@ _POSITION_WITH_STATS = """
 """
 
 
-@router.get("", response_model=List[PositionWithStats])
+@router.get("", response_model=list[PositionWithStats])
 async def list_positions(
-    status_filter: Optional[PositionStatus] = Query(None, alias="status"),
+    status_filter: PositionStatus | None = Query(None, alias="status"),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     current_user: dict = Depends(get_current_user)

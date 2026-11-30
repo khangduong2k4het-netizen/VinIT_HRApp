@@ -23,7 +23,7 @@ Không đọc DB, không gọi dịch vụ ngoài: hàm thuần, test được.
 from __future__ import annotations
 
 import re
-from typing import Any, Dict
+from typing import Any
 
 #: Dưới ngưỡng này thì không thể rút ra bằng chứng nào đáng tin.
 #:
@@ -50,7 +50,7 @@ def _meaningful_text(text: str) -> str:
     return _PAGE_MARKER.sub(" ", text or "")
 
 
-def assess_extraction_quality(cv_text: str) -> Dict[str, Any]:
+def assess_extraction_quality(cv_text: str) -> dict[str, Any]:
     """Trả ``{'usable': bool, 'reason': str, 'stats': {...}}``.
 
     ``usable=False`` nghĩa là **không nên chấm**: chấm tiếp sẽ tạo ra một loạt

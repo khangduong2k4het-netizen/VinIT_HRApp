@@ -1,6 +1,5 @@
 import json
 import os
-from typing import List, Optional
 from urllib.parse import quote
 from uuid import UUID, uuid4
 
@@ -54,7 +53,7 @@ VALID_TRANSITIONS = {
 
 
 @router.post("/upload-batch/{position_id}", response_model=OperationResponse, status_code=status.HTTP_202_ACCEPTED)
-async def create_cv_batch(position_id: UUID, files: List[UploadFile] = File(...),
+async def create_cv_batch(position_id: UUID, files: list[UploadFile] = File(...),
                           current_user: dict = Depends(get_current_user)):
     """Save the batch transactionally; the worker cannot see it until commit."""
     user_id, position_id_str = current_user["user_id"], str(position_id)
@@ -300,11 +299,11 @@ def _normalize_application(app: dict) -> None:
     _enrich_file_status(app)
 
 
-@router.get("", response_model=List[ApplicationWithAssessment])
+@router.get("", response_model=list[ApplicationWithAssessment])
 async def list_applications(
     position_id: UUID = Query(...),
-    status_filter: Optional[ApplicationStatus] = Query(None, alias="status"),
-    matching_status: Optional[str] = Query(None),
+    status_filter: ApplicationStatus | None = Query(None, alias="status"),
+    matching_status: str | None = Query(None),
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=100),
     current_user: dict = Depends(get_current_user)

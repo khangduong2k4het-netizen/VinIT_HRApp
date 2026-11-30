@@ -1,6 +1,5 @@
 from datetime import datetime
 from enum import Enum
-from typing import List, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -24,57 +23,57 @@ class PositionRole(str, Enum):
 class PositionBase(BaseSchema):
     position_code: str = Field(..., description="Unique position code, e.g. REQ-IT-001")
     title: str
-    job_family: Optional[str] = None  # legacy free text
-    job_family_id: Optional[UUID] = None
-    org_unit: Optional[str] = None
-    level: Optional[str] = None  # e.g. Junior, Mid, Senior
-    work_location: Optional[str] = None
-    work_mode: Optional[str] = None  # Remote, Hybrid, On-site
-    employment_type: Optional[str] = None  # Full-time, Contract, etc.
-    headcount: Optional[int] = Field(default=1, ge=1)
+    job_family: str | None = None  # legacy free text
+    job_family_id: UUID | None = None
+    org_unit: str | None = None
+    level: str | None = None  # e.g. Junior, Mid, Senior
+    work_location: str | None = None
+    work_mode: str | None = None  # Remote, Hybrid, On-site
+    employment_type: str | None = None  # Full-time, Contract, etc.
+    headcount: int | None = Field(default=1, ge=1)
 
 
 class PositionCreate(PositionBase):
     # New positions choose a department; the backend generates position_code
     # from that department's code_format (for example REQ-IT-001).
     department_id: UUID
-    request_id: Optional[UUID] = None  # Retry key; optional for older clients
-    position_code: Optional[str] = Field(default=None, max_length=100)  # Deprecated: ignored, generated server-side
-    org_unit: Optional[str] = Field(default=None, max_length=255)  # Deprecated: snapshot comes from the department
+    request_id: UUID | None = None  # Retry key; optional for older clients
+    position_code: str | None = Field(default=None, max_length=100)  # Deprecated: ignored, generated server-side
+    org_unit: str | None = Field(default=None, max_length=255)  # Deprecated: snapshot comes from the department
     jd_content: str = Field(..., max_length=100_000, description="Job Description text")
     jd_language_code: str = Field(default="en", pattern="^(vi|en)$")
-    application_deadline_at: Optional[datetime] = None
-    hiring_manager_user_id: Optional[UUID] = Field(
+    application_deadline_at: datetime | None = None
+    hiring_manager_user_id: UUID | None = Field(
         None,
         description="User ID of the Hiring Manager responsible for this position (will auto-assign HIRING_MANAGER role)"
     )
 
 
 class PositionUpdate(BaseSchema):
-    application_deadline_at: Optional[datetime] = None
-    job_family_id: Optional[UUID] = None
-    title: Optional[str] = None
-    status: Optional[PositionStatus] = None
-    work_location: Optional[str] = None
-    work_mode: Optional[str] = None
+    application_deadline_at: datetime | None = None
+    job_family_id: UUID | None = None
+    title: str | None = None
+    status: PositionStatus | None = None
+    work_location: str | None = None
+    work_mode: str | None = None
 
 
 class HiringManagerChange(BaseModel):
     hiring_manager_user_id: UUID
-    expected_assignments: List[str] = Field(max_length=100)
+    expected_assignments: list[str] = Field(max_length=100)
 
 
 class Position(PositionBase, TimestampMixin):
     position_id: UUID
-    department_id: Optional[UUID] = None
-    department_name: Optional[str] = None
-    department_code_format: Optional[str] = None
-    department_sequence: Optional[int] = None
+    department_id: UUID | None = None
+    department_name: str | None = None
+    department_code_format: str | None = None
+    department_sequence: int | None = None
     status: PositionStatus
     created_by: UUID
-    application_deadline_at: Optional[datetime] = None
-    opened_at: Optional[datetime] = None
-    closed_at: Optional[datetime] = None
+    application_deadline_at: datetime | None = None
+    opened_at: datetime | None = None
+    closed_at: datetime | None = None
 
 
 class PositionWithStats(Position):
@@ -83,7 +82,7 @@ class PositionWithStats(Position):
     in_review: int = 0
     shortlisted: int = 0
     criteria_approved: bool = False
-    criteria_status: Optional[str] = None  # Latest version, which can be newer than the approved version.
+    criteria_status: str | None = None  # Latest version, which can be newer than the approved version.
 
 
 class JDVersionCreate(BaseModel):

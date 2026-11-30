@@ -1,4 +1,3 @@
-from typing import List, Optional
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Request, status
@@ -20,7 +19,7 @@ class PositionAccessChecker:
             ...
     """
 
-    def __init__(self, required_roles: Optional[List[str]] = None, param_name: str = "position_id"):
+    def __init__(self, required_roles: list[str] | None = None, param_name: str = "position_id"):
         self.required_roles = required_roles
         self.param_name = param_name
 
@@ -72,8 +71,8 @@ def require_admin_role(current_user: dict = Depends(get_current_user)) -> dict:
 async def check_position_access(
     position_id: UUID,
     current_user: dict,
-    required_roles: Optional[List[str]] = None,
-    application_id: Optional[UUID] = None,
+    required_roles: list[str] | None = None,
+    application_id: UUID | None = None,
 ) -> str:
     """Check position access and return position_id (looked up from application_id if needed).
 

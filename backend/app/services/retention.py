@@ -40,7 +40,7 @@ class RetentionError(Exception):
 def application_opaque_id(application_id: str) -> str:
     """Stable non-reversible identifier for post-purge evidence records."""
     return hashlib.sha256(
-        f"vinuni-hra:application:{str(application_id).lower()}".encode("utf-8")
+        f"vinuni-hra:application:{str(application_id).lower()}".encode()
     ).hexdigest()
 
 

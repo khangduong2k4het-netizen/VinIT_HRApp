@@ -2,7 +2,7 @@ import hashlib
 import math
 import re
 import unicodedata
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Iterable
 
 from app.core.config import settings
 from app.schemas.criteria import CriteriaCategory, CriterionRating
@@ -87,9 +87,9 @@ class MatchingEngine:
 
     def calculate_criterion_weight(
         self,
-        criterion: Dict[str, Any],
-        all_criteria: List[Dict[str, Any]],
-        group_weights: Optional[Dict[str, float]] = None,
+        criterion: dict[str, Any],
+        all_criteria: list[dict[str, Any]],
+        group_weights: dict[str, float] | None = None,
     ) -> float:
         """Calculate effective weight for a criterion: group_total_weight * relative_weight_in_group"""
         group_weight = (group_weights.get(criterion["category"], 0.0) if group_weights is not None else (
@@ -106,11 +106,11 @@ class MatchingEngine:
 
     def calculate_assessment_scores(
         self,
-        criteria: List[Dict[str, Any]],
-        findings: List[Dict[str, Any]],
-        group_weights: Optional[Dict[str, float]] = None,
-        human_resolved: Optional[Iterable[str]] = None,
-    ) -> Tuple[Optional[float], float, str, List[Dict[str, Any]], bool]:
+        criteria: list[dict[str, Any]],
+        findings: list[dict[str, Any]],
+        group_weights: dict[str, float] | None = None,
+        human_resolved: Iterable[str] | None = None,
+    ) -> tuple[float | None, float, str, list[dict[str, Any]], bool]:
         """
         Calculate matching score, evidence coverage, and matching status.
         Returns: (score, coverage, matching_status, augmented_findings, needs_verification)
@@ -492,12 +492,12 @@ class MatchingEngine:
 
     def rank_applications(
         self,
-        applications_with_assessments: List[Dict[str, Any]],
-        criteria: List[Dict[str, Any]],
+        applications_with_assessments: list[dict[str, Any]],
+        criteria: list[dict[str, Any]],
         *,
-        ltr_scores: Dict[str, float] | None = None,
+        ltr_scores: dict[str, float] | None = None,
         ltr_mode: str = "OFF",
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """
         Rank applications within same position per policy:
         Priority 1: Match mandatory criteria (MEETS_MANDATORY > NEEDS_VERIFICATION > POSSIBLE_MISMATCH)
@@ -517,7 +517,7 @@ class MatchingEngine:
         mode = (ltr_mode or "OFF").upper()
         scores = ltr_scores or {}
 
-        def application_id(item: Dict[str, Any]) -> str:
+        def application_id(item: dict[str, Any]) -> str:
             return str(item.get("application_id") or item.get("id") or "")
 
         def sort_key(item):
@@ -578,8 +578,8 @@ class MatchingEngine:
 
     def detect_duplicates(
         self,
-        applications: List[Dict[str, Any]]
-    ) -> List[Tuple[str, str, float, str]]:
+        applications: list[dict[str, Any]]
+    ) -> list[tuple[str, str, float, str]]:
         """
         Detect potential duplicate applications within same position.
         Returns list of (app_id_1, app_id_2, confidence, signal_type)

@@ -20,7 +20,7 @@ Không gọi LLM, không đọc file CV: chỉ dùng dữ liệu đã nằm tron
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, Tuple
+from typing import Any
 
 from sqlalchemy import text
 
@@ -34,7 +34,7 @@ logger = get_logger(__name__)
 matching_engine = matching_module.matching_engine
 
 
-def _criteria_for_assessment(db, assessment_id: str) -> Tuple[list[dict], dict, str, str]:
+def _criteria_for_assessment(db, assessment_id: str) -> tuple[list[dict], dict, str, str]:
     """Tiêu chí của đúng phiên bản rubric mà assessment này dùng.
 
     Không lấy rubric mới nhất của vị trí: điểm phải tính trên bộ tiêu chí đã
@@ -125,7 +125,7 @@ def _findings_from_results(db, assessment_id: str) -> list[dict]:
     return findings
 
 
-def recompute_assessment(db, assessment_id: str) -> Dict[str, Any]:
+def recompute_assessment(db, assessment_id: str) -> dict[str, Any]:
     """Áp quyết định của HR và ghi lại điểm mới. Trả số liệu mới.
 
     Hàm này **có** ghi DB (trong transaction của caller) nhưng **không** commit:
@@ -255,7 +255,7 @@ def recompute_assessment(db, assessment_id: str) -> Dict[str, Any]:
     }
 
 
-def build_verdict_out(verdict: Dict[str, Any], recomputed: Dict[str, Any]) -> Dict[str, Any]:
+def build_verdict_out(verdict: dict[str, Any], recomputed: dict[str, Any]) -> dict[str, Any]:
     """Ghép dòng verdict vừa ghi với điểm mới, cho response của API."""
     return {
         "verdict_id": verdict["verdict_id"],

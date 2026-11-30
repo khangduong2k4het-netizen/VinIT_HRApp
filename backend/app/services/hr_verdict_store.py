@@ -28,7 +28,7 @@ assessment đó), nếu không sẽ sửa điểm của một lần chấm đã 
 """
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any
 
 from sqlalchemy import text
 
@@ -38,7 +38,7 @@ def latest_hr_verdicts(
     *,
     application_id: str,
     criteria_version_id: str,
-) -> Dict[str, Dict[str, Any]]:
+) -> dict[str, dict[str, Any]]:
     """Quyết định mới nhất của HR cho từng tiêu chí của một hồ sơ.
 
     ``criteria_version_id`` là phiên bản rubric mà assessment đang xét dùng —

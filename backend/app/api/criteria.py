@@ -1,6 +1,6 @@
 import json
 from decimal import Decimal
-from typing import List, Optional
+from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -85,7 +85,7 @@ _PENDING_FILL = {
 }
 
 
-def _schema_safe_spec(spec) -> tuple[Optional[dict], bool]:
+def _schema_safe_spec(spec) -> tuple[dict | None, bool]:
     """Chuẩn hoá ``spec`` cho vừa schema response. Trả ``(spec, threshold_pending)``.
 
     Vấn đề: ``requirement_spec`` lưu trong DB có thể **thiếu ngưỡng** — HR chọn
@@ -189,7 +189,7 @@ def _materialize_requirement_specs(db, criteria_version_id: str) -> int:
     return materialized
 
 
-@router.get("/position/{position_id}/versions", response_model=List[CriteriaVersion])
+@router.get("/position/{position_id}/versions", response_model=list[CriteriaVersion])
 async def list_criteria_versions(position_id: UUID, current_user: dict = Depends(get_current_user)):
     await check_position_access(position_id, current_user)
     db = SessionLocal()
