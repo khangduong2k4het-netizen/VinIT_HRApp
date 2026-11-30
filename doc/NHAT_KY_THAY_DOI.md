@@ -9,6 +9,45 @@ nhánh đang làm, (3) push lên nhánh đó. Nhánh chung duy nhất của dự
 `freebuff/1434fda45407dc1a68600843` (nhánh `feature/ux-finish-application` đã được
 bỏ; nội dung của nó nằm trọn trong nhánh chung).
 
+## 2026-11-30 — Máy phải được chấm lại khi HR đổi ý thành "vẫn chưa rõ"
+
+**Vấn đề.** `processor._human_decided_criterion_ids` vẫn tự viết câu SQL riêng, và câu đó hỏi
+"có dòng nào khác `UNCLEAR` không" chứ không hỏi "dòng **mới nhất** là gì". Hệ quả: một dòng
+`MATCH` cũ giữ tiêu chí trong danh sách "HR đã trả lời" vĩnh viễn. Khi HR đổi ý thành "vẫn
+chưa rõ" — đúng lúc cần máy thử lại bằng CV/nội dung mới — tiêu chí bị bỏ qua ở bước chấm,
+nên câu trả lời mới của HR không có tác dụng gì. Đây cũng là nguồn thứ hai lệch với
+`latest_hr_verdicts` (chỉ xét dòng mới nhất).
+
+**Sửa.** Hàm dẫn xuất thẳng từ `latest_hr_verdicts(application_id, criteria_version_id)`:
+giữ những tiêu chí có `decided_outcome` của **dòng mới nhất** khác `UNCLEAR`. Call site trong
+`_run_assessments` truyền `criteria_version_id` mà nó đã có (phiên bản rubric đang chấm).
+"Chưa rõ" vẫn là một câu trả lời (được tính vào độ phủ) — chỉ không còn là lý do khoá việc
+chấm lại. Docstring ghi rõ điều đó để lần sau không ai "tối ưu" ngược lại.
+
+**Test kiểm ngược được** (`test_assessment_recompute.py`, 14 test, không cần DB). FakeSession
+nay dựng cả `DISTINCT ON (criterion_id) … ORDER BY created_at DESC, verdict_id DESC` — mỗi
+tiêu chí đúng một dòng, là dòng **mới nhất**; thiếu phần này thì fake trả nhiều dòng và test
+không phân biệt được hai cách hiểu. Hai test mới: dòng mới nhất `UNCLEAR` sau một dòng
+`MATCH` ⇒ danh sách rỗng (máy được chấm lại); dòng mới nhất `MATCH` sau một dòng `UNCLEAR`
+⇒ vẫn `{c1}` (máy không được ghi đè).
+
+Kiểm ngược thật: tạm đưa hàm về câu SQL cũ ⇒ test đầu đỏ `assert {'c1'} == set()`; khôi phục
+⇒ 14 passed.
+
+**Kiểm đã chạy.** `TEST_DATABASE_URL=…55433/hra_agentx_test pytest backend/tests -q` →
+**1009 passed, 0 skipped** (PG 16.2 + pgvector 0.6.2 bundle `pgserver`; trước thay đổi: 1007).
+
+**Sự cố môi trường (ghi lại vì sẽ gặp lại).** Server PostgreSQL của lượt trước bị treo giữa
+chừng: các tiến trình còn lại ở trạng thái zombie nên `pg_ctl status` vẫn báo "running", và
+lần `pg_ctl start` sau đó chết vì `lock file "/tmp/pgsock/.s.PGSQL.55433.lock" already
+exists`. Phải xoá cả `/tmp/pgdata/postmaster.pid` lẫn socket lock rồi start lại. Lượt chạy
+đầu vì thế ra `824 passed, 184 errors` — lỗi kết nối, không phải test hỏng.
+
+**Chưa kiểm.** Chưa chạy e2e cho thay đổi này (nó không đụng giao diện); hành vi chỉ được
+kiểm bằng FakeSession, nên một sai khác SQL (tên cột, `DISTINCT ON` trên DB thật) chỉ lộ khi
+chạy qua PostgreSQL — lượt này mới chạy full suite chứ không có test riêng cho hàm này ở mức
+DB.
+
 ## 2026-11-30 — Gom hai truy vấn verdict về một nguồn: hồ sơ không còn quay lại "cần xác minh" cho việc HR đã trả lời
 
 **Vấn đề.** Hai đường đọc "quyết định mới nhất của HR cho từng tiêu chí" trả lời khác nhau

@@ -1180,32 +1180,31 @@ class ProcessingWorker:
             db, application_id=application_id, criteria_version_id=criteria_version_id)
 
     @staticmethod
-    def _human_decided_criterion_ids(db, application_id: str) -> set[str]:
-        """Tiêu chí của hồ sơ này đã có quyết định của HR trên phiên bản rubric hiện tại.
+    def _human_decided_criterion_ids(
+        db, application_id: str, criteria_version_id: str) -> set[str]:
+        """Tiêu chí mà quyết định **mới nhất** của HR không phải UNCLEAR.
 
-        Chỉ xét các quyết định mà chuỗi kết luận KHÔNG phải UNCLEAR: một HR ghi
-        "vẫn chưa rõ" không phải là người đã trả lời, và tiêu chí đó vẫn cần máy
-        thử lại khi có CV mới.
+        Dẫn xuất thẳng từ `latest_hr_verdicts` — cùng nguồn với bước áp verdict,
+        nên "tiêu chí nào không hỏi máy" và "tiêu chí nào áp lại quyết định"
+        không bao giờ lệch nhau.
 
-        Bản ghi cũ hơn (trước khi rubric đổi) không được tính: quyết định trên
-        một tiêu chí đã bị sửa hoặc xoá không còn nghĩa với bộ tiêu chí mới.
+        Phải xét dòng **mới nhất**, không phải "có dòng nào khác UNCLEAR":
+        trước đây một dòng MATCH cũ giữ tiêu chí trong danh sách "đã trả lời"
+        vĩnh viễn, nên khi HR đổi ý thành "vẫn chưa rõ", máy không bao giờ được
+        chấm lại và câu trả lời mới của HR không có tác dụng gì. "Chưa rõ" là
+        một câu trả lời (được tính vào độ phủ) nhưng không phải lý do để khoá
+        vĩnh viễn việc chấm lại khi có CV mới.
+
+        Bản ghi trên phiên bản rubric cũ không được tính: quyết định trên một
+        tiêu chí đã bị sửa hoặc xoá không còn nghĩa với bộ tiêu chí mới.
         """
-        rows = db.execute(text("""
-            SELECT DISTINCT c.criterion_id
-            FROM app_private.hr_criterion_verdicts v
-            JOIN app_private.criterion_assessment_results r ON r.result_id = v.result_id
-            JOIN app_private.assessment_runs ar ON ar.assessment_id = r.assessment_id
-            JOIN app_private.criteria_items c ON c.criterion_id = r.criterion_id
-            WHERE ar.application_id = :application_id
-              AND v.decided_outcome <> 'UNCLEAR'
-              AND ar.criteria_version_id = (
-                  SELECT criteria_version_id FROM app_private.criteria_versions
-                  WHERE position_id = ar.position_id AND status = 'APPROVED'
-                    AND jd_version_id = (SELECT jd_version_id FROM app_private.jd_versions
-                        WHERE position_id = ar.position_id ORDER BY version_number DESC LIMIT 1)
-                  ORDER BY version_number DESC LIMIT 1)
-        """), {"application_id": application_id}).mappings().all()
-        return {str(row["criterion_id"]) for row in rows}
+        return {
+            criterion_id
+            for criterion_id, verdict in latest_hr_verdicts(
+                db, application_id=application_id,
+                criteria_version_id=criteria_version_id).items()
+            if str(verdict.get("decided_outcome") or "").upper() != "UNCLEAR"
+        }
 
     def _run_assessments(self, operation_id: UUID, db):
         """Assess only the position explicitly associated with this operation."""
@@ -1467,7 +1466,8 @@ class ProcessingWorker:
                     #  * Không gửi đi thì không tốn token, không tốn thời gian, và
                     #    không phát sinh thêm một UNCLEAR mới để HR phải xử lý lại.
                     # Quyết định vẫn được đọc lại sau khi chấm, ở bước áp verdict.
-                    human_decided_ids = self._human_decided_criterion_ids(db, application_id)
+                    human_decided_ids = self._human_decided_criterion_ids(
+                        db, application_id, criteria_version_id)
                     unresolved_criteria = [
                         criterion for criterion in criteria_items
                         if str(criterion.get("criterion_id")) in unresolved_ids

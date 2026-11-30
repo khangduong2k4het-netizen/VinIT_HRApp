@@ -68,9 +68,19 @@ class FakeSession:
         test sẽ xanh với cả bản đã sửa lẫn bản chưa sửa.
         """
         if "criteria_version_id" in (params or {}):
-            return list(self.verdict_rows)
-        current = {str(row["result_id"]) for row in self.findings_rows}
-        return [row for row in self.verdict_rows if str(row["result_id"]) in current]
+            rows = list(self.verdict_rows)
+        else:
+            current = {str(row["result_id"]) for row in self.findings_rows}
+            rows = [row for row in self.verdict_rows if str(row["result_id"]) in current]
+        # `DISTINCT ON (criterion_id) … ORDER BY created_at DESC, verdict_id DESC`:
+        # mỗi tiêu chí chỉ có một dòng, và đó là dòng MỚI NHẤT. Không dựng đúng
+        # phần này thì fake trả về nhiều dòng cho một tiêu chí và test không còn
+        # phân biệt được "có dòng cũ khác UNCLEAR" với "dòng mới nhất khác UNCLEAR".
+        rows.sort(key=lambda row: (str(row["criterion_id"]),
+                                   str(row["created_at"]),
+                                   str(row["verdict_id"])))
+        latest = {str(row["criterion_id"]): row for row in rows}
+        return list(latest.values())
 
     def statements(self, needle):
         return [(sql, params) for sql, params in self.executed if needle in sql]
@@ -228,6 +238,39 @@ def test_a_verdict_recorded_on_an_earlier_assessment_never_writes_that_assessmen
 
     updates = db.statements("UPDATE app_private.criterion_assessment_results")
     assert [params["result_id"] for _, params in updates] == ["r1"]
+
+
+def test_a_later_unclear_answer_lets_the_machine_ask_again():
+    """HR đổi ý thành "vẫn chưa rõ" ⇒ tiêu chí phải được máy chấm lại.
+
+    Câu cũ chỉ hỏi "có dòng nào khác UNCLEAR không", nên một dòng MATCH cũ giữ
+    tiêu chí trong danh sách "đã trả lời" mãi mãi: máy không bao giờ chấm lại
+    và câu trả lời mới của HR không có tác dụng gì.
+    """
+    from app.workers.processor import ProcessingWorker
+
+    db = FakeSession(CRITERIA_ROWS, FINDINGS_ROWS, [
+        _verdict(result_id="r1", verdict_id="v1", decided_outcome="MATCH",
+                 created_at="2026-01-01T00:00:00Z"),
+        _verdict(result_id="r1", verdict_id="v2", decided_outcome="UNCLEAR",
+                 comment="CV không nêu Docker", created_at="2026-02-01T00:00:00Z"),
+    ])
+
+    assert ProcessingWorker._human_decided_criterion_ids(db, "app-1", "cv-1") == set()
+
+
+def test_a_latest_answer_other_than_unclear_still_keeps_the_machine_away():
+    """Chiều ngược lại: HR vừa xác nhận thì máy vẫn không được chấm lại."""
+    from app.workers.processor import ProcessingWorker
+
+    db = FakeSession(CRITERIA_ROWS, FINDINGS_ROWS, [
+        _verdict(result_id="r1", verdict_id="v1", decided_outcome="UNCLEAR",
+                 created_at="2026-01-01T00:00:00Z"),
+        _verdict(result_id="r1", verdict_id="v2", decided_outcome="MATCH",
+                 created_at="2026-02-01T00:00:00Z"),
+    ])
+
+    assert ProcessingWorker._human_decided_criterion_ids(db, "app-1", "cv-1") == {"c1"}
 
 
 def test_the_worker_and_the_recompute_read_the_same_verdicts():
