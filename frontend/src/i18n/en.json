@@ -1564,6 +1564,7 @@
   "Xác minh nốt {0} tiêu chí còn lại để hồ sơ rời hàng đợi \"Cần xác minh\".": "Verify the remaining {0} criteria for the application to leave the \"Needs verification\" queue.",
   "HR": "HR",
   "Đã kiểm và xác nhận — không cần làm gì thêm": "Checked and confirmed — nothing left to do",
+  "HR đã ra kết luận cho tiêu chí này — không cần kiểm tra lại": "HR has decided this criterion — no need to check again",
   "Bạn đã đánh dấu trích dẫn này sai — cần xem lại cách đánh giá": "You flagged this quote as wrong — the verdict needs another look",
   "Máy tìm không thấy trích dẫn trong CV — kiểm tra thủ công trước khi kết luận": "The engine could not find this quote in the CV — check by hand before concluding",
   "CV không nêu tiêu chí này — cần hỏi thêm khi phỏng vấn": "The CV does not cover this criterion — ask about it in the interview",
