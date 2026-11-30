@@ -2132,5 +2132,6 @@
   "Độ phủ trung bình": "Average coverage",
   "Tiêu chí chưa rõ": "Unclear criteria",
   "Tiêu chí do RULE và do LLM quyết định": "Criteria decided by RULE and by LLM",
-  "Trung bình mỗi assessment. LLM fallback tăng nghĩa là rule không phủ được rubric, kèm chi phí và độ trễ.": "Average per assessment. More LLM fallback means the rules do not cover the rubric, with added cost and latency."
+  "Trung bình mỗi assessment. LLM fallback tăng nghĩa là rule không phủ được rubric, kèm chi phí và độ trễ.": "Average per assessment. More LLM fallback means the rules do not cover the rubric, with added cost and latency.",
+  "Mở trace trong Langfuse": "Open trace in Langfuse"
 }
