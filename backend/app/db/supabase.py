@@ -8,7 +8,7 @@ from app.core.logging import get_logger
 logger = get_logger(__name__)
 
 
-@lru_cache()
+@lru_cache
 def get_supabase_client() -> Client | None:
     """Get Supabase client using service role key (for backend/worker operations).
     Returns None if Supabase is not configured.

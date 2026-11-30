@@ -84,7 +84,7 @@ async def rerank(endpoint: str, api_key: str, query: str, chunks: list[dict]) ->
             )
             response.raise_for_status()
             data = response.json()
-    except (httpx.HTTPError, ValueError, asyncio.TimeoutError) as exc:
+    except (TimeoutError, httpx.HTTPError, ValueError) as exc:
         raise RerankerError(f'Reranker request failed: {type(exc).__name__}') from None
     result = data.get('result') if isinstance(data, dict) and data.get('success') is True else None
     rows = result.get('response') if isinstance(result, dict) else None

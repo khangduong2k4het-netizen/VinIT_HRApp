@@ -504,7 +504,11 @@ class ProcessingWorker:
         """), {"operation_id": str(operation_id)})
         batch_row = batch_result.fetchone()
         if not batch_row:
-            raise Exception(f"No batch found for operation {operation_id}")
+            # RuntimeError chứ không phải Exception trần: nơi bắt dùng
+            # `except Exception` vẫn bắt được (hành vi không đổi), nhưng khi đọc
+            # log hay traceback thì biết ngay đây là lỗi trạng thái, không phải
+            # lỗi lập trình.
+            raise RuntimeError(f"No batch found for operation {operation_id}")
 
         batch_id, position_id = batch_row
 
@@ -988,7 +992,11 @@ class ProcessingWorker:
                 try:
                     cached_vectors[(str(row["chunk_id"]), str(row["chunk_text_sha256"]))] = (
                         parse_vector_literal(row["embedding_text"]))
-                except Exception:
+                except Exception as exc:
+                    # Bỏ qua được: chunk này sẽ được nhúng lại thay vì dùng cache
+                    # sai. Nhưng im lặng thì mất dấu vì sao cache hỏng dần.
+                    logger.warning("cached embedding unparseable; re-embedding chunk",
+                                   error_type=type(exc).__name__)
                     continue
         except Exception as exc:
             pg_available = False

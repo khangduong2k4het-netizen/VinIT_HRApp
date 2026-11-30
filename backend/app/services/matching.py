@@ -395,7 +395,7 @@ class MatchingEngine:
         # nhận ra đoạn CV mà mô hình đang nói tới.
         if len(parts) >= 2:
             for width in (3, 2):
-                for start_index in range(0, len(parts) - width + 1):
+                for start_index in range(len(parts) - width + 1):
                     fragment = " ".join(parts[start_index:start_index + width])
                     if len(fragment) < self.MIN_TOLERANT_QUOTE_CHARS:
                         continue
@@ -452,7 +452,7 @@ class MatchingEngine:
             # trích từ CV nên token đầu gần như luôn trùng. Với CV 3000 từ, phép
             # lọc này bỏ được phần lớn cửa sổ và giữ chi phí ở mức mili-giây
             # thay vì nửa giây mỗi lần kiểm.
-            for offset in range(0, len(cv_tokens) - width + 1):
+            for offset in range(len(cv_tokens) - width + 1):
                 if cv_tokens[offset][0] not in needle_set:
                     continue
                 window = cv_tokens[offset:offset + width]

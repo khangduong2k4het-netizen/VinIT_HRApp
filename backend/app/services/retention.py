@@ -26,6 +26,7 @@ from typing import Any
 from sqlalchemy import text
 
 from app.core.config import settings
+from app.core.logging import get_logger
 from app.db.database import SessionLocal
 
 RETENTION_CONFIRM_PERMISSIONS = ("CONFIRM_DELETION", "RETENTION_CONFIRM")
@@ -36,6 +37,7 @@ class RetentionError(Exception):
         super().__init__(detail)
         self.detail = detail
         self.status_code = status_code
+logger = get_logger(__name__)
 
 
 def application_opaque_id(application_id: str) -> str:
@@ -475,7 +477,11 @@ def _mark_recovery_required(case: dict, job_id: str, actor_user_id: str, error_t
                                                "policy_version": case.get("policy_version"),
                                                "error_type": error_type, "recovery_required": True})
             db.commit()
-    except Exception:
+    except Exception as exc:
+        # "Best effort" không có nghĩa là im lặng: khi chính bước ghi chẩn đoán
+        # hỏng, case sẽ kẹt ở PROCESSING mà không ai biết vì sao.
+        logger.warning("retention recovery diagnostic not recorded",
+                       error_type=type(exc).__name__, job_id=job_id)
         db.rollback()
     finally:
         db.close()

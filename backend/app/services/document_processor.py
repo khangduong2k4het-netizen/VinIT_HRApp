@@ -27,7 +27,12 @@ def _ocr_languages() -> str:
         return _OCR_LANG_CACHE
     try:
         available = set(pytesseract.get_languages(config=""))
-    except Exception:
+    except Exception as exc:
+        # Hạ cấp có chủ ý (xem docstring), nhưng KHÔNG được im lặng: thiếu gói
+        # `vie` nghĩa là CV tiếng Việt sẽ ra chữ mất dấu và vẫn bị đem đi chấm.
+        # Log để người vận hành biết chất lượng OCR đang giảm.
+        logger.warning("Tesseract language probe failed; OCR falls back to English",
+                       error_type=type(exc).__name__)
         available = set()
     if "vie" in available:
         _OCR_LANG_CACHE = "vie+eng"

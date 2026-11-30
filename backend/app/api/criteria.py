@@ -1,6 +1,5 @@
 import json
 from decimal import Decimal
-from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -815,7 +814,7 @@ async def discard_draft_criteria(criteria_version_id: UUID, current_user: dict =
         db.close()
 
 
-@router.get("/position/{position_id}/approved", response_model=Optional[CriteriaVersion])
+@router.get("/position/{position_id}/approved", response_model=CriteriaVersion | None)
 async def get_latest_approved_criteria(position_id: UUID, current_user: dict = Depends(get_current_user)):
     await check_position_access(position_id, current_user)
     db = SessionLocal()
