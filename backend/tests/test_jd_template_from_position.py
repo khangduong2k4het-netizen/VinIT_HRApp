@@ -15,7 +15,7 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import text
-from test_phase1_integration import client as client  # noqa: F401
+from test_phase1_integration import client as client
 from test_phase1_integration import seed as seed
 
 from app.db.database import engine

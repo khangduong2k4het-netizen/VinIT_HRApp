@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -120,8 +120,8 @@ async def create_shortlist_share(request: CreateShortlistShareRequest, current_u
         """), {"position_id": position_id, "user_id": user_id, "recipient": recipient,
                 "note": request.note, "allow_cv_view": request.allow_cv_view}).scalar_one()
         from app.api.scorecards import three_business_days
-        due = request.due_at or three_business_days(datetime.now(timezone.utc))
-        if due <= datetime.now(timezone.utc):
+        due = request.due_at or three_business_days(datetime.now(UTC))
+        if due <= datetime.now(UTC):
             raise HTTPException(status_code=400, detail="Hạn phản hồi phải ở tương lai")
         for app_id in ids:
             item_id = db.execute(text("""

@@ -63,7 +63,7 @@ def load_settings(db) -> dict[str, int]:
         rows = db.execute(
             text("SELECT setting_key, value_int FROM app_private.app_settings")
         ).all()
-    except Exception:  # noqa: BLE001 - a missing table must not break a read path
+    except Exception:
         return values
     for key, value in rows:
         spec = SETTINGS.get(key)

@@ -568,7 +568,7 @@ def delete_documents_from_storage(
     if originals or extracted_paths:
         try:
             direct = delete_storage_objects(originals, extracted_paths)
-        except Exception as exc:  # noqa: BLE001 - không lộ path/secret
+        except Exception as exc:
             direct = {"skipped": False, "error": True}
             direct_error = str(getattr(exc, "detail", "Không xoá được file trên Storage"))
 

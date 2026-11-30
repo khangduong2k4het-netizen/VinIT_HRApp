@@ -9,7 +9,7 @@ per-criterion evidence strength remain separate concepts.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 COVERAGE_THRESHOLD = 0.7
@@ -185,7 +185,7 @@ def _sort_moment(value: Any) -> tuple[int, float]:
     if not isinstance(value, datetime):
         return (1, 0.0)
     if value.tzinfo is None:
-        value = value.replace(tzinfo=timezone.utc)
+        value = value.replace(tzinfo=UTC)
     return (0, value.timestamp())
 
 
@@ -250,10 +250,10 @@ def _age_days(created_at: Any, now: datetime | None = None) -> int | None:
     if not isinstance(created_at, datetime):
         return None
     if created_at.tzinfo is None:
-        created_at = created_at.replace(tzinfo=timezone.utc)
-    reference = now or datetime.now(timezone.utc)
+        created_at = created_at.replace(tzinfo=UTC)
+    reference = now or datetime.now(UTC)
     if reference.tzinfo is None:
-        reference = reference.replace(tzinfo=timezone.utc)
+        reference = reference.replace(tzinfo=UTC)
     elapsed = (reference - created_at).days
     return elapsed if elapsed >= 0 else None
 
@@ -270,7 +270,7 @@ def _iso_datetime(value: Any) -> str | None:
     """Serialise a deadline for the client, defaulting naive values to UTC."""
     if isinstance(value, datetime):
         if value.tzinfo is None:
-            value = value.replace(tzinfo=timezone.utc)
+            value = value.replace(tzinfo=UTC)
         return value.isoformat()
     return None
 
@@ -287,13 +287,13 @@ def _deadline_moment(deadline_at: Any) -> datetime | None:
     if not isinstance(deadline_at, datetime):
         return None
     if deadline_at.tzinfo is None:
-        deadline_at = deadline_at.replace(tzinfo=timezone.utc)
+        deadline_at = deadline_at.replace(tzinfo=UTC)
     return deadline_at
 
 
 def _reference_now(now: datetime | None) -> datetime:
-    reference = now or datetime.now(timezone.utc)
-    return reference if reference.tzinfo else reference.replace(tzinfo=timezone.utc)
+    reference = now or datetime.now(UTC)
+    return reference if reference.tzinfo else reference.replace(tzinfo=UTC)
 
 
 def deadline_is_passed(deadline_at: Any, now: datetime | None = None) -> bool:

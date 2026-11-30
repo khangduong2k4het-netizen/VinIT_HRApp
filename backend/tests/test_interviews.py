@@ -13,7 +13,7 @@ sung**. Không endpoint nào ở đây đổi trạng thái hồ sơ, và không
 phải có lịch mới chuyển được trạng thái.
 """
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -28,7 +28,7 @@ SOURCE = (BACKEND / "app" / "api" / "interviews.py").read_text()
 MIGRATION = (BACKEND.parent / "supabase" / "migrations" / "00039_interviews.sql").read_text()
 API_INIT = (BACKEND / "app" / "api" / "__init__.py").read_text()
 
-T0 = datetime(2026, 12, 1, 7, 0, tzinfo=timezone.utc)   # 14:00 giờ Việt Nam
+T0 = datetime(2026, 12, 1, 7, 0, tzinfo=UTC)   # 14:00 giờ Việt Nam
 
 
 # ---------------------------------------------------------------------------

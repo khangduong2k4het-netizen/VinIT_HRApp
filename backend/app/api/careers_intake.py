@@ -3,7 +3,7 @@ import hashlib
 import json
 import os
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from email_validator import EmailNotValidError, validate_email
@@ -193,7 +193,7 @@ def _commit_intake(pos, req, digest, path, name, email, phone, filename, data, m
         # hồ sơ. Máy chủ tự sinh token ngẫu nhiên khi không có (không bao giờ
         # trả token đó ra ngoài), để mỗi dòng consent giữ được tính duy nhất.
         if source == 'CAREERS':
-            expiry = datetime.now(timezone.utc) + timedelta(days=RETENTION_DAYS)
+            expiry = datetime.now(UTC) + timedelta(days=RETENTION_DAYS)
             create_consent(db, application_id=str(application), notice_version=CONSENT_NOTICE,
                            consent_expires_at=expiry, retention_expires_at=expiry,
                            withdrawal_token=pool_token or None)

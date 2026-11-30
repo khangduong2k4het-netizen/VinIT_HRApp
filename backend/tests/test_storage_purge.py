@@ -4,7 +4,7 @@ Logic dễ sai nhất không phải "xoá" mà là **phân biệt file với th�
 kê, và **không xoá file vừa upload**. Hai chỗ đó được test ở đây bằng một
 Storage giả, không cần Supabase thật.
 """
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from app.services import storage_purge as sp
 
@@ -152,7 +152,7 @@ def test_extracted_pages_json_counts_as_needed(monkeypatch):
 
 def test_fresh_files_are_spared(monkeypatch):
     """File vừa tạo có thể đang upload — không được xoá."""
-    recent = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+    recent = (datetime.now(UTC) - timedelta(minutes=1)).isoformat()
     _install(monkeypatch, {
         "cv-originals": {"o": {"a": {"uploading.docx": {FILE: True, "created_at": recent}}}},
         "cv-extracted-text": {},
@@ -163,7 +163,7 @@ def test_fresh_files_are_spared(monkeypatch):
 
 
 def test_old_orphans_are_deleted(monkeypatch):
-    old = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat()
+    old = (datetime.now(UTC) - timedelta(hours=2)).isoformat()
     _install(monkeypatch, {
         "cv-originals": {"o": {"a": {"old-orphan.docx": {FILE: True, "created_at": old}}}},
         "cv-extracted-text": {},

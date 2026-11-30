@@ -22,7 +22,7 @@ Ba chốt an toàn:
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import text
@@ -73,7 +73,7 @@ def list_bucket_files(bucket: str) -> list[dict[str, Any]]:
             )
         try:
             entries = proxy.list(prefix, {"limit": 1000, "offset": 0})
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             # Lỗi mạng/HTTP của SDK phải thành "không đối soát được", KHÔNG lan
             # ra thành 500 và tuyệt đối không được coi là "bucket rỗng".
             raise StoragePurgeError(
@@ -103,11 +103,11 @@ def _parse_created(value: Any) -> datetime | None:
     if not value:
         return None
     if isinstance(value, datetime):
-        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+        return value if value.tzinfo else value.replace(tzinfo=UTC)
     try:
         text = str(value).replace("Z", "+00:00")
         parsed = datetime.fromisoformat(text)
-        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
     except ValueError:
         return None
 
@@ -172,7 +172,7 @@ def sweep_orphans(db, *, dry_run: bool = False) -> dict[str, Any]:
     except StoragePurgeError as exc:
         return {"swept": False, "reason": str(exc)}
 
-    cutoff = datetime.now(timezone.utc) - timedelta(seconds=MIN_AGE_SECONDS)
+    cutoff = datetime.now(UTC) - timedelta(seconds=MIN_AGE_SECONDS)
     result: dict[str, Any] = {"swept": True, "buckets": [], "deleted": 0, "kept_fresh": 0}
 
     for bucket, keep in known.items():
@@ -222,7 +222,7 @@ def sweep_orphans(db, *, dry_run: bool = False) -> dict[str, Any]:
             try:
                 client.storage.from_(bucket).remove(chunk)
                 deleted += len(chunk)
-            except Exception as exc:  # noqa: BLE001 - không lộ path ra response
+            except Exception as exc:
                 logger.error(
                     "Không xoá được file mồ côi", bucket=bucket,
                     error_type=type(exc).__name__, count=len(chunk),

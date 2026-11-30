@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 import pytest
 
@@ -33,11 +33,11 @@ def test_application_opaque_id_is_stable_and_not_the_application_id():
 
 
 def test_add_months_handles_year_rollover_and_short_months():
-    assert add_months(datetime(2025, 1, 31, tzinfo=timezone.utc), 1) == datetime(
-        2025, 2, 28, tzinfo=timezone.utc
+    assert add_months(datetime(2025, 1, 31, tzinfo=UTC), 1) == datetime(
+        2025, 2, 28, tzinfo=UTC
     )
-    assert add_months(datetime(2025, 12, 15, tzinfo=timezone.utc), 12) == datetime(
-        2026, 12, 15, tzinfo=timezone.utc
+    assert add_months(datetime(2025, 12, 15, tzinfo=UTC), 12) == datetime(
+        2026, 12, 15, tzinfo=UTC
     )
 
 
@@ -109,12 +109,12 @@ def test_supabase_storage_errors_are_sanitised(monkeypatch):
 
 @pytest.mark.parametrize("status,closed", [
     ("OPEN", None),
-    ("CLOSED", datetime(2024, 1, 2, tzinfo=timezone.utc)),
+    ("CLOSED", datetime(2024, 1, 2, tzinfo=UTC)),
     ("CLOSED", None),
 ])
 def test_original_closure_guard_rejects_changed_position(status, closed):
     from app.services.retention import _require_original_closure
-    case = {"position_closed_at": datetime(2024, 1, 1, tzinfo=timezone.utc)}
+    case = {"position_closed_at": datetime(2024, 1, 1, tzinfo=UTC)}
     with pytest.raises(RetentionError) as exc:
         _require_original_closure(case, {"status": status, "closed_at": closed})
     assert exc.value.status_code == 409
@@ -124,7 +124,7 @@ def test_original_closure_guard_accepts_same_instant():
     from datetime import timedelta
 
     from app.services.retention import _require_original_closure
-    original = datetime(2024, 1, 1, tzinfo=timezone.utc)
+    original = datetime(2024, 1, 1, tzinfo=UTC)
     _require_original_closure({"position_closed_at": original}, {"status": "CLOSED", "closed_at": original.astimezone(timezone(timedelta(hours=7)))})
 
 

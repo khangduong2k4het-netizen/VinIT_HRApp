@@ -1,11 +1,12 @@
 """Generate and inspect synthetic MIME; optionally write a fixture, never connects to Gmail."""
 import argparse
-from email.message import EmailMessage
 import io
 import json
+from email.message import EmailMessage
 from pathlib import Path
 
 from docx import Document
+
 from app.services.email_demo import inspect_synthetic_email
 
 

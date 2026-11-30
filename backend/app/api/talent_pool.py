@@ -1,5 +1,5 @@
 """Separate consent withdrawal and authorized, non-ranking rediscovery."""
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -89,7 +89,7 @@ def scan(response: Response, target_position_id: UUID, source_position_id: UUID,
                   WHERE d.application_id=a.application_id AND d.document_type='CV' AND d.file_processing_status='COMPLETED')
             ORDER BY a.application_id LIMIT :limit FOR SHARE OF c, a"""),
             {'source': source, 'cursor': str(cursor) if cursor else None, 'limit': limit + 1}).mappings().all()
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         # Keep the cursor based on scanned rows even if a consent expires
         # while this request is running; otherwise eligible later rows vanish.
         scanned = rows[:limit]

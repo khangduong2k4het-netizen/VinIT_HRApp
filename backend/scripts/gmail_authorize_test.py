@@ -6,9 +6,9 @@ code, client JSON or token file into chat, logs or Git.
 import argparse
 import logging
 import os
-from pathlib import Path
 import stat
 import sys
+from pathlib import Path
 
 from gmail_readonly_smoke import REPO_ROOT, SCOPE, validate_client_file
 

@@ -56,3 +56,25 @@ include = ["app*"]
 
 [tool.pytest.ini_options]
 asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff.lint]
+# Bộ rule CI thực thi. Chọn theo tiêu chí "đã thực sự tìm ra bug trong repo này",
+# không phải cho đủ bộ — xem ghi chú trong .github/workflows/ci.yml.
+extend-select = ["B023", "PLR0124", "PLW0602"]
+
+# RUF100 KHÔNG bật: nó xoá `# noqa` mà nó cho là thừa, kể cả `noqa` do chính
+# người viết đặt để đánh dấu chủ ý (ví dụ PLR0124 cho NaN, PLW0602 cho global
+# chỉ-đọc). Đã xảy ra thật: chạy `--fix` với RUF100 xoá mất dấu ở hai chỗ, và
+# lần lint sau báo lỗi lại. Một rule tự phá dấu chủ ý thì không nên chạy tự động.
+
+[tool.ruff.lint.per-file-ignores]
+# B008: `func(arg=Depends(...))` trong default argument là CÁCH VIẾT CHUẨN của
+# FastAPI để khai báo dependency injection. 167 chỗ trong repo đều là
+# Depends/Query/Form/File. Báo lỗi ở đây là báo nhầm thiết kế framework, không
+# phải phát hiện bug.
+"app/**" = ["B008"]
+# RUF100: các script CLI cố ý đặt `# noqa: E402` trên import nằm sau mã khởi tạo
+# (`sys.path`, biến môi trường). E402 không nằm trong bộ rule đang bật nên ruff
+# coi noqa đó là thừa và muốn xoá — nhưng xoá đi thì script mất dấu "import này
+# cố ý đặt ở đây", và lần sau ai đó sort import sẽ làm hỏng thứ tự khởi tạo.
+"scripts/**" = ["RUF100"]

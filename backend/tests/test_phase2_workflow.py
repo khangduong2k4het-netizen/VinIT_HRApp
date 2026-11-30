@@ -1,6 +1,6 @@
 """Phase 2 tests use only disposable PostgreSQL and synthetic fixtures."""
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import text
@@ -95,7 +95,7 @@ def test_scorecard_share_submit_reopen_revoke(client,seed):
 
 
 def test_three_business_days_excludes_weekends():
-    assert three_business_days(datetime(2026,11,6,12,tzinfo=timezone.utc)) == datetime(2026,11,11,12,tzinfo=timezone.utc)
+    assert three_business_days(datetime(2026,11,6,12,tzinfo=UTC)) == datetime(2026,11,11,12,tzinfo=UTC)
 
 
 def test_snapshot_missing_and_legacy_share(client, seed):
@@ -145,7 +145,7 @@ def test_direct_approval_after_template_apply(client, seed):
 
 def test_business_day_uses_vietnam_weekday():
     # Friday 18:30 UTC is already Saturday in Vietnam.
-    assert three_business_days(datetime(2026, 11, 6, 18, 30, tzinfo=timezone.utc)) == datetime(2026, 11, 10, 18, 30, tzinfo=timezone.utc)
+    assert three_business_days(datetime(2026, 11, 6, 18, 30, tzinfo=UTC)) == datetime(2026, 11, 10, 18, 30, tzinfo=UTC)
 
 
 def test_scorecard_revoked_after_hm_change_and_retention_cascade(client, seed):

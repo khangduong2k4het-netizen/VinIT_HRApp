@@ -2065,8 +2065,8 @@ def test_duplicate_signal_read_is_hr_only_and_position_scoped(client, seed):
 
 
 def test_retention_recovery_after_partial_storage_failure(client, seed, monkeypatch, tmp_path):
-    from app.services import retention
     from app.core.config import settings
+    from app.services import retention
     monkeypatch.setattr(settings, "STORAGE_BACKEND", "local")
     monkeypatch.setattr(settings, "LOCAL_STORAGE_PATH", str(tmp_path))
     case = _due_retention_case(client, seed, confirm=True)

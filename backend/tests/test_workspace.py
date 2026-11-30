@@ -364,9 +364,9 @@ def test_queue_counts_match_the_ranking_page_dataset():
 
 # --- R5 mức B: hạn ứng tuyển và tuổi hồ sơ -------------------------------------
 # Giờ được bơm cố định để test không phụ thuộc ngày chạy.
-from datetime import datetime, timedelta, timezone  # noqa: E402
+from datetime import UTC, datetime, timedelta
 
-from app.services.workspace import (  # noqa: E402
+from app.services.workspace import (
     DEADLINE_SOON_DAYS,
     WAITING_ATTENTION_DAYS,
     deadline_days_left,
@@ -374,7 +374,7 @@ from app.services.workspace import (  # noqa: E402
     summarize_waiting,
 )
 
-NOW = datetime(2026, 11, 19, 9, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 19, 9, 0, tzinfo=UTC)
 
 
 def _queue(deadline_at, *, status="OPEN", approved=True, criteria_status="APPROVED", now=NOW):
@@ -483,7 +483,7 @@ def test_waiting_age_is_none_when_nothing_has_a_timestamp():
 
 
 # --- KPI "Vị trí đang mở": quá hạn thì không còn là đang mở ---------------------
-from app.api.dashboard import build_dashboard  # noqa: E402  (import sau các test ở trên là chủ đích)
+from app.api.dashboard import build_dashboard
 
 
 def _kpi(positions):

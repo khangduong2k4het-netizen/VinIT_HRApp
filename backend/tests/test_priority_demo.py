@@ -1,5 +1,5 @@
 """Synthetic-only pure tests; no mailbox or candidate data."""
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
 
 from app.services.email_demo import inspect_synthetic_email
@@ -25,7 +25,7 @@ def test_offline_email_routing_and_ambiguity():
 
 
 def test_pool_synthetic_gate_requires_consent_retention_and_no_deletion():
-    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    now = datetime(2026, 1, 1, tzinfo=UTC)
     future = now + timedelta(days=1)
     def make(**kwargs):
         return SyntheticEligibility(**({'opted_in': True, 'withdrawn': False, 'consent_expires_at': future, 'retention_expires_at': future, 'deletion_pending': False} | kwargs))

@@ -1,5 +1,6 @@
 """Synthetic, offline JD import tests; never access external networks."""
 import io
+from datetime import UTC
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -168,7 +169,7 @@ def test_position_contract_language_defaults_and_jd_required():
 
 @pytest.mark.asyncio
 async def test_create_position_saves_first_jd_language_and_deadline_atomically(monkeypatch):
-    from datetime import datetime, timezone
+    from datetime import datetime
     from uuid import uuid4
 
     from app.api import positions
@@ -198,7 +199,7 @@ async def test_create_position_saves_first_jd_language_and_deadline_atomically(m
     db = Db()
     monkeypatch.setattr(positions, 'SessionLocal', lambda: db)
     monkeypatch.setattr(positions, 'next_position_code', lambda *_: ('REQ-IT-001', 1))
-    deadline = datetime(2030, 1, 1, tzinfo=timezone.utc)
+    deadline = datetime(2030, 1, 1, tzinfo=UTC)
     # `jd_language_code` vẫn được gửi (client cũ) nhưng bị BỎ QUA: ngôn ngữ suy
     # ra từ nội dung. Ở đây nội dung là JD tiếng Việt thật nên kết quả phải 'vi'.
     jd_text = ('Kỹ sư phần mềm Backend. Yêu cầu 5 năm kinh nghiệm với Python và '

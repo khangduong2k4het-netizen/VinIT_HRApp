@@ -1,14 +1,9 @@
 """Seed only an empty local disposable careers demo DB. Never truncate anything."""
+import hashlib
 import os
 from pathlib import Path
-import hashlib
 from uuid import uuid4
 
-from sqlalchemy import text
-from psycopg2.extensions import parse_dsn
-from app.api.careers_demo import require_demo
-from app.core.config import settings
-from app.db.database import engine
 from careers_demo_support import (
     DEMO_CANDIDATE_EMAIL,
     DEMO_CANDIDATE_NAME,
@@ -19,6 +14,12 @@ from careers_demo_support import (
     TARGET_ID,
     synthetic_cv,
 )
+from psycopg2.extensions import parse_dsn
+from sqlalchemy import text
+
+from app.api.careers_demo import require_demo
+from app.core.config import settings
+from app.db.database import engine
 
 
 def main():

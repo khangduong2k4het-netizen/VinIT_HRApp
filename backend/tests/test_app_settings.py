@@ -1,5 +1,5 @@
 """HR thresholds: validation, defaults and how they reach the work queue."""
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -18,7 +18,7 @@ from app.services.workspace import (
     summarize_waiting,
 )
 
-NOW = datetime(2026, 11, 19, 9, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 19, 9, 0, tzinfo=UTC)
 
 
 class FakeDB:

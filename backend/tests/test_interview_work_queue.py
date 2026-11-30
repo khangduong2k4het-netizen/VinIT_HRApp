@@ -8,7 +8,7 @@ Hai con số, và ba cách chúng có thể sai:
    không hiện trong việc hôm nay, đúng lúc HR cần thấy nhất.
 3. Đếm phiếu đã nộp là quá hạn → nhắc mãi một việc đã xong.
 """
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from app.services.workspace import summarize_interview_work
@@ -16,7 +16,7 @@ from app.services.workspace import summarize_interview_work
 BACKEND = Path(__file__).resolve().parents[1]
 DASHBOARD = (BACKEND / "app" / "api" / "dashboard.py").read_text()
 
-NOW = datetime(2026, 12, 8, 3, 0, tzinfo=timezone.utc)   # 10:00 giờ Việt Nam
+NOW = datetime(2026, 12, 8, 3, 0, tzinfo=UTC)   # 10:00 giờ Việt Nam
 
 
 def row(**kwargs):
@@ -36,13 +36,13 @@ def test_today_is_vietnam_time_not_utc():
     Tính theo UTC thì buổi sáng sớm này bị xếp vào hôm qua và biến mất khỏi
     "việc hôm nay" — đúng buổi HR dễ quên nhất.
     """
-    early_morning_vn = datetime(2026, 12, 7, 23, 0, tzinfo=timezone.utc)  # 06:00 ngày 8/12 VN
+    early_morning_vn = datetime(2026, 12, 7, 23, 0, tzinfo=UTC)  # 06:00 ngày 8/12 VN
     result = summarize_interview_work([row(starts_at=early_morning_vn)], now=NOW)
     assert result["interviews_today"] == 1
 
 
 def test_yesterday_does_not_count():
-    yesterday = datetime(2026, 12, 6, 5, 0, tzinfo=timezone.utc)  # 12:00 ngày 6/12 VN
+    yesterday = datetime(2026, 12, 6, 5, 0, tzinfo=UTC)  # 12:00 ngày 6/12 VN
     result = summarize_interview_work([row(starts_at=yesterday)], now=NOW)
     assert result["interviews_today"] == 0
 

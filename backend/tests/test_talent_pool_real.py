@@ -2,7 +2,7 @@
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from threading import Event
 from uuid import uuid4
 
@@ -34,8 +34,8 @@ def setup_pool(seed, monkeypatch):
     db = SessionLocal()
     try:
         token = create_consent(db, application_id=seed['app'], notice_version='synthetic-test-v1',
-                               consent_expires_at=datetime.now(timezone.utc)+timedelta(days=5),
-                               retention_expires_at=datetime.now(timezone.utc)+timedelta(days=3))
+                               consent_expires_at=datetime.now(UTC)+timedelta(days=5),
+                               retention_expires_at=datetime.now(UTC)+timedelta(days=3))
         db.commit()
     finally:
         db.close()

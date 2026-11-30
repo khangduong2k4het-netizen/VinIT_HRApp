@@ -3,7 +3,7 @@ import hashlib
 import io
 import os
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import aiofiles
@@ -218,7 +218,7 @@ def scan_demo_pool(target_position_id: UUID, source_position_id: UUID,
               AND EXISTS (SELECT 1 FROM app_private.application_documents d
                   WHERE d.application_id=a.application_id AND d.document_type='CV' AND d.file_processing_status='COMPLETED')
             ORDER BY a.application_id LIMIT 100 FOR SHARE OF c, a"""), {'source': source}).mappings().all()
-        rows = [row for row in rows if row['expires_at'] > datetime.now(timezone.utc)]
+        rows = [row for row in rows if row['expires_at'] > datetime.now(UTC)]
         db.execute(text("""INSERT INTO app_private.audit_events(actor_user_id, action_type, object_type, object_id, position_id, outcome, metadata)
             VALUES (:actor,'TALENT_POOL_DEMO_SCAN','POSITION',:target,:target,'SUCCESS',jsonb_build_object('source_position_id',CAST(:source AS text),'count',:count))"""),
             {'actor': actor, 'target': target, 'source': source, 'count': len(rows)})

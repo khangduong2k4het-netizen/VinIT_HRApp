@@ -2,18 +2,19 @@
 import secrets
 import time
 from pathlib import Path
+
 import jwt
+from careers_demo_support import DEMO_USER_ID, synthetic_cv, synthetic_email
 from fastapi import HTTPException
 from fastapi.responses import Response
-from sqlalchemy import text
 from psycopg2.extensions import parse_dsn
+from sqlalchemy import text
 
 from app.api.careers_demo import require_demo
 from app.core.config import settings
 from app.db.database import engine
 from app.main import create_app
-from app.workers.processor import worker, llm_client
-from careers_demo_support import DEMO_USER_ID, synthetic_cv, synthetic_email
+from app.workers.processor import llm_client, worker
 
 require_demo()
 if parse_dsn(settings.DATABASE_URL).get('dbname') not in ('hra_careers_demo_test', 'hra_careers_ready_test'):

@@ -7,9 +7,9 @@ import argparse
 import json
 import logging
 import os
-from pathlib import Path
 import stat
 import sys
+from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCOPE = 'https://www.googleapis.com/auth/gmail.readonly'
@@ -69,8 +69,8 @@ def main() -> int:
         return 2
     try:
         path = validate_client_file(args.client_file)
-        from google_auth_oauthlib.flow import InstalledAppFlow
         from google.auth.transport.requests import AuthorizedSession
+        from google_auth_oauthlib.flow import InstalledAppFlow
         count = run_smoke(path, args.port, InstalledAppFlow, AuthorizedSession)
     except Exception as exc:
         # Exceptions can contain secrets, URLs, authorization codes or bodies.
