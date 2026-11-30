@@ -1,20 +1,19 @@
 """Manual read-only Gmail test ingestion. No automatic polling or mailbox mutation."""
 import asyncio
+from datetime import datetime
 from email import policy
 from email.parser import BytesParser
-from datetime import datetime
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from email_validator import EmailNotValidError, validate_email
-from pydantic import BaseModel, ConfigDict, Field
-from uuid import NAMESPACE_URL, uuid4, uuid5
-
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
 from app.api.careers_intake import _commit_intake, _fingerprint
 from app.core.config import settings
 from app.core.exceptions import FileValidationError
+from app.core.logging import get_logger
 from app.core.security import get_current_user
 from app.db.database import SessionLocal
 from app.services import gmail_test_client
@@ -23,6 +22,8 @@ from app.services.document_processor import document_processor
 from app.services.email_demo import extract_synthetic_attachment
 from app.services.malware_scan import ScanVerdict, scan_bytes
 from app.services.spam_scan import SpamVerdict, scan_message
+
+logger = get_logger(__name__)
 
 router = APIRouter()
 
@@ -145,8 +146,11 @@ def sync(response: Response, page_token: str | None = Query(None, max_length=100
                         continue
                     try:
                         state, reason, app_id = _process_message(db, session, mailbox, message_id)
-                    except Exception:
-                        # Never leak Gmail responses, OAuth tokens, or raw content.
+                    except Exception as exc:  # noqa: BLE001
+                        # Never leak Gmail responses, OAuth tokens, or raw content
+                        # — chỉ log LOẠI lỗi, không log nội dung.
+                        logger.warning("Gmail test message failed; moved to REVIEW",
+                                       error_type=type(exc).__name__)
                         state, reason, app_id = 'REVIEW', 'PROCESSING_UNAVAILABLE', None
                     db.execute(text("""UPDATE app_private.gmail_test_messages SET status=:status,reason=:reason,application_id=:app,updated_at=clock_timestamp()
                         WHERE receipt_id=:id"""), {'status': state, 'reason': reason, 'app': app_id, 'id': row['receipt_id']})
@@ -165,7 +169,10 @@ def sync(response: Response, page_token: str | None = Query(None, max_length=100
             session.close()
     except HTTPException:
         raise
-    except Exception:
+    except Exception as exc:  # noqa: BLE001
+        # Không lộ chi tiết cho client, nhưng phải log LOẠI lỗi: nếu không, khi
+        # HR báo "không đồng bộ được Gmail" thì không có gì để chẩn đoán.
+        logger.warning("Gmail test sync failed", error_type=type(exc).__name__)
         raise HTTPException(503, 'Không thể kết nối hoặc xử lý Gmail thử nghiệm') from None
 
 
@@ -200,7 +207,9 @@ def retry_review(receipt_id: UUID, response: Response, current_user: dict = Depe
             raise HTTPException(409, 'Hộp thư hiện tại khác hộp thư đã nhận email')
         try:
             state, reason, app_id = _process_message(db, session, row['mailbox_hash'], row['message_id'])
-        except Exception:
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Gmail test retry failed; moved to REVIEW",
+                           error_type=type(exc).__name__)
             state, reason, app_id = 'REVIEW', 'PROCESSING_UNAVAILABLE', None
         db.execute(text("""UPDATE app_private.gmail_test_messages SET status=:status,reason=:reason,application_id=:app,updated_at=clock_timestamp()
             WHERE receipt_id=:id"""), {'status': state, 'reason': reason, 'app': app_id, 'id': str(receipt_id)})
@@ -212,7 +221,8 @@ def retry_review(receipt_id: UUID, response: Response, current_user: dict = Depe
     except HTTPException:
         db.rollback()
         raise
-    except Exception:
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Gmail test sync failed after receipt", error_type=type(exc).__name__)
         db.rollback()
         raise HTTPException(503, 'Không thể kết nối hoặc xử lý Gmail thử nghiệm') from None
     finally:

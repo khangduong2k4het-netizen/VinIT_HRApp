@@ -5,7 +5,10 @@ PostgreSQL: phần lớn là hàm thuần, và đó cũng là lý do các hàm �
 """
 import pytest
 
-from app.services.extraction_quality import assess_extraction_quality, extraction_reason_message
+from app.services.extraction_quality import (
+    assess_extraction_quality,
+    extraction_reason_message,
+)
 from app.services.hr_verdicts import (
     OUTCOME_RANK,
     SOURCE_HR,
@@ -59,7 +62,7 @@ def test_outcome_rank_orders_strong_above_match_above_unclear():
 def test_hr_upgrade_changes_score_and_status():
     """Đây là lỗi chính: xác nhận của HR trước kia không đổi được gì."""
     findings = _findings({"c0": "UNCLEAR", "c1": "UNCLEAR", "c2": "NO_MATCH"})
-    score_before, coverage_before, status_before, _, _ = matching_engine.calculate_assessment_scores(
+    score_before, _coverage_before, status_before, _, _ = matching_engine.calculate_assessment_scores(
         CRITERIA, findings, group_weights=GROUP_WEIGHTS)
     assert score_before is None or score_before == 0.0
     assert status_before == "NEEDS_HR_VERIFICATION"
@@ -333,7 +336,13 @@ def test_hr_source_is_mapped_before_it_reaches_the_database():
 
 
 def test_every_db_writable_decision_source_is_in_the_constraint():
-    from app.services.hr_verdicts import SOURCE_HR, SOURCE_HYBRID, SOURCE_LLM, SOURCE_RULE, db_decision_source
+    from app.services.hr_verdicts import (
+        SOURCE_HR,
+        SOURCE_HYBRID,
+        SOURCE_LLM,
+        SOURCE_RULE,
+        db_decision_source,
+    )
 
     allowed = {"RULE", "LLM", "HYBRID"}
     for source in (SOURCE_RULE, SOURCE_LLM, SOURCE_HYBRID, SOURCE_HR):

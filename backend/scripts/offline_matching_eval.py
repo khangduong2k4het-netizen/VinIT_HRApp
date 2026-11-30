@@ -9,7 +9,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.services.offline_matching_eval import (  # noqa: E402
-    ContractError, retrieval_report, shadow_report, strict_repeatability, validate_labels,
+    ContractError,
+    retrieval_report,
+    shadow_report,
+    strict_repeatability,
+    validate_labels,
 )
 
 

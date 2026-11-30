@@ -9,7 +9,7 @@ per-criterion evidence strength remain separate concepts.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 COVERAGE_THRESHOLD = 0.7
@@ -179,13 +179,13 @@ def _sort_moment(value: Any) -> tuple[int, float]:
     """Sort key that puts rows without a timestamp last, not first."""
     if isinstance(value, str):
         try:
-            value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            value = datetime.fromisoformat(value)
         except ValueError:
             value = None
     if not isinstance(value, datetime):
         return (1, 0.0)
     if value.tzinfo is None:
-        value = value.replace(tzinfo=timezone.utc)
+        value = value.replace(tzinfo=UTC)
     return (0, value.timestamp())
 
 
@@ -244,16 +244,16 @@ def _age_days(created_at: Any, now: datetime | None = None) -> int | None:
         return None
     if isinstance(created_at, str):
         try:
-            created_at = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+            created_at = datetime.fromisoformat(created_at)
         except ValueError:
             return None
     if not isinstance(created_at, datetime):
         return None
     if created_at.tzinfo is None:
-        created_at = created_at.replace(tzinfo=timezone.utc)
-    reference = now or datetime.now(timezone.utc)
+        created_at = created_at.replace(tzinfo=UTC)
+    reference = now or datetime.now(UTC)
     if reference.tzinfo is None:
-        reference = reference.replace(tzinfo=timezone.utc)
+        reference = reference.replace(tzinfo=UTC)
     elapsed = (reference - created_at).days
     return elapsed if elapsed >= 0 else None
 
@@ -270,7 +270,7 @@ def _iso_datetime(value: Any) -> str | None:
     """Serialise a deadline for the client, defaulting naive values to UTC."""
     if isinstance(value, datetime):
         if value.tzinfo is None:
-            value = value.replace(tzinfo=timezone.utc)
+            value = value.replace(tzinfo=UTC)
         return value.isoformat()
     return None
 
@@ -281,19 +281,19 @@ def _deadline_moment(deadline_at: Any) -> datetime | None:
         return None
     if isinstance(deadline_at, str):
         try:
-            deadline_at = datetime.fromisoformat(deadline_at.replace("Z", "+00:00"))
+            deadline_at = datetime.fromisoformat(deadline_at)
         except ValueError:
             return None
     if not isinstance(deadline_at, datetime):
         return None
     if deadline_at.tzinfo is None:
-        deadline_at = deadline_at.replace(tzinfo=timezone.utc)
+        deadline_at = deadline_at.replace(tzinfo=UTC)
     return deadline_at
 
 
 def _reference_now(now: datetime | None) -> datetime:
-    reference = now or datetime.now(timezone.utc)
-    return reference if reference.tzinfo else reference.replace(tzinfo=timezone.utc)
+    reference = now or datetime.now(UTC)
+    return reference if reference.tzinfo else reference.replace(tzinfo=UTC)
 
 
 def deadline_is_passed(deadline_at: Any, now: datetime | None = None) -> bool:
@@ -496,9 +496,7 @@ def build_workflow(
 
     if not criteria_approved:
         intake_status = "NOT_STARTED"
-    elif operation_active or processing:
-        intake_status = "CURRENT"
-    elif total == 0:
+    elif operation_active or processing or total == 0:
         intake_status = "CURRENT"
     else:
         intake_status = "COMPLETED"
@@ -583,9 +581,8 @@ def build_work_queue_items(
             add("CRITERIA_PENDING_HR", "HIGH", 1, _position_target(position_id, "criteria"))
         elif criteria_status == "PENDING_HM_APPROVAL" and (is_hr or is_hm):
             add("CRITERIA_PENDING_HM", "HIGH" if is_hm else "MEDIUM", 1, _position_target(position_id, "criteria"))
-        elif not jd_exists or not criteria_status or criteria_stale or criteria_status == "REJECTED":
-            if is_hr:
-                add("POSITION_SETUP", "HIGH", 1, workflow["next_action"]["target"])
+        elif (not jd_exists or not criteria_status or criteria_stale or criteria_status == "REJECTED") and is_hr:
+            add("POSITION_SETUP", "HIGH", 1, workflow["next_action"]["target"])
 
     days_left = deadline_days_left(deadline_at, now)
     # Gated on approved criteria, not merely on status: a position still in setup
@@ -649,13 +646,13 @@ def summarize_interview_work(
     for row in interviews:
         starts_at = row.get("starts_at")
         if isinstance(starts_at, str):
-            starts_at = datetime.fromisoformat(starts_at.replace("Z", "+00:00"))
-        if row.get("status") == "SCHEDULED" and isinstance(starts_at, datetime):
-            if starts_at.astimezone(ZoneInfo("Asia/Ho_Chi_Minh")).date() == vn_today:
-                interviews_today += 1
+            starts_at = datetime.fromisoformat(starts_at)
+        if (row.get("status") == "SCHEDULED" and isinstance(starts_at, datetime)
+                and starts_at.astimezone(ZoneInfo("Asia/Ho_Chi_Minh")).date() == vn_today):
+            interviews_today += 1
         due_at = row.get("scorecard_due_at")
         if isinstance(due_at, str):
-            due_at = datetime.fromisoformat(due_at.replace("Z", "+00:00"))
+            due_at = datetime.fromisoformat(due_at)
         if (row.get("scorecard_status") and row["scorecard_status"] != "SUBMITTED"
                 and isinstance(due_at, datetime) and due_at < now):
             scorecards_overdue += 1

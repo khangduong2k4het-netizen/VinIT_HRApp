@@ -3,49 +3,70 @@ CV Processing Worker
 Runs as a separate process/thread, polls the operations queue for pending tasks.
 For Phase 1 MVP, implements simple polling-based task queue without requiring Celery/Redis.
 """
-import time
-import threading
 import asyncio
-import os
-import json
-import re
 import hashlib
+import json
+import os
+import re
+import threading
+import time
 from collections import Counter
 from contextlib import ExitStack
-from typing import Optional
+from datetime import date
 from uuid import UUID, uuid4
+
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
-from app.db.database import SessionLocal, engine
+
 from app.core.config import settings
 from app.core.logging import get_logger
+from app.db.database import SessionLocal, engine
 from app.services import langfuse_observability as observability
-from app.services.document_processor import document_processor
-from app.services.llm_client import (
-    llm_client, LLMError, normalize_profile_page_number, sanitize_profile_page_numbers,
+from app.services.ai_config import (
+    get_active_runtime,
+    runtime_context,
+    runtime_snapshot,
 )
-from app.services.matching import matching_engine
+from app.services.ai_runtime_controls import bge_pin_is_current, service_enabled
+from app.services.bge_routes import (
+    load_active_bge_chain,
+    provider_for_pinned_route,
+    route_index_version,
+)
 from app.services.deterministic_matching import deterministic_matcher
+from app.services.document_processor import document_processor
 from app.services.embedding import (
-    chunk_text_sha256, parse_vector_literal,
-    requirement_query_text, semantic_config_fingerprint, semantic_reuse_scope, vector_literal,
+    chunk_text_sha256,
+    parse_vector_literal,
+    requirement_query_text,
+    semantic_config_fingerprint,
+    semantic_reuse_scope,
+    vector_literal,
 )
-from app.services.semantic_diagnostics import record_semantic_run
+from app.services.extraction_quality import assess_extraction_quality
+from app.services.hr_verdict_store import latest_hr_verdicts
+from app.services.hr_verdicts import (
+    apply_hr_verdicts,
+    db_decision_source,
+    evidence_status_for,
+)
+from app.services.llm_client import (
+    LLMError,
+    llm_client,
+    normalize_profile_page_number,
+    sanitize_profile_page_numbers,
+)
 from app.services.ltr import LTRModel, artifact_sha256, extract_ranking_features
 from app.services.ltr_managed import current_selection, resolve_managed
-from app.services.ai_runtime_controls import bge_pin_is_current, service_enabled
-from app.services.reranker import current_reranker, provider_for_pin, rerank
-from app.services.semantic_retrieval import merge_candidate_chunks, retrieve_semantic_candidates
-from app.services.extraction_quality import assess_extraction_quality
-from app.services.hr_verdicts import apply_hr_verdicts, db_decision_source, evidence_status_for
-from app.services.hr_verdict_store import latest_hr_verdicts
+from app.services.matching import matching_engine
 from app.services.redaction import redact_text
-from app.services.ai_config import (
-    get_active_runtime, runtime_context, runtime_snapshot,
+from app.services.reranker import current_reranker, provider_for_pin, rerank
+from app.services.semantic_diagnostics import record_semantic_run
+from app.services.semantic_retrieval import (
+    merge_candidate_chunks,
+    retrieve_semantic_candidates,
 )
-from app.services.bge_routes import load_active_bge_chain, provider_for_pinned_route, route_index_version
-from datetime import date
 
 logger = get_logger(__name__)
 
@@ -86,7 +107,7 @@ def _normalise_for_match(value: str) -> str:
     return re.sub(r"\s+", " ", (value or "").strip()).casefold()
 
 
-def _verified_candidate_name(raw: object, cv_text: str) -> Optional[str]:
+def _verified_candidate_name(raw: object, cv_text: str) -> str | None:
     """Kiểm chứng tên do model bóc tách: chỉ nhận khi tên đó có thật trong CV.
 
     Vì sao không tin model ngay: nó có thể chép lại tên công ty, trường học,
@@ -483,7 +504,11 @@ class ProcessingWorker:
         """), {"operation_id": str(operation_id)})
         batch_row = batch_result.fetchone()
         if not batch_row:
-            raise Exception(f"No batch found for operation {operation_id}")
+            # RuntimeError chứ không phải Exception trần: nơi bắt dùng
+            # `except Exception` vẫn bắt được (hành vi không đổi), nhưng khi đọc
+            # log hay traceback thì biết ngay đây là lỗi trạng thái, không phải
+            # lỗi lập trình.
+            raise RuntimeError(f"No batch found for operation {operation_id}")
 
         batch_id, position_id = batch_row
 
@@ -967,7 +992,11 @@ class ProcessingWorker:
                 try:
                     cached_vectors[(str(row["chunk_id"]), str(row["chunk_text_sha256"]))] = (
                         parse_vector_literal(row["embedding_text"]))
-                except Exception:
+                except Exception as exc:
+                    # Bỏ qua được: chunk này sẽ được nhúng lại thay vì dùng cache
+                    # sai. Nhưng im lặng thì mất dấu vì sao cache hỏng dần.
+                    logger.warning("cached embedding unparseable; re-embedding chunk",
+                                   error_type=type(exc).__name__)
                     continue
         except Exception as exc:
             pg_available = False
@@ -1773,7 +1802,7 @@ class ProcessingWorker:
         ):
             self._generate_ranking(operation_id, db, criteria_version_id=criteria_version_id)
 
-    def _generate_ranking(self, operation_id: UUID, db, criteria_version_id: Optional[str] = None):
+    def _generate_ranking(self, operation_id: UUID, db, criteria_version_id: str | None = None):
         """Generate a snapshot for one position and one approved rubric version."""
         position_id = self._operation_position(operation_id, db)
         if criteria_version_id is None:

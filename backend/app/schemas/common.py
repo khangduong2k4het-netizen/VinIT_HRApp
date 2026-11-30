@@ -1,7 +1,8 @@
-from pydantic import BaseModel, Field
 from datetime import datetime
-from typing import Optional, Any
+from typing import Any
 from uuid import UUID
+
+from pydantic import BaseModel, Field
 
 
 class BaseSchema(BaseModel):
@@ -12,7 +13,7 @@ class BaseSchema(BaseModel):
 
 class TimestampMixin(BaseModel):
     created_at: datetime = Field(default_factory=datetime.utcnow)
-    updated_at: Optional[datetime] = None
+    updated_at: datetime | None = None
 
 
 class PaginatedResponse(BaseModel):
@@ -26,10 +27,10 @@ class PaginatedResponse(BaseModel):
 class OperationResponse(BaseModel):
     operation_id: UUID
     status: str  # pending, processing, completed, failed
-    message: Optional[str] = None
+    message: str | None = None
 
 
 class ErrorResponse(BaseModel):
     code: str
     message: str
-    details: Optional[dict] = None
+    details: dict | None = None

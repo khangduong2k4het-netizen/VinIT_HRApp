@@ -12,9 +12,9 @@ Nay phân biệt hai loại:
 * các loại khác — Pydantic tự soạn và hay kèm `input` → vẫn câu chung.
 """
 import pytest
-from pydantic import BaseModel, Field, model_validator
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic import BaseModel, Field, model_validator
 
 from app.main import create_app
 

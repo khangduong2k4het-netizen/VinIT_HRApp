@@ -18,13 +18,15 @@ from __future__ import annotations
 import calendar
 import hashlib
 import json
-from datetime import datetime, timezone
+from collections.abc import Iterable
+from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
-from typing import Any, Iterable
+from typing import Any
 
 from sqlalchemy import text
 
 from app.core.config import settings
+from app.core.logging import get_logger
 from app.db.database import SessionLocal
 
 RETENTION_CONFIRM_PERMISSIONS = ("CONFIRM_DELETION", "RETENTION_CONFIRM")
@@ -35,12 +37,13 @@ class RetentionError(Exception):
         super().__init__(detail)
         self.detail = detail
         self.status_code = status_code
+logger = get_logger(__name__)
 
 
 def application_opaque_id(application_id: str) -> str:
     """Stable non-reversible identifier for post-purge evidence records."""
     return hashlib.sha256(
-        f"vinuni-hra:application:{str(application_id).lower()}".encode("utf-8")
+        f"vinuni-hra:application:{str(application_id).lower()}".encode()
     ).hexdigest()
 
 
@@ -53,11 +56,11 @@ def add_months(value: datetime, months: int) -> datetime:
 
 
 def _as_utc(value: datetime) -> datetime:
-    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def extracted_storage_paths(extracted_path: str | None) -> list[str]:
@@ -474,7 +477,11 @@ def _mark_recovery_required(case: dict, job_id: str, actor_user_id: str, error_t
                                                "policy_version": case.get("policy_version"),
                                                "error_type": error_type, "recovery_required": True})
             db.commit()
-    except Exception:
+    except Exception as exc:
+        # "Best effort" không có nghĩa là im lặng: khi chính bước ghi chẩn đoán
+        # hỏng, case sẽ kẹt ở PROCESSING mà không ai biết vì sao.
+        logger.warning("retention recovery diagnostic not recorded",
+                       error_type=type(exc).__name__, job_id=job_id)
         db.rollback()
     finally:
         db.close()

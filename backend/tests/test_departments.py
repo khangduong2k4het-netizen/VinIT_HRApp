@@ -1,6 +1,7 @@
 from uuid import uuid4
 
 import pytest
+
 from app.schemas.positions import PositionCreate
 from app.services.departments import (
     DepartmentError,

@@ -1,6 +1,7 @@
 from collections import defaultdict
-from datetime import datetime, timezone
-from typing import Any, Mapping
+from collections.abc import Mapping
+from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -8,6 +9,7 @@ from sqlalchemy import text
 
 from app.core.security import get_current_user
 from app.db.database import SessionLocal
+from app.services.app_settings import load_settings
 from app.services.workspace import (
     build_work_queue_items,
     build_workflow,
@@ -17,7 +19,6 @@ from app.services.workspace import (
     summarize_applications,
     summarize_waiting,
 )
-from app.services.app_settings import load_settings
 
 router = APIRouter()
 
@@ -403,7 +404,7 @@ def _load_work_queue(user_id: str) -> dict:
     # việc của **người dùng** ("hôm nay tôi có 3 buổi"). Vì vậy chúng có khoá
     # riêng, `interview_work`, để không client nào phải lọc chúng ra khỏi `items`.
     from app.services.workspace import summarize_interview_work
-    interview_counts = summarize_interview_work(interview_rows, now=datetime.now(timezone.utc))
+    interview_counts = summarize_interview_work(interview_rows, now=datetime.now(UTC))
     interview_work = []
     if interview_counts["interviews_today"]:
         interview_work.append({
@@ -426,7 +427,7 @@ def _load_work_queue(user_id: str) -> dict:
         waiting_applications, threshold_days=thresholds["waiting_attention_days"]
     )
     return {
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
         "summary": {
             "positions_needing_attention": len({item["position_id"] for item in items
                                               if item.get("position_id")}),

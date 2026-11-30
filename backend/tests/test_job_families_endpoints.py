@@ -17,7 +17,6 @@ from sqlalchemy.exc import IntegrityError
 
 from app.api import job_families as module
 
-
 # ---------------------------------------------------------------------------
 # DB giả
 # ---------------------------------------------------------------------------

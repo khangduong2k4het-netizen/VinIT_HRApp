@@ -17,11 +17,6 @@ from app.services.embedding import (
     semantic_config_fingerprint,
     vector_literal,
 )
-from app.services.semantic_diagnostics import (
-    get_semantic_diagnostics,
-    record_semantic_run,
-    reset_semantic_diagnostics,
-)
 from app.services.ltr import (
     LTRError,
     LTRModel,
@@ -30,7 +25,15 @@ from app.services.ltr import (
     train_ltr_model,
 )
 from app.services.matching import MatchingEngine
-from app.services.semantic_retrieval import merge_candidate_chunks, retrieve_semantic_candidates
+from app.services.semantic_diagnostics import (
+    get_semantic_diagnostics,
+    record_semantic_run,
+    reset_semantic_diagnostics,
+)
+from app.services.semantic_retrieval import (
+    merge_candidate_chunks,
+    retrieve_semantic_candidates,
+)
 from app.workers.processor import ProcessingWorker
 
 

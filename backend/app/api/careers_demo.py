@@ -1,22 +1,22 @@
 """Synthetic-only careers prototype. Not a public production intake endpoint."""
-import os
-import io
 import hashlib
-from datetime import datetime, timezone
+import io
+import os
 import re
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import aiofiles
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from psycopg2.extensions import parse_dsn
 from pydantic import BaseModel, Field
 from sqlalchemy import text
-from psycopg2.extensions import parse_dsn
 
+from app.api.candidate_details import _require_hr_locked
 from app.core.config import settings
 from app.core.exceptions import FileValidationError
 from app.core.logging import get_logger
 from app.core.security import get_current_user
-from app.api.candidate_details import _require_hr_locked
 from app.db.database import SessionLocal
 from app.db.supabase import get_supabase_client
 from app.services.document_processor import document_processor
@@ -218,7 +218,7 @@ def scan_demo_pool(target_position_id: UUID, source_position_id: UUID,
               AND EXISTS (SELECT 1 FROM app_private.application_documents d
                   WHERE d.application_id=a.application_id AND d.document_type='CV' AND d.file_processing_status='COMPLETED')
             ORDER BY a.application_id LIMIT 100 FOR SHARE OF c, a"""), {'source': source}).mappings().all()
-        rows = [row for row in rows if row['expires_at'] > datetime.now(timezone.utc)]
+        rows = [row for row in rows if row['expires_at'] > datetime.now(UTC)]
         db.execute(text("""INSERT INTO app_private.audit_events(actor_user_id, action_type, object_type, object_id, position_id, outcome, metadata)
             VALUES (:actor,'TALENT_POOL_DEMO_SCAN','POSITION',:target,:target,'SUCCESS',jsonb_build_object('source_position_id',CAST(:source AS text),'count',:count))"""),
             {'actor': actor, 'target': target, 'source': source, 'count': len(rows)})

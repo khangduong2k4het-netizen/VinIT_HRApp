@@ -39,7 +39,8 @@ PostgreSQL.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Iterable, List, Tuple
+from collections.abc import Iterable
+from typing import Any
 
 #: Thứ tự "chặt" của kết luận. Dùng để nói một thay đổi là nâng hay hạ cấp —
 #: và để kiểm tra bất biến "hạ cấp phải nêu lý do".
@@ -135,7 +136,7 @@ def verdict_problem(
     return None
 
 
-def evidence_status_for(finding: Dict[str, Any]) -> str:
+def evidence_status_for(finding: dict[str, Any]) -> str:
     """`verification_status` để ghi cho bằng chứng của một finding.
 
     Chỉ trích dẫn **máy** tìm thấy trong CV mới là `VERIFIED`. Trích dẫn HR dán
@@ -152,10 +153,10 @@ def evidence_status_for(finding: Dict[str, Any]) -> str:
 
 
 def apply_hr_verdicts(
-    criteria: List[Dict[str, Any]],
-    findings: List[Dict[str, Any]],
-    verdicts: Dict[str, Dict[str, Any]],
-) -> Tuple[List[Dict[str, Any]], int]:
+    criteria: list[dict[str, Any]],
+    findings: list[dict[str, Any]],
+    verdicts: dict[str, dict[str, Any]],
+) -> tuple[list[dict[str, Any]], int]:
     """Trả (findings đã áp quyết định HR, số tiêu chí đã bị đổi).
 
     ``verdicts`` ánh xạ ``criterion_id`` → dòng mới nhất trong
@@ -240,7 +241,7 @@ def apply_hr_verdicts(
 
     # Giữ nguyên thứ tự findings gốc để bảng điểm không nhảy hàng, rồi thêm
     # những tiêu chí chỉ có quyết định của HR.
-    ordered: List[Dict[str, Any]] = []
+    ordered: list[dict[str, Any]] = []
     seen: set[str] = set()
     for finding in findings:
         criterion_id = str(finding.get("criterion_id"))
@@ -256,7 +257,7 @@ def apply_hr_verdicts(
     return ordered, changed
 
 
-def unscored_criteria(findings: Iterable[Dict[str, Any]]) -> List[str]:
+def unscored_criteria(findings: Iterable[dict[str, Any]]) -> list[str]:
     """Tiêu chí máy đã kết luận UNCLEAR — tức là còn chờ người hoặc dữ liệu.
 
     Giao diện dùng danh sách này để nói "chưa chấm" thay vì in `0%`. Con số 0

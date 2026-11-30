@@ -1,6 +1,6 @@
 import asyncio
 from functools import lru_cache
-from typing import Any, Dict, Optional
+from typing import Any
 from uuid import UUID
 
 import jwt
@@ -42,7 +42,7 @@ def _configuration_exception() -> HTTPException:
     )
 
 
-def _jwks_url() -> Optional[str]:
+def _jwks_url() -> str | None:
     configured = (settings.SUPABASE_JWKS_URL or "").strip()
     if configured:
         return configured
@@ -52,7 +52,7 @@ def _jwks_url() -> Optional[str]:
     return f"{supabase_url}/auth/v1/.well-known/jwks.json"
 
 
-def _jwt_issuer() -> Optional[str]:
+def _jwt_issuer() -> str | None:
     configured = (settings.SUPABASE_JWT_ISSUER or "").strip().rstrip("/")
     if configured:
         return configured
@@ -73,7 +73,7 @@ def _get_jwk_client(jwks_url: str, cache_seconds: int) -> jwt.PyJWKClient:
     )
 
 
-async def _decode_supabase_token(token: str) -> Dict[str, Any]:
+async def _decode_supabase_token(token: str) -> dict[str, Any]:
     try:
         header = jwt.get_unverified_header(token)
     except PyJWTError:
@@ -115,7 +115,7 @@ async def _decode_supabase_token(token: str) -> Dict[str, Any]:
 
     issuer = _jwt_issuer()
     decode_options = {"require": ["sub", "aud", "exp"]}
-    decode_kwargs: Dict[str, Any] = {}
+    decode_kwargs: dict[str, Any] = {}
     if issuer:
         decode_options["require"].append("iss")
         decode_kwargs["issuer"] = issuer
@@ -133,7 +133,7 @@ async def _decode_supabase_token(token: str) -> Dict[str, Any]:
         raise _credentials_exception() from None
 
 
-async def verify_supabase_jwt(request: Request) -> Dict[str, Any]:
+async def verify_supabase_jwt(request: Request) -> dict[str, Any]:
     """Verify a Supabase access token using HS256 legacy or JWKS signing keys."""
     auth_header = request.headers.get("Authorization", "")
     parts = auth_header.split()
@@ -152,7 +152,7 @@ async def verify_supabase_jwt(request: Request) -> Dict[str, Any]:
     return payload
 
 
-def ensure_token_is_current(user_payload: Dict[str, Any], valid_after) -> None:
+def ensure_token_is_current(user_payload: dict[str, Any], valid_after) -> None:
     """Reject pre-reset app tokens even if an account is later re-enabled.
 
     Supabase uses integer-second iat values. Reject the cutoff second as well:
@@ -165,11 +165,12 @@ def ensure_token_is_current(user_payload: Dict[str, Any], valid_after) -> None:
         raise HTTPException(status_code=401, detail="Vui lòng đăng nhập lại.", headers={"WWW-Authenticate": "Bearer"})
 
 
-async def get_active_user(user_payload: Dict[str, Any] = Depends(verify_supabase_jwt)) -> Dict[str, Any]:
+async def get_active_user(user_payload: dict[str, Any] = Depends(verify_supabase_jwt)) -> dict[str, Any]:
     """Allow an active user to inspect their own account/change a temporary password."""
     user_id = user_payload.get("sub")
-    from app.db.database import SessionLocal
     from sqlalchemy import text
+
+    from app.db.database import SessionLocal
     db = SessionLocal()
     try:
         profile = db.execute(text("""
@@ -187,7 +188,7 @@ async def get_active_user(user_payload: Dict[str, Any] = Depends(verify_supabase
         db.close()
 
 
-async def get_current_user(user: Dict[str, Any] = Depends(get_active_user)) -> Dict[str, Any]:
+async def get_current_user(user: dict[str, Any] = Depends(get_active_user)) -> dict[str, Any]:
     """Business routes are unavailable until a temporary password is changed."""
     if user["must_change_password"]:
         raise HTTPException(status_code=403, detail="Bạn cần đổi mật khẩu tạm thời trước khi sử dụng hệ thống.")
@@ -196,9 +197,10 @@ async def get_current_user(user: Dict[str, Any] = Depends(get_active_user)) -> D
 
 def require_role(allowed_roles: list[str]):
     """Dependency factory to require specific user roles"""
-    async def role_checker(user: Dict[str, Any] = Depends(get_current_user)) -> Dict[str, Any]:
-        from app.db.database import SessionLocal
+    async def role_checker(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
         from sqlalchemy import text
+
+        from app.db.database import SessionLocal
         db = SessionLocal()
         try:
             found = db.execute(text("""

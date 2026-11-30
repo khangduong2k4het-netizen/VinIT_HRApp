@@ -193,8 +193,8 @@ def test_integration_database_guard_rejects_libpq_overrides():
 
 @pytest.mark.asyncio
 async def test_llm_client_does_not_route_cv_through_environment_proxy(monkeypatch):
-    from app.services.llm_client import LLMClient
     from app.core.config import settings
+    from app.services.llm_client import LLMClient
     captured = {}
     class FakeResponse:
         def raise_for_status(self):
@@ -249,9 +249,10 @@ def test_zero_score_sorts_above_missing_score():
 
 def test_login_distinguishes_invalid_credentials_from_unavailable_service(monkeypatch):
     from fastapi.testclient import TestClient
-    from app.main import app
-    from app.core.config import settings
+
     from app.api import auth
+    from app.core.config import settings
+    from app.main import app
     monkeypatch.setattr(settings, "SUPABASE_URL", "https://example.test")
     monkeypatch.setattr(settings, "SUPABASE_ANON_KEY", "example")
     class AuthFailure(Exception):
@@ -271,7 +272,11 @@ def test_login_distinguishes_invalid_credentials_from_unavailable_service(monkey
 
 
 def test_redaction_minimises_common_vietnamese_and_english_identifiers():
-    from app.services.redaction import redact_text, redact_payload, redact_professional_profile
+    from app.services.redaction import (
+        redact_payload,
+        redact_professional_profile,
+        redact_text,
+    )
     raw = """--- Page 1 ---
 Nguyễn Văn An
 Email: an.synthetic@example.test
@@ -308,7 +313,10 @@ Professional experience: 2015 - 2024.
 
 
 def test_profile_page_numbers_are_sanitized_before_database_insert():
-    from app.services.llm_client import normalize_profile_page_number, sanitize_profile_page_numbers
+    from app.services.llm_client import (
+        normalize_profile_page_number,
+        sanitize_profile_page_numbers,
+    )
 
     assert normalize_profile_page_number(1) == 1
     assert normalize_profile_page_number("2") == 2

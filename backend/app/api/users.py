@@ -1,4 +1,4 @@
-from typing import Literal, Optional
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -12,8 +12,8 @@ router = APIRouter()
 
 
 @router.get("")
-async def list_users(search: Optional[str] = Query(None, max_length=120), position_id: Optional[UUID] = Query(None),
-                     role: Optional[Literal["HIRING_MANAGER"]] = None,
+async def list_users(search: str | None = Query(None, max_length=120), position_id: UUID | None = Query(None),
+                     role: Literal["HIRING_MANAGER"] | None = None,
                      current_user: dict = Depends(get_current_user)):
     """Search active basic profiles, optionally restricted to a visible position."""
     if position_id:

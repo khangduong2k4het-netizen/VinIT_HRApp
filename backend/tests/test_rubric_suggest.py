@@ -60,6 +60,7 @@ def test_zero_weight_criterion_stays_zero():
 def test_position_without_family_is_rejected(monkeypatch):
     """Không đoán nhóm: rubric không nhóm thì không tái sử dụng được."""
     from fastapi import HTTPException
+
     from app.api import rubric_library
 
     class FakeDB:
@@ -211,8 +212,9 @@ def test_pasted_jd_vietnamese_yields_vietnamese_criteria_and_english_enums(monke
 
 def test_pasted_jd_rejects_a_batch_with_no_valid_items(monkeypatch):
     """Toàn bộ tiêu chí hỏng thì 502, không được trả danh sách rỗng."""
-    from app.api import rubric_library as rl
     from fastapi import HTTPException
+
+    from app.api import rubric_library as rl
 
     class FakeDB:
         def execute(self, statement, params=None):

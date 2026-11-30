@@ -5,8 +5,11 @@ receipt, so an in-flight intake owning that receipt is skipped. Counts only.
 """
 from sqlalchemy import text
 
+from app.core.logging import get_logger
 from app.db.database import SessionLocal
 from app.services.careers_storage import destination, remove
+
+logger = get_logger(__name__)
 
 
 def _validate(older_hours: int, limit: int = 1) -> None:
@@ -60,7 +63,11 @@ def reconcile(*, older_hours: int, limit: int) -> dict:
                 VALUES ('CAREERS_TEST_RECONCILE','INTAKE_RECEIPT',:id,:pos,'SUCCESS')"""), {'id': row['request_id'], 'pos': row['position_id']})
             db.commit()
             processed += 1
-        except Exception:
+        except Exception as exc:  # noqa: BLE001
+            # Trả `error: True` là đúng (người gọi phải biết), nhưng không ghi
+            # loại lỗi thì khi dọn dẹp hỏng chỉ biết "có lỗi", không biết vì sao.
+            logger.warning("careers reconciliation failed on receipt",
+                           error_type=type(exc).__name__)
             db.rollback()
             return {'abandoned': processed, 'error': True}
         finally:

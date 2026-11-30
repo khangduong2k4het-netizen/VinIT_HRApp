@@ -9,7 +9,7 @@ Cả hai đều là lỗ hổng làm lịch **sai**, không phải thiếu tiệ
   lúc đã ngồi trong phòng.
 """
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -20,7 +20,7 @@ from app.api import interviews as module
 BACKEND = Path(__file__).resolve().parents[1]
 SOURCE = (BACKEND / "app" / "api" / "interviews.py").read_text()
 
-T0 = datetime(2026, 12, 1, 7, 0, tzinfo=timezone.utc)
+T0 = datetime(2026, 12, 1, 7, 0, tzinfo=UTC)
 ACTOR = str(uuid.uuid4())
 APP_ID = str(uuid.uuid4())
 POS_ID = str(uuid.uuid4())

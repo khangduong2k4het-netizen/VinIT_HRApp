@@ -1,35 +1,40 @@
-from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Query
-from fastapi.responses import Response
-from typing import List, Optional
+import json
+import os
+from urllib.parse import quote
 from uuid import UUID, uuid4
-from app.core.security import ensure_token_is_current, get_current_user
-from app.core.permissions import (
-    application_access, application_capabilities, can_update_application_status, check_position_access, is_system_admin,
-)
-from app.services.ai_config import sanitize_provider_snapshot
+
+import aiofiles
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi.responses import Response
+from sqlalchemy import text
+
 from app.core.config import settings
-from app.core.logging import get_logger
 from app.core.exceptions import (
     FileValidationError,
     InvalidStatusTransitionError,
-    NotFoundError
+    NotFoundError,
 )
+from app.core.logging import get_logger
+from app.core.permissions import (
+    application_access,
+    application_capabilities,
+    can_update_application_status,
+    check_position_access,
+    is_system_admin,
+)
+from app.core.security import ensure_token_is_current, get_current_user
+from app.db.database import SessionLocal
+from app.db.supabase import get_supabase_client
 from app.schemas.applications import (
     Application,
-    ApplicationWithAssessment,
     ApplicationAssignmentUpdate,
     ApplicationStatus,
     ApplicationStatusUpdate,
+    ApplicationWithAssessment,
 )
 from app.schemas.common import OperationResponse
-from app.db.supabase import get_supabase_client
-from app.db.database import SessionLocal
-from sqlalchemy import text
+from app.services.ai_config import sanitize_provider_snapshot
 from app.services.document_processor import document_processor
-import os
-import json
-import aiofiles
-from urllib.parse import quote
 
 router = APIRouter()
 logger = get_logger(__name__)
@@ -48,7 +53,7 @@ VALID_TRANSITIONS = {
 
 
 @router.post("/upload-batch/{position_id}", response_model=OperationResponse, status_code=status.HTTP_202_ACCEPTED)
-async def create_cv_batch(position_id: UUID, files: List[UploadFile] = File(...),
+async def create_cv_batch(position_id: UUID, files: list[UploadFile] = File(...),
                           current_user: dict = Depends(get_current_user)):
     """Save the batch transactionally; the worker cannot see it until commit."""
     user_id, position_id_str = current_user["user_id"], str(position_id)
@@ -294,11 +299,11 @@ def _normalize_application(app: dict) -> None:
     _enrich_file_status(app)
 
 
-@router.get("", response_model=List[ApplicationWithAssessment])
+@router.get("", response_model=list[ApplicationWithAssessment])
 async def list_applications(
     position_id: UUID = Query(...),
-    status_filter: Optional[ApplicationStatus] = Query(None, alias="status"),
-    matching_status: Optional[str] = Query(None),
+    status_filter: ApplicationStatus | None = Query(None, alias="status"),
+    matching_status: str | None = Query(None),
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=100),
     current_user: dict = Depends(get_current_user)

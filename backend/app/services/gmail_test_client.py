@@ -3,9 +3,9 @@ import base64
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import stat
+from pathlib import Path
 
 from app.core.config import settings
 
@@ -37,8 +37,8 @@ def open_session():
             or not doc.get('refresh_token') or not doc.get('client_id') or not doc.get('client_secret')
             or set(doc.get('scopes', [])) != {SCOPE}):
         raise ValueError('Invalid OAuth credentials')
-    from google.oauth2.credentials import Credentials
     from google.auth.transport.requests import AuthorizedSession
+    from google.oauth2.credentials import Credentials
     return AuthorizedSession(Credentials.from_authorized_user_info(doc, scopes=[SCOPE]))
 
 

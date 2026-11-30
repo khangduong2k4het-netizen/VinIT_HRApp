@@ -12,8 +12,8 @@ from app.services.test_data_purge import (
     CONFIRMATION_PHRASE,
     DELETE_ORDER,
     PROTECTED_TABLES,
-    PurgeError,
     SCOPES,
+    PurgeError,
     expand_scopes,
     tables_for,
 )
@@ -22,9 +22,11 @@ from app.services.test_data_purge import (
 class RecordingDB:
     """Session giả: ghi lại mọi câu SQL, trả giá trị cấu hình theo bảng."""
 
-    def __init__(self, counts=None, busy=0):
+    def __init__(self, counts=None, busy=0, audit_remaining=0, lock_taken=True):
         self.counts = dict(counts or {})
         self.busy = busy
+        self.audit_remaining = audit_remaining
+        self.lock_taken = lock_taken
         self.sql = []
 
     def execute(self, statement, params=None):
@@ -39,8 +41,15 @@ class _FakeResult:
         self.sql = sql
 
     def scalar(self):
+        # Khoá tư vấn: mặc định lấy được; test riêng cấu hình `lock_taken=False`.
+        if "pg_try_advisory_xact_lock" in self.sql:
+            return self.db.lock_taken
         if "FROM app_private.operations" in self.sql:
             return self.db.busy
+        # Số dòng audit còn lại quyết định có đặt lại chuỗi hay không — trả
+        # giá trị cấu hình được để test kiểm được cả hai nhánh.
+        if "FROM app_private.audit_events" in self.sql:
+            return self.db.audit_remaining
         # Câu kiểm trigger trả 'O' = đang bật, giống PostgreSQL thật sau ENABLE.
         if "tgenabled" in self.sql:
             return "O"
@@ -119,12 +128,14 @@ def test_jd_alone_drags_operations():
 def test_no_scope_selection_ever_deletes_positions_without_dependents():
     """Bất biến: hễ xoá ``positions`` thì mọi bảng giữ FK NO ACTION tới nó cũng có mặt."""
     # Đọc thẳng từ migration để test này bắt được migration mới thêm bảng.
-    import glob, re
+    import glob
+    import re
     from pathlib import Path
     pointing = set()
     for path in glob.glob(str(Path(__file__).resolve().parents[2] / "supabase" / "migrations" / "*.sql")):
-        sql = open(path, encoding="utf-8").read()
-        for match in re.finditer(r"CREATE TABLE\s+(?:IF NOT EXISTS\s+)?app_private\.(\w+)\s*\((.*?)\);", sql, re.S):
+        with open(path, encoding="utf-8") as handle:
+            sql = handle.read()
+        for match in re.finditer(r"CREATE TABLE\s+(?:IF NOT EXISTS\s+)?app_private\.(\w+)\s*\((.*?)\);", sql, re.DOTALL):
             for line in match.group(2).split("\n"):
                 if "REFERENCES app_private.positions" in line and "CASCADE" not in line:
                     pointing.add(match.group(1))
@@ -153,7 +164,8 @@ def test_every_scope_combination_survives_real_foreign_keys():
     Fixture là ảnh chụp pg_constraint thật (xem trường "note"). Đọc từ file chứ
     không viết tay trong test để không phải bảo trì hai chỗ.
     """
-    import itertools, json
+    import itertools
+    import json
     from pathlib import Path
 
     fixture = json.loads(
@@ -330,7 +342,7 @@ def test_audit_written_after_sequence_reset():
         db, scopes=["OPERATIONS"], confirmation=CONFIRMATION_PHRASE, actor_user_id="u1"
     )
     statements = [s for s, _p in db.sql]
-    reset = next(i for i, s in enumerate(statements) if "RESTART WITH 1" in s)
+    reset = next(i for i, s in enumerate(statements) if "audit_event_chain_seq', 1, false" in s)
     insert = next(i for i, s in enumerate(statements) if "TEST_DATA_PURGE" in s)
     assert reset < insert
 
@@ -338,10 +350,26 @@ def test_audit_written_after_sequence_reset():
 def test_sequence_reset_and_dept_reset_are_included():
     """Vị trí mới phải bắt đầu từ IT-0001, không nhảy cóc theo dữ liệu đã xoá."""
     db = RecordingDB()
-    purge.execute(db, scopes=["CV"], confirmation=CONFIRMATION_PHRASE, actor_user_id="u1")
+    purge.execute(db, scopes=["OPERATIONS"], confirmation=CONFIRMATION_PHRASE, actor_user_id="u1")
     joined = " ".join(s for s, _p in db.sql)
     assert "next_sequence = 1" in joined
-    assert "RESTART WITH 1" in joined
+    assert "audit_event_chain_seq', 1, false" in joined
+
+
+def test_department_sequence_is_not_reset_when_positions_survive():
+    """Phạm vi CV không xoá vị trí nào, nên không được đụng `next_sequence`.
+
+    Đo trên PostgreSQL thật: đặt `next_sequence = 1` trong khi một vị trí vẫn
+    giữ `department_sequence = 1` khiến vị trí tạo sau đụng UNIQUE index
+    `idx_positions_department_sequence` — HR không tạo được vị trí mới sau khi
+    dọn dữ liệu test CV.
+    """
+    db = RecordingDB()
+    purge.execute(db, scopes=["CV"], confirmation=CONFIRMATION_PHRASE, actor_user_id="u1")
+    joined = " ".join(s for s, _p in db.sql)
+    assert "next_sequence = 1" not in joined, (
+        "Phạm vi CV không xoá positions nên không được đặt lại next_sequence"
+    )
 
 
 def test_audit_sequence_drop_default_before_restart():
@@ -359,9 +387,11 @@ def test_audit_sequence_drop_default_before_restart():
     drop_default = next(
         (i for i, s in enumerate(statements) if "chain_sequence DROP DEFAULT" in s), None
     )
-    assert drop_default is not None, "Thiếu DROP DEFAULT — chuỗi audit sẽ bắt đầu ở 2, không phải 1"
-    restart = next(i for i, s in enumerate(statements) if "RESTART WITH 1" in s)
-    assert drop_default < restart, "Phải bỏ DEFAULT trước khi restart sequence"
+    assert drop_default is not None, "Thiếu DROP DEFAULT — một INSERT sẽ tiêu 2 số sequence"
+    restart = next(
+        i for i, s in enumerate(statements) if "audit_event_chain_seq', 1, false" in s
+    )
+    assert drop_default < restart, "Phải bỏ DEFAULT trước khi đặt lại sequence"
 
 
 def test_audit_insert_happens_after_restart_and_drop_default():
@@ -371,7 +401,7 @@ def test_audit_insert_happens_after_restart_and_drop_default():
         db, scopes=["OPERATIONS"], confirmation=CONFIRMATION_PHRASE, actor_user_id="u1"
     )
     statements = [s for s, _p in db.sql]
-    restart = next(i for i, s in enumerate(statements) if "RESTART WITH 1" in s)
+    restart = next(i for i, s in enumerate(statements) if "audit_event_chain_seq', 1, false" in s)
     insert = next(i for i, s in enumerate(statements) if "TEST_DATA_PURGE" in s)
     assert restart < insert
 
@@ -526,3 +556,88 @@ def test_interview_notifications_are_deleted_first():
     order = [t for _s, t in DELETE_ORDER]
     assert order.index("interview_notifications") < order.index("interviews")
     assert "app_private.interview_notifications" not in PROTECTED_TABLES
+
+
+def test_chain_sequence_is_left_alone_when_audit_rows_remain():
+    """Lỗi thật trên VPS: chọn "CV" không xoá audit, nhưng code vẫn đặt lại chuỗi.
+
+    `audit_events.chain_sequence` có UNIQUE index. Chọn phạm vi CV thì
+    `audit_events` KHÔNG nằm trong danh sách xoá (nó thuộc OPERATIONS), nên
+    bảng vẫn còn dòng. Đặt lại sequence lúc đó khiến dòng TEST_DATA_PURGE mang
+    chain_sequence đụng dòng cũ → `duplicate key value violates unique
+    constraint "idx_audit_events_chain_sequence"` → cả thao tác rollback.
+    Người dùng thấy "xoá xong vẫn còn dữ liệu".
+
+    Đo trên Supabase thật ngày 2026-11-29: bảng còn 8 dòng, sequence
+    last_value=8, và chỉ có đúng MỘT dòng TEST_DATA_PURGE (từ 26/11) — nghĩa
+    là hai lần bấm sau đó đều đã rollback.
+    """
+    db = RecordingDB(counts={"applications": 2}, audit_remaining=8)
+    purge.execute(db, scopes=["CV"], confirmation="OK", actor_user_id="u1")
+
+    touched = [sql for sql, _ in db.sql if "audit_event_chain_seq" in sql]
+    assert touched == [], (
+        "Còn dòng audit thì không được đụng tới sequence: " + repr(touched)
+    )
+
+
+def test_chain_sequence_restarts_only_after_audit_is_emptied():
+    """Khi audit đã sạch (phạm vi OPERATIONS) thì chuỗi mới phải bắt đầu ở 1."""
+    db = RecordingDB(counts={"applications": 2}, audit_remaining=0)
+    purge.execute(db, scopes=["OPERATIONS"], confirmation="OK", actor_user_id="u1")
+
+    touched = [sql for sql, _ in db.sql if "audit_event_chain_seq" in sql]
+    assert len(touched) == 1, touched
+    # setval(..., 1, false) là cách DUY NHẤT để lần nextval đầu trả 1.
+    # RESTART WITH 1 để is_called=true nên lần đầu trả 2, và dòng đầu của chuỗi
+    # mới mang chain_sequence=2.
+    assert "setval" in touched[0] and "false" in touched[0].lower(), touched[0]
+    assert "RESTART WITH" not in touched[0], touched[0]
+
+
+def test_purge_refuses_when_another_process_holds_the_operations_lock():
+    """Chỉ đếm PENDING/PROCESSING là không đủ — phải giành khoá trước.
+
+    Ở READ COMMITTED, câu đếm không khoá dòng nào, nên worker có thể tạo
+    operation mới ngay sau lúc đếm. Purge khi đó xoá `operations` trong lúc
+    worker đang ghi vào chính bảng đó.
+
+    Khoá lấy thử (không chờ) để purge báo lỗi nhanh thay vì treo 120 giây.
+    """
+    db = RecordingDB(counts={"applications": 2}, lock_taken=False)
+    with pytest.raises(PurgeError) as exc:
+        purge.execute(db, scopes=["CV"], confirmation="OK", actor_user_id="u1")
+    assert exc.value.status_code == 409
+    assert not [sql for sql, _ in db.sql if sql.strip().upper().startswith("DELETE")], \
+        "Chưa giành được khoá thì không được xoá gì"
+
+
+def test_operations_lock_is_taken_before_counting_busy_operations():
+    """Khoá phải lấy TRƯỚC khi đếm: lấy sau thì vẫn còn khe hở."""
+    db = RecordingDB(counts={"applications": 2})
+    purge.execute(db, scopes=["CV"], confirmation="OK", actor_user_id="u1")
+    statements = [sql for sql, _ in db.sql]
+    lock_at = next(i for i, s in enumerate(statements) if "pg_try_advisory_xact_lock" in s)
+    count_at = next(i for i, s in enumerate(statements) if "FROM app_private.operations" in s)
+    assert lock_at < count_at
+
+
+def test_failed_purge_is_logged_because_the_audit_row_rolls_back():
+    """Purge thất bại phải để lại dấu vết ở log — DB sẽ không còn gì.
+
+    Transaction rollback xoá luôn dòng audit `TEST_DATA_PURGE`, nên sau một lần
+    thất bại không còn dòng DB nào. Sự cố tháng 11/2026 mất hai lần người dùng
+    bấm mới lần ra đúng vì lý do này: mọi lần thử đều không để lại dấu vết.
+
+    Log là thứ duy nhất còn lại sau rollback, nên nó phải có — nhưng không được
+    lộ chi tiết nội bộ ra response.
+    """
+    import importlib
+
+    api = importlib.import_module("app.api.test_data")
+    assert hasattr(api, "logger"), "API phải có logger để ghi lại lần thất bại"
+
+    source = __import__("inspect").getsource(api.execute_purge)
+    assert "logger.error" in source, "Khối except phải ghi log trước khi trả 500"
+    # Vẫn không lộ chi tiết nội bộ ra người dùng.
+    assert "Không xoá được dữ liệu" in source

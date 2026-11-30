@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
+from pydantic import ValidationError
 
 from app.api.job_families import (
     JobFamilyCreate,
@@ -44,9 +45,20 @@ def test_router_is_imported_not_only_included():
     tức là trước cả khi có request nào để chạy. Đã xảy ra một lần trong chính
     lượt làm việc này.
     """
-    import_line = API_INIT.split("from . import", 1)[1].split("\n", 1)[0]
-    assert "job_families" in import_line
-    assert 'api_router.include_router(job_families.router, prefix="/job-families"' in API_INIT
+    # Kiểm bằng route thật. Bản cũ parse source (`split("from . import")`) và
+    # vỡ khi ruff tách import dài thành nhiều dòng — đỏ vì hình dạng text, không
+    # phải vì hành vi. Cách dưới đây vẫn bắt đúng cả `NameError` khi khởi động
+    # (import `app.api` sẽ nổ) lẫn trường hợp quên `include_router` (không route).
+    # Kiểm vào app đã dựng thật, không đọc source và không đọc `api_router`
+    # trần: FastAPI đời mới để route ở dạng `_IncludedRouter` trì hoãn, chỉ
+    # resolve khi gắn vào app. Gọi thử là cách duy nhất kiểm đúng "route có
+    # thật không". 401 là có route (chỉ thiếu đăng nhập), 404 là không có.
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+
+    client = TestClient(create_app(), raise_server_exceptions=False)
+    assert client.get("/v1/job-families").status_code != 404, "Router chưa được gắn vào app"
 
 
 def test_router_has_no_own_prefix():
@@ -133,9 +145,11 @@ def test_update_accepts_is_active_false():
 
 
 def test_create_requires_a_code_and_a_name():
-    with pytest.raises(Exception):
+    # Kiểm đúng ValidationError, không phải Exception chung: bắt Exception sẽ
+    # bỏ qua cả TypeError khi gọi sai tham số, tức test có thể xanh dù model hỏng.
+    with pytest.raises(ValidationError):
         JobFamilyCreate(code="", name="Nhóm")
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError):
         JobFamilyCreate(code="IT_DIGITAL", name="")
 
 

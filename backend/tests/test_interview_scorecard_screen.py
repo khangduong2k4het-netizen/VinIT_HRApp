@@ -13,7 +13,7 @@ Ba thứ được khoá ở đây:
    buổi phỏng vấn không bao giờ được nhắc dù đã quá hạn.
 """
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -138,7 +138,7 @@ def _row(**kwargs):
         # `due_at` là NOT NULL trên DB thật (đã kiểm information_schema). Fixture
         # trước đây để None — không làm sai kết quả, nhưng không đại diện: nếu
         # sau này ai bỏ NOT NULL thì test vẫn xanh trong khi production vỡ.
-        "due_at": datetime.now(timezone.utc), "revision": 1, "share_item_id": None,
+        "due_at": datetime.now(UTC), "revision": 1, "share_item_id": None,
         "share_id": None, "share_status": None, "shared_with": None,
         "application_id": str(uuid.uuid4()), "position_id": str(uuid.uuid4()),
         "assessment_id": None, "interview_id": INTERVIEW_ID, "interview_status": "DONE",

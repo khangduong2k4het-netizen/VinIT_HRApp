@@ -1,11 +1,13 @@
 """Phase 2 tests use only disposable PostgreSQL and synthetic fixtures."""
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import text
+from test_phase1_integration import client as client
+from test_phase1_integration import headers, uid
+from test_phase1_integration import seed as seed
 
-from test_phase1_integration import seed as seed, client as client, headers, uid
 from app.api.scorecards import three_business_days
 from app.db.database import engine
 
@@ -93,7 +95,7 @@ def test_scorecard_share_submit_reopen_revoke(client,seed):
 
 
 def test_three_business_days_excludes_weekends():
-    assert three_business_days(datetime(2026,11,6,12,tzinfo=timezone.utc)) == datetime(2026,11,11,12,tzinfo=timezone.utc)
+    assert three_business_days(datetime(2026,11,6,12,tzinfo=UTC)) == datetime(2026,11,11,12,tzinfo=UTC)
 
 
 def test_snapshot_missing_and_legacy_share(client, seed):
@@ -143,7 +145,7 @@ def test_direct_approval_after_template_apply(client, seed):
 
 def test_business_day_uses_vietnam_weekday():
     # Friday 18:30 UTC is already Saturday in Vietnam.
-    assert three_business_days(datetime(2026, 11, 6, 18, 30, tzinfo=timezone.utc)) == datetime(2026, 11, 10, 18, 30, tzinfo=timezone.utc)
+    assert three_business_days(datetime(2026, 11, 6, 18, 30, tzinfo=UTC)) == datetime(2026, 11, 10, 18, 30, tzinfo=UTC)
 
 
 def test_scorecard_revoked_after_hm_change_and_retention_cascade(client, seed):
@@ -181,9 +183,8 @@ def test_published_template_is_immutable_and_private(client, seed):
                 "UPDATE app_private.rubric_template_versions SET created_at=now() WHERE template_version_id=:id",
                 "DELETE FROM app_private.rubric_template_versions WHERE template_version_id=:id",
                 "UPDATE app_private.rubric_templates SET title='tampered' WHERE template_id=(SELECT template_id FROM app_private.rubric_template_versions WHERE template_version_id=:id)"):
-        with pytest.raises(DBAPIError):
-            with engine.begin() as conn:
-                conn.execute(text(sql), {'id': v})
+        with pytest.raises(DBAPIError), engine.begin() as conn:
+            conn.execute(text(sql), {'id': v})
     with engine.connect() as conn:
         for role in ('anon', 'authenticated'):
             for table in ('rubric_templates', 'rubric_template_versions', 'rubric_template_items', 'shortlist_scorecards', 'shortlist_scorecard_criteria', 'scorecard_reopen_events'):
@@ -227,7 +228,8 @@ def test_reminders_due_access_and_revoke(client, seed):
 
 def test_retention_purges_scorecard_and_reopen_events(client, seed, monkeypatch):
     from test_phase1_integration import _due_retention_case
-    import app.services.retention as retention
+
+    from app.services import retention
     create_snapshot(seed)
     share = client.post('/v1/shortlist/share', headers=headers(seed['hr']), json={
         'position_id': seed['pos'], 'shared_with_user_id': seed['hm'], 'application_ids': [seed['app']]}).json()['share_id']
@@ -253,8 +255,8 @@ def test_retention_purges_scorecard_and_reopen_events(client, seed, monkeypatch)
 
 
 def test_scorecard_save_rechecks_revocation_after_position_lock(client, seed):
-    from concurrent.futures import ThreadPoolExecutor
     import time
+    from concurrent.futures import ThreadPoolExecutor
     create_snapshot(seed)
     share = client.post('/v1/shortlist/share', headers=headers(seed['hr']), json={
         'position_id': seed['pos'], 'shared_with_user_id': seed['hm'], 'application_ids': [seed['app']]}).json()['share_id']

@@ -1,20 +1,29 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Query, Response
-from typing import List, Optional
+import hashlib
+import json
 from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel
-from app.core.security import get_current_user
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+
 from app.core.exceptions import NotFoundError
-from app.core.permissions import check_position_access, can_update_application_status
-from app.schemas.positions import Position, PositionCreate, PositionUpdate, PositionWithStats, PositionStatus, JDVersionCreate, HiringManagerChange
+from app.core.logging import get_logger
+from app.core.permissions import can_update_application_status, check_position_access
+from app.core.security import get_current_user
 from app.db.database import SessionLocal
+from app.schemas.positions import (
+    HiringManagerChange,
+    JDVersionCreate,
+    Position,
+    PositionCreate,
+    PositionStatus,
+    PositionUpdate,
+    PositionWithStats,
+)
 from app.services.departments import DepartmentError, next_position_code
 from app.services.language_detect import detect_language_code
 from app.services.workspace import build_workflow
-from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
-import json
-import hashlib
-from app.core.logging import get_logger
 
 router = APIRouter()
 logger = get_logger(__name__)
@@ -67,9 +76,9 @@ _POSITION_WITH_STATS = """
 """
 
 
-@router.get("", response_model=List[PositionWithStats])
+@router.get("", response_model=list[PositionWithStats])
 async def list_positions(
-    status_filter: Optional[PositionStatus] = Query(None, alias="status"),
+    status_filter: PositionStatus | None = Query(None, alias="status"),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     current_user: dict = Depends(get_current_user)

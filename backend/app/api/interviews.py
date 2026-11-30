@@ -24,7 +24,7 @@ Múi giờ: nhận ISO-8601 **bắt buộc có offset**, lưu UTC, trả nguyên
 ``+00:00``. Giao diện tự hiện theo giờ máy người dùng.
 """
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -32,8 +32,8 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from app.core.security import get_current_user
 from app.core.exceptions import NotFoundError
+from app.core.security import get_current_user
 from app.db.database import SessionLocal
 
 router = APIRouter()
@@ -508,12 +508,12 @@ def create_interview(payload: InterviewCreate, user: dict = Depends(get_current_
         _notify(db, interview_id=interview_id, recipients=set(ids),
                 kind="INTERVIEW_CREATED", actor=actor,
                 payload={"round_number": payload.round_number,
-                         "starts_at": payload.starts_at.astimezone(timezone.utc).isoformat()})
+                         "starts_at": payload.starts_at.astimezone(UTC).isoformat()})
 
         _audit(db, actor, "CREATE_INTERVIEW", interview_id, app_row["position_id"],
                {"round_number": payload.round_number,
                 "participants": len(ids),
-                "starts_at": payload.starts_at.astimezone(timezone.utc).isoformat()})
+                "starts_at": payload.starts_at.astimezone(UTC).isoformat()})
         result = _detail(db, str(interview_id))
         db.commit()
         return result
@@ -553,9 +553,9 @@ def update_interview(interview_id: UUID, payload: InterviewUpdate,
             raise HTTPException(409, "Buổi đã kết thúc hoặc đã huỷ, không sửa được nữa")
         # Optimistic lock: hai HR cùng mở form sửa thì người sau không ghi đè
         # lên thay đổi của người trước mà không biết.
-        if payload.expected_updated_at is not None:
-            if payload.expected_updated_at.astimezone(timezone.utc) != row["updated_at"].astimezone(timezone.utc):
-                raise HTTPException(409, "Lịch đã được người khác thay đổi, tải lại trước khi sửa")
+        if (payload.expected_updated_at is not None
+                and payload.expected_updated_at.astimezone(UTC) != row["updated_at"].astimezone(UTC)):
+            raise HTTPException(409, "Lịch đã được người khác thay đổi, tải lại trước khi sửa")
 
         values: dict = {}
         for field in ("round_number", "location_kind"):
@@ -617,8 +617,8 @@ def update_interview(interview_id: UUID, payload: InterviewUpdate,
                 recipients=_participant_ids(db, str(interview_id)),
                 kind="INTERVIEW_UPDATED", actor=actor,
                 payload={"fields": sorted(values),
-                         "starts_at_from": row["starts_at"].astimezone(timezone.utc).isoformat(),
-                         "starts_at_to": starts.astimezone(timezone.utc).isoformat()})
+                         "starts_at_from": row["starts_at"].astimezone(UTC).isoformat(),
+                         "starts_at_to": starts.astimezone(UTC).isoformat()})
 
         _audit(db, actor, "UPDATE_INTERVIEW", interview_id, row["position_id"],
                {"fields": sorted(values)})
@@ -858,7 +858,7 @@ def create_scorecards(interview_id: UUID, user: dict = Depends(get_current_user)
         if not reviewer_ids:
             raise HTTPException(409, "Không còn người phỏng vấn nào cần tạo scorecard")
 
-        due_at = datetime.now(timezone.utc) + timedelta(days=3)
+        due_at = datetime.now(UTC) + timedelta(days=3)
         created = 0
         for reviewer in reviewer_ids:
             card_id = db.execute(text("""

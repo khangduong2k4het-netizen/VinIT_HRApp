@@ -13,7 +13,7 @@ sung**. Không endpoint nào ở đây đổi trạng thái hồ sơ, và không
 phải có lịch mới chuyển được trạng thái.
 """
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -28,7 +28,7 @@ SOURCE = (BACKEND / "app" / "api" / "interviews.py").read_text()
 MIGRATION = (BACKEND.parent / "supabase" / "migrations" / "00039_interviews.sql").read_text()
 API_INIT = (BACKEND / "app" / "api" / "__init__.py").read_text()
 
-T0 = datetime(2026, 12, 1, 7, 0, tzinfo=timezone.utc)   # 14:00 giờ Việt Nam
+T0 = datetime(2026, 12, 1, 7, 0, tzinfo=UTC)   # 14:00 giờ Việt Nam
 
 
 # ---------------------------------------------------------------------------
@@ -108,9 +108,17 @@ def _detail_results(interview_id=INTERVIEW_ID):
 # ---------------------------------------------------------------------------
 
 def test_router_is_imported_and_included():
-    import_line = API_INIT.split("from . import", 1)[1].split("\n", 1)[0]
-    assert "interviews" in import_line
-    assert 'api_router.include_router(interviews.router, prefix="/interviews"' in API_INIT
+    """Kiểm bằng route thật thay vì parse source (xem test_notifications)."""
+    # Kiểm vào app đã dựng thật, không đọc source và không đọc `api_router`
+    # trần: FastAPI đời mới để route ở dạng `_IncludedRouter` trì hoãn, chỉ
+    # resolve khi gắn vào app. Gọi thử là cách duy nhất kiểm đúng "route có
+    # thật không". 401 là có route (chỉ thiếu đăng nhập), 404 là không có.
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+
+    client = TestClient(create_app(), raise_server_exceptions=False)
+    assert client.get("/v1/interviews").status_code != 404, "Router chưa được gắn vào app"
 
 
 def test_no_delete_route():

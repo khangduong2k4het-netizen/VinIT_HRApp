@@ -1,9 +1,11 @@
-from pydantic import BaseModel, Field, model_validator
-from decimal import Decimal
 from datetime import datetime
-from typing import Optional, List, Literal
-from uuid import UUID
+from decimal import Decimal
 from enum import Enum
+from typing import Literal
+from uuid import UUID
+
+from pydantic import Field, model_validator
+
 from .common import BaseSchema, TimestampMixin
 
 
@@ -36,14 +38,14 @@ class RequirementSpec(BaseSchema):
     """
 
     kind: Literal["SKILL", "YEARS", "DEGREE", "CERTIFICATION", "LANGUAGE"] = "SKILL"
-    terms: List[str] = Field(default_factory=list, max_length=12)
-    min_years: Optional[float] = Field(default=None, ge=0, le=80)
-    required_degree_level: Optional[int] = Field(default=None, ge=1, le=5)
-    required_languages: List[str] = Field(default_factory=list, max_length=10)
-    required_ielts: Optional[float] = Field(default=None, ge=0, le=9)
-    required_toeic: Optional[int] = Field(default=None, ge=0, le=990)
-    required_cefr: Optional[Literal["A1", "A2", "B1", "B2", "C1", "C2"]] = None
-    required_language_rank: Optional[int] = Field(default=None, ge=1, le=6)
+    terms: list[str] = Field(default_factory=list, max_length=12)
+    min_years: float | None = Field(default=None, ge=0, le=80)
+    required_degree_level: int | None = Field(default=None, ge=1, le=5)
+    required_languages: list[str] = Field(default_factory=list, max_length=10)
+    required_ielts: float | None = Field(default=None, ge=0, le=9)
+    required_toeic: int | None = Field(default=None, ge=0, le=990)
+    required_cefr: Literal["A1", "A2", "B1", "B2", "C1", "C2"] | None = None
+    required_language_rank: int | None = Field(default=None, ge=1, le=6)
 
     @model_validator(mode="after")
     def threshold_matches_kind(self):
@@ -67,10 +69,10 @@ class CriterionBase(BaseSchema):
     description: str
     category: CriteriaCategory
     weight_in_group: float = Field(..., ge=0, le=100, description="Weight percentage within its category group")
-    expected_evidence_keywords: List[str] = Field(default_factory=list)
-    requirement_spec: Optional[RequirementSpec] = None
-    evidence_guidance: Optional[str] = None
-    jd_reference_text: Optional[str] = None
+    expected_evidence_keywords: list[str] = Field(default_factory=list)
+    requirement_spec: RequirementSpec | None = None
+    evidence_guidance: str | None = None
+    jd_reference_text: str | None = None
 
 
 class CriterionCreate(CriterionBase):
@@ -78,16 +80,16 @@ class CriterionCreate(CriterionBase):
 
 
 class CriterionUpdate(BaseSchema):
-    name: Optional[str] = None
-    description: Optional[str] = None
-    category: Optional[CriteriaCategory] = None
-    weight_in_group: Optional[float] = Field(default=None, ge=0, le=100)
-    expected_evidence_keywords: Optional[List[str]] = None
-    requirement_spec: Optional[RequirementSpec] = None
+    name: str | None = None
+    description: str | None = None
+    category: CriteriaCategory | None = None
+    weight_in_group: float | None = Field(default=None, ge=0, le=100)
+    expected_evidence_keywords: list[str] | None = None
+    requirement_spec: RequirementSpec | None = None
 
 
 class Criterion(CriterionBase, TimestampMixin):
-    source_template_item_id: Optional[UUID] = None
+    source_template_item_id: UUID | None = None
     criterion_id: UUID
     criteria_version_id: UUID
     display_order: int
@@ -108,11 +110,11 @@ class CriteriaVersionBase(BaseSchema):
     origin: str = Field(default="AI_DRAFT", description="AI_DRAFT or HR_CREATED")
     mandatory_weight_total: float = 70.0
     nice_to_have_weight_total: float = 30.0
-    policy_version: Optional[str] = None
+    policy_version: str | None = None
 
 
 class CriteriaVersionCreate(CriteriaVersionBase):
-    criteria: List[CriterionCreate]
+    criteria: list[CriterionCreate]
 
 
 class CriteriaWeightsUpdate(BaseSchema):
@@ -123,7 +125,7 @@ class CriteriaWeightsUpdate(BaseSchema):
 
     @model_validator(mode="after")
     def weights_total_100(self):
-        if self.mandatory_weight_total + self.nice_to_have_weight_total != Decimal("100"):
+        if self.mandatory_weight_total + self.nice_to_have_weight_total != Decimal(100):
             raise ValueError("Tổng trọng số hai nhóm phải bằng 100%")
         return self
 
@@ -134,7 +136,7 @@ class CriterionWeightUpdate(BaseSchema):
 
 
 class CriteriaItemWeightsUpdate(BaseSchema):
-    items: List[CriterionWeightUpdate] = Field(min_length=1, max_length=100)
+    items: list[CriterionWeightUpdate] = Field(min_length=1, max_length=100)
 
     @model_validator(mode="after")
     def unique_criterion_ids(self):
@@ -145,16 +147,16 @@ class CriteriaItemWeightsUpdate(BaseSchema):
 
 
 class CriteriaVersion(CriteriaVersionBase, TimestampMixin):
-    source_template_version_id: Optional[UUID] = None
+    source_template_version_id: UUID | None = None
     criteria_version_id: UUID
     position_id: UUID
     version_number: int
     status: CriteriaStatus
-    approved_by_hr_at: Optional[datetime] = None
-    approved_by_hm_at: Optional[datetime] = None
-    approved_by_hr: Optional[UUID] = None
-    approved_by_hm: Optional[UUID] = None
-    criteria: List[Criterion] = Field(default_factory=list)
+    approved_by_hr_at: datetime | None = None
+    approved_by_hm_at: datetime | None = None
+    approved_by_hr: UUID | None = None
+    approved_by_hm: UUID | None = None
+    criteria: list[Criterion] = Field(default_factory=list)
 
 
 class GenerateCriteriaRequest(BaseSchema):
@@ -171,4 +173,4 @@ class ApprovalAction(str, Enum):
 
 class CriteriaApprovalRequest(BaseSchema):
     action: ApprovalAction
-    comment: Optional[str] = None
+    comment: str | None = None

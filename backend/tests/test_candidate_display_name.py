@@ -128,6 +128,7 @@ CV_WITH_CONTACTS = (
 def _run_name_extraction(answer, cv_text=CV_WITH_CONTACTS):
     """Chạy extract_candidate_name với một client trả sẵn ``answer``."""
     import asyncio
+
     from app.services.llm_client import LLMClient
 
     captured = {}
@@ -171,6 +172,7 @@ def test_placeholder_answers_are_treated_as_missing():
 
 def test_empty_cv_short_circuits():
     import asyncio
+
     from app.services.llm_client import LLMClient
     assert asyncio.run(LLMClient().extract_candidate_name("", "app-1")) is None
 
@@ -178,6 +180,7 @@ def test_empty_cv_short_circuits():
 def test_llm_error_does_not_break_processing():
     """Không đọc được tên là chuyện nhỏ, không được làm hỏng cả tác vụ."""
     import asyncio
+
     from app.services.llm_client import LLMClient, LLMError
 
     class FailingClient(LLMClient):
@@ -191,9 +194,10 @@ def test_llm_error_does_not_break_processing():
 
 def test_end_to_end_with_real_cv_file():
     """CV thật trong bộ demo: lấy đúng tên, và tên đó qua được bước kiểm chứng."""
-    from pathlib import Path
-    from app.services.document_processor import document_processor
     import asyncio
+    from pathlib import Path
+
+    from app.services.document_processor import document_processor
 
     cv_path = (
         Path(__file__).resolve().parents[2]

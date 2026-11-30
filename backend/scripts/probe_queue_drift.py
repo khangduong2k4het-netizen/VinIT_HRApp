@@ -16,8 +16,8 @@ SCREENING = ("NEW", "IN_REVIEW", "SHORTLIST")
 
 
 def row(status, mstatus=None, cov=None, needs_review=False, dup=False):
-    return dict(application_status=status, matching_status=mstatus, evidence_coverage=cov,
-                needs_review=needs_review, duplicate=dup)
+    return {"application_status": status, "matching_status": mstatus, "evidence_coverage": cov,
+                "needs_review": needs_review, "duplicate": dup}
 
 
 rows = [

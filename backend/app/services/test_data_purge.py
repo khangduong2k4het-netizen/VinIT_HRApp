@@ -27,7 +27,10 @@ from typing import Any
 
 from sqlalchemy import text
 
+from app.core.logging import get_logger
 from app.services.retention import delete_storage_objects
+
+logger = get_logger(__name__)
 
 #: Nhóm dữ liệu ADMIN có thể chọn xoá. Mỗi nhóm là một tập bảng *đóng*: chọn
 #: nhóm con thì phải kèm mọi nhóm mà nó phụ thuộc, nếu không FK sẽ chặn. Thay vì
@@ -85,16 +88,28 @@ DELETE_ORDER: list[tuple[str, str]] = [
     ("CV", "ranking_runs"),
     ("CV", "evidence_items"),
     ("CV", "hr_criterion_reviews"),
+    # `hr_criterion_verdicts` (migration 00042) bị xoá NGẦM qua CASCADE từ
+    # `criterion_assessment_results`, nên nó không hề xuất hiện trong bảng
+    # "sẽ xoá bao nhiêu dòng" mà ADMIN đọc trước khi bấm. Đếm thiếu một bảng
+    # vừa thêm ở migration mới nhất là kiểu sai lệch âm thầm: người dùng thấy
+    # "14 dòng" nhưng thực tế mất nhiều hơn. Xoá tường minh để con số khớp.
+    ("CV", "hr_criterion_verdicts"),
     ("CV", "criterion_assessment_results"),
     ("CV", "assessment_runs"),
     ("CV", "cv_chunk_embeddings"),
     ("CV", "profile_facts"),
     ("CV", "profile_versions"),
+    # Cũng là CASCADE ngầm từ `application_documents`. Xoá tường minh trước
+    # để con số trong preview khớp với thực tế.
+    ("CV", "document_processing_runs"),
     ("CV", "application_documents"),
     ("CV", "duplicate_signals"),
     ("CV", "gmail_test_messages"),
     ("CV", "careers_intake_receipts"),
     ("CV", "talent_pool_consents"),
+    # Bảng demo này CASCADE từ `applications`; để CASCADE lo thì preview không
+    # thấy nó. Không bảng nào khác trỏ tới nó nên thứ tự ở đây là an toàn.
+    ("CV", "talent_pool_demo_consents"),
     ("CV", "application_private_notes"),
     ("CV", "application_status_events"),
     ("CV", "application_identities"),
@@ -104,7 +119,6 @@ DELETE_ORDER: list[tuple[str, str]] = [
     ("CV", "applications"),
     ("OPERATIONS", "cv_batch_items"),
     ("OPERATIONS", "cv_batches"),
-    ("OPERATIONS", "document_processing_runs"),
     ("OPERATIONS", "operation_recovery_events"),
     ("OPERATIONS", "operations"),
     ("JD", "criteria_approval_events"),
@@ -400,6 +414,35 @@ def execute(db, *, scopes: list[str], confirmation: str, actor_user_id: str) -> 
             continue
         db.execute(text(f"DELETE FROM app_private.{table}"))
 
+    # `cv_batch_items.application_id` là tham chiếu MỀM: có cột, KHÔNG có khoá
+    # ngoại. PostgreSQL không dọn hộ, nên chọn phạm vi CV (không xoá cv_batch_items,
+    # vì bảng đó thuộc OPERATIONS) sẽ để lại những dòng trỏ tới hồ sơ vừa bị xoá.
+    #
+    # Đây không phải chuyện lý thuyết: luồng xoá hồ sơ theo chính sách lưu trữ
+    # (`retention.py`) đã phải xử lý đúng chỗ này bằng UPDATE ... SET NULL. Purge
+    # thì bỏ sót, và hậu quả hiện ra ở chỗ khác: màn "Vận hành" đọc
+    # `cv_batch_items` để hiện danh sách file của một batch
+    # (`operations.py`, `processor.py`), nên HR còn thấy tên file CV của ứng viên
+    # đã bị xoá — tức là dữ liệu ứng viên vẫn lộ ra sau khi đã "dọn sạch".
+    #
+    # Làm y như retention: gỡ liên kết và xoá tên file, không xoá dòng batch.
+    # Xoá dòng thì mất lịch sử của cả lô upload, mà lô upload có thể còn file
+    # khác chưa dọn.
+    if "applications" in tables and "cv_batch_items" not in tables:
+        # `cv_batch_items` có thể không tồn tại ở môi trường lệch migration —
+        # giống mọi bảng khác, phải bỏ qua thay vì làm đổ cả thao tác xoá.
+        batch_items_exist = db.execute(text("""
+            SELECT 1 FROM information_schema.tables
+            WHERE table_schema = 'app_private' AND table_name = 'cv_batch_items'
+        """)).first()
+        if batch_items_exist:
+            db.execute(text("""
+                UPDATE app_private.cv_batch_items
+                   SET application_id = NULL,
+                       original_filename = '[DELETED]'
+                 WHERE application_id IS NOT NULL
+            """))
+
     if audit_in_scope:
         db.execute(text(
             "ALTER TABLE app_private.audit_events ENABLE TRIGGER audit_events_append_only"
@@ -415,21 +458,62 @@ def execute(db, *, scopes: list[str], confirmation: str, actor_user_id: str) -> 
                 500,
             )
 
-    # Đánh số lại để dữ liệu mới không nhảy cóc.
-    db.execute(text("UPDATE app_private.departments SET next_sequence = 1"))
+    # Đánh số lại để vị trí mới bắt đầu từ IT-0001 thay vì nhảy cóc theo dữ
+    # liệu vừa xoá — NHƯNG chỉ khi phạm vi này thật sự xoá `positions`.
+    #
+    # Chạy vô điều kiện là lỗi: phạm vi CV không xoá vị trí nào, mà vẫn đặt
+    # `next_sequence = 1`. Vị trí đang có giữ nguyên `department_sequence`
+    # (ví dụ 1), nên vị trí TẠO SAU lấy lại số 1 và đụng UNIQUE index
+    # `idx_positions_department_sequence`:
+    #
+    #   duplicate key value violates unique constraint
+    #   "idx_positions_department_sequence"
+    #   Key (department_id, department_sequence)=(..., 1) already exists.
+    #
+    # Tức là dọn dữ liệu test CV xong thì HR không tạo được vị trí mới — hỏng
+    # một tính năng không liên quan gì tới việc họ đang dọn.
+    if "positions" in tables:
+        db.execute(text("UPDATE app_private.departments SET next_sequence = 1"))
 
-    # Vì sao phải DROP DEFAULT rồi SET DEFAULT, không chỉ RESTART:
+    # Đặt lại chuỗi audit — CHỈ khi bảng audit thật sự đã trống.
     #
-    # Cột `chain_sequence` có DEFAULT nextval(...) VÀ trigger set_audit_event_hash()
-    # cũng gọi nextval(...). Một lần INSERT tiêu HAI số của sequence.
-    # RESTART WITH 1 + is_called=false khiến DEFAULT lấy 1, rồi trigger lấy 2 —
-    # dòng đầu tiên của chuỗi mới mang chain_sequence=2 dù đáng lẽ là 1.
-    # Đã kiểm chứng trên DB thật: RESTART một mình cho ra 2; DROP DEFAULT cho ra 1.
+    # `chain_sequence` có UNIQUE index (`idx_audit_events_chain_sequence`).
+    # `ALTER SEQUENCE ... RESTART WITH 1` đặt last_value=1 nhưng để
+    # `is_called = true`, nghĩa là lần nextval kế tiếp trả 2. Trong khi đó
+    # `set_audit_event_hash()` tính `chain_sequence` bằng nextval() của chính
+    # sequence này. Hệ quả: nếu còn bất kỳ dòng audit nào mang chain_sequence
+    # trong khoảng [1, hiện tại] thì dòng TEST_DATA_PURGE sắp ghi sẽ đụng UNIQUE
+    # và **toàn bộ thao tác xoá rollback** — đúng lỗi đã xảy ra trên VPS:
     #
-    # Với DEFAULT đã bỏ, trigger là nguồn duy nhất cấp số, nên chuỗi mới bắt đầu
-    # đúng ở 1 và liền mạch.
-    db.execute(text("ALTER TABLE app_private.audit_events ALTER COLUMN chain_sequence DROP DEFAULT"))
-    db.execute(text("ALTER SEQUENCE app_private.audit_event_chain_seq RESTART WITH 1"))
+    #   duplicate key value violates unique constraint
+    #   "idx_audit_events_chain_sequence"
+    #
+    # Đã kiểm chứng: xoá audit là điều kiện *cần* nhưng chưa *đủ*, vì thứ tự
+    # trong DELETE_ORDER khiến `audit_events` chỉ bị xoá khi phạm vi có
+    # OPERATIONS. Chọn "Hồ sơ ứng viên và CV" KHÔNG xoá audit, nên sequence bị
+    # đặt lại trong khi bảng vẫn còn 8 dòng → mọi lần bấm đều rollback.
+    #
+    # Vì vậy: chỉ đụng tới sequence khi bảng audit đã trống thật. Nếu còn dòng
+    # thì để nguyên sequence — dòng audit của lần xoá này sẽ nối tiếp chuỗi cũ,
+    # đó là hành vi đúng (không có chuỗi "mới" nào để bắt đầu lại).
+    # Hỏi thẳng PostgreSQL xem có dòng audit nào không, thay vì tin vào việc
+    # `audit_events` nằm trong `tables`. Bảng có thể không tồn tại (đã vào
+    # `skipped`) hoặc bị xoá ngầm — cả hai trường hợp đều phải đọc là "trống".
+    remaining_audit = db.execute(
+        text("SELECT count(*) FROM app_private.audit_events")
+    ).scalar()
+    if not remaining_audit:
+        # Trigger `set_audit_event_hash()` gán NEW.chain_sequence := nextval(...),
+        # nên DEFAULT của cột cũng bị tiêu một số rồi bị ghi đè — một lần INSERT
+        # ăn HAI số. Bỏ DEFAULT đi thì trigger là nguồn cấp số duy nhất.
+        # Đã kiểm chứng trên DB thật: RESTART một mình cho ra 2; bỏ DEFAULT cho ra 1.
+        db.execute(text(
+            "ALTER TABLE app_private.audit_events ALTER COLUMN chain_sequence DROP DEFAULT"
+        ))
+        # `setval(..., false)` là cách duy nhất đặt sequence về "chưa dùng":
+        # RESTART WITH 1 để is_called=true nên lần gọi đầu trả 2, và dòng đầu
+        # tiên của chuỗi mới sẽ mang chain_sequence=2 dù đáng lẽ là 1.
+        db.execute(text("SELECT setval('app_private.audit_event_chain_seq', 1, false)"))
 
     # Ghi lại việc xoá. Đây là dòng audit ĐẦU TIÊN của chuỗi mới, nên
     # chain_sequence = 1 và previous_event_hash = NULL — chuỗi bắt đầu sạch.
@@ -484,7 +568,7 @@ def delete_documents_from_storage(
     if originals or extracted_paths:
         try:
             direct = delete_storage_objects(originals, extracted_paths)
-        except Exception as exc:  # noqa: BLE001 - không lộ path/secret
+        except Exception as exc:
             direct = {"skipped": False, "error": True}
             direct_error = str(getattr(exc, "detail", "Không xoá được file trên Storage"))
 
@@ -521,8 +605,35 @@ def collect_storage_targets(db, scopes: list[str]) -> tuple[list[dict[str, Any]]
     return originals, extracted_paths
 
 
+#: Khoá tư vấn dùng chung cho mọi đường ghi `operations`. Cùng khoá với worker
+#: thì purge và worker không thể chạy xen kẽ nhau.
+OPERATIONS_LOCK_KEY = 740211
+
 def _refuse_if_busy(db) -> None:
-    """Không xoá khi worker đang xử lý: sẽ ghi vào bảng vừa bị xoá dòng."""
+    """Không xoá khi worker đang xử lý: sẽ ghi vào bảng vừa bị xoá dòng.
+
+    Chỉ đếm là KHÔNG đủ. Mức cô lập mặc định là READ COMMITTED và câu đếm không
+    khoá dòng nào, nên một worker có thể tạo operation mới ngay sau lúc đếm mà
+    purge không thấy. Hệ quả: purge xoá `operations` trong khi worker đang ghi
+    vào chính bảng đó — worker nhận lỗi khoá ngoại hoặc, tệ hơn, ghi được dòng
+    mồ côi trỏ tới hồ sơ vừa bị xoá.
+
+    Dùng advisory lock thay vì khoá bảng: `LOCK TABLE operations` sẽ chặn mọi
+    thao tác nghiệp vụ khác trong suốt thời gian purge chạy (tới 120 giây), còn
+    advisory lock chỉ chặn đường ghi `operations`. Lấy khoá theo kiểu "thử,
+    không chờ" để purge thất bại nhanh và nói rõ lý do, thay vì treo request.
+
+    Khoá là loại gắn với transaction (`_xact_`) nên tự nhả khi commit/rollback —
+    không có đường rò rỉ khoá nếu tầng trên quên.
+    """
+    locked = db.execute(
+        text("SELECT pg_try_advisory_xact_lock(:k)"), {"k": OPERATIONS_LOCK_KEY}
+    ).scalar()
+    if not locked:
+        raise PurgeError(
+            "Một tiến trình khác đang ghi dữ liệu vận hành — thử lại sau ít giây", 409
+        )
+
     busy = db.execute(text("""
         SELECT count(*) FROM app_private.operations
         WHERE status IN ('PENDING', 'PROCESSING')

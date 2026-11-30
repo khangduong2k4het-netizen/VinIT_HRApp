@@ -1,13 +1,14 @@
+import io
 import os
 import tempfile
-from typing import Tuple, Optional
+import zipfile
 from enum import Enum
-from pypdf import PdfReader
-from pdf2image import convert_from_path
+
 import pytesseract
 from docx import Document
-import io
-import zipfile
+from pdf2image import convert_from_path
+from pypdf import PdfReader
+
 from app.core.config import settings
 
 
@@ -26,7 +27,12 @@ def _ocr_languages() -> str:
         return _OCR_LANG_CACHE
     try:
         available = set(pytesseract.get_languages(config=""))
-    except Exception:
+    except Exception as exc:
+        # Hạ cấp có chủ ý (xem docstring), nhưng KHÔNG được im lặng: thiếu gói
+        # `vie` nghĩa là CV tiếng Việt sẽ ra chữ mất dấu và vẫn bị đem đi chấm.
+        # Log để người vận hành biết chất lượng OCR đang giảm.
+        logger.warning("Tesseract language probe failed; OCR falls back to English",
+                       error_type=type(exc).__name__)
         available = set()
     if "vie" in available:
         _OCR_LANG_CACHE = "vie+eng"
@@ -35,9 +41,9 @@ def _ocr_languages() -> str:
     return _OCR_LANG_CACHE
 
 
-_OCR_LANG_CACHE: Optional[str] = None
-from app.core.logging import get_logger
+_OCR_LANG_CACHE: str | None = None
 from app.core.exceptions import FileValidationError
+from app.core.logging import get_logger
 
 logger = get_logger(__name__)
 
@@ -74,9 +80,9 @@ class DocumentProcessor:
             try:
                 with zipfile.ZipFile(io.BytesIO(file_content)) as archive:
                     names = set(archive.namelist())
-                    if {"[Content_Types].xml", "word/document.xml"}.issubset(names):
-                        if sum(item.file_size for item in archive.infolist()) <= 100_000_000:
-                            return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    if ({"[Content_Types].xml", "word/document.xml"}.issubset(names)
+                            and sum(item.file_size for item in archive.infolist()) <= 100_000_000):
+                        return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
             except (zipfile.BadZipFile, OSError):
                 pass
         raise FileValidationError(f"File {filename} is not a valid PDF or DOCX")
@@ -106,7 +112,7 @@ class DocumentProcessor:
             logger.warning("Error detecting PDF type, assuming scanned or unsupported", error_type=type(e).__name__)
             return DocumentType.PDF_SCANNED
 
-    async def extract_text_from_pdf_text(self, file_content: bytes) -> Tuple[str, list]:
+    async def extract_text_from_pdf_text(self, file_content: bytes) -> tuple[str, list]:
         """Extract text directly from PDF with embedded text"""
         pdf_file = io.BytesIO(file_content)
         reader = PdfReader(pdf_file)
@@ -122,7 +128,7 @@ class DocumentProcessor:
         full_text = "\n\n".join([f"--- Page {p['page_number']} ---\n{p['content']}" for p in pages_text])
         return full_text, pages_text
 
-    async def extract_text_from_pdf_scan(self, file_content: bytes) -> Tuple[str, list]:
+    async def extract_text_from_pdf_scan(self, file_content: bytes) -> tuple[str, list]:
         """Run OCR on scanned PDF to extract text"""
         pages_text = []
 
@@ -149,7 +155,7 @@ class DocumentProcessor:
         full_text = "\n\n".join([f"--- Page {p['page_number']} ---\n{p['content']}" for p in pages_text])
         return full_text, pages_text
 
-    async def extract_text_from_docx(self, file_content: bytes) -> Tuple[str, list]:
+    async def extract_text_from_docx(self, file_content: bytes) -> tuple[str, list]:
         """Extract text from DOCX file"""
         docx_file = io.BytesIO(file_content)
         doc = Document(docx_file)
@@ -163,7 +169,7 @@ class DocumentProcessor:
 
         return full_text, pages_text
 
-    async def process_document(self, file_content: bytes, filename: str, content_type: str) -> Tuple[str, list, DocumentType]:
+    async def process_document(self, file_content: bytes, filename: str, content_type: str) -> tuple[str, list, DocumentType]:
         """Process document: validate, detect type, extract text"""
         await self.validate_file(file_content, filename, content_type)
         doc_type = await self.detect_document_type(file_content, content_type)

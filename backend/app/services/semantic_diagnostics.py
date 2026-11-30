@@ -9,7 +9,7 @@ never CV text, queries, endpoints with credentials or API keys.
 from __future__ import annotations
 
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from app.core.config import settings
@@ -34,7 +34,7 @@ _RUNTIME: dict[str, Any] = {
 
 
 def _utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def semantic_configuration() -> dict[str, Any]:

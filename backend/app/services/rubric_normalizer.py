@@ -17,8 +17,7 @@ Không hàm nào ở đây gọi mạng hay DB — vào là dict thô, ra là di
 from __future__ import annotations
 
 import re
-from decimal import Decimal, ROUND_HALF_UP
-from typing import Optional
+from decimal import ROUND_HALF_UP, Decimal
 
 from app.services.deterministic_matching import deterministic_matcher
 
@@ -57,7 +56,7 @@ def coerce_text(value) -> str:
     return str(value).strip()
 
 
-def coerce_category(value) -> Optional[str]:
+def coerce_category(value) -> str | None:
     """Chuẩn hoá nhãn nhóm; trả ``None`` nếu không nhận ra.
 
     Khoá tra cứu bỏ khoảng trắng thừa và không phân biệt hoa thường, để
@@ -71,7 +70,7 @@ def coerce_category(value) -> Optional[str]:
     return _CATEGORY_ALIASES.get(key)
 
 
-def coerce_weight(value) -> Optional[float]:
+def coerce_weight(value) -> float | None:
     """Ép trọng số về ``float``, hiểu được các kiểu model hay trả.
 
     Chấp nhận ``60``, ``"60"``, ``"60%"``, ``"0.6"``.  Trả ``None`` khi không
@@ -127,7 +126,7 @@ def normalize_weights_in_group(items: list[dict]) -> list[dict]:
         scaled: list[Decimal] = []
         for item in group:
             raw = Decimal(str(item.get("weight") if "weight" in item else item.get("weight_in_group") or 0))
-            value = (raw * Decimal("100") / total).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            value = (raw * Decimal(100) / total).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             item["weight"] = float(value)
             if "weight_in_group" in item:
                 item["weight_in_group"] = float(value)

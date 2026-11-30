@@ -12,7 +12,7 @@ File tự dựng dữ liệu riêng (vị trí, hồ sơ, hai buổi của hai n
 nhau) rồi xoá phần vị trí trước mỗi lần chạy, nên không phụ thuộc thứ tự test.
 """
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -28,7 +28,7 @@ pytestmark = pytest.mark.skipif(
     reason="Set TEST_DATABASE_URL to a disposable local migrated *_test database",
 )
 
-T0 = datetime(2026, 12, 1, 7, 0, tzinfo=timezone.utc)
+T0 = datetime(2026, 12, 1, 7, 0, tzinfo=UTC)
 
 
 def headers(user):

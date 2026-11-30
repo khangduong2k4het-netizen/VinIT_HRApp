@@ -22,7 +22,7 @@ kiểm `create_consent` từ chối đầu vào hỏng. Phần cần DB (dòng c
 """
 import inspect
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -37,7 +37,7 @@ def _code_only(source: str) -> str:
     """Bỏ chú thích: chính lời giải thích cũng nhắc `@example.test`, bắt nhầm
     chữ trong chú thích là test tự đỏ vô cớ."""
     without_block = re.sub(r'"""[\s\S]*?"""', '', source)
-    return re.sub(r'^\s*#.*$', '', without_block, flags=re.M)
+    return re.sub(r'^\s*#.*$', '', without_block, flags=re.MULTILINE)
 
 
 CODE = _code_only(SOURCE)
@@ -142,7 +142,7 @@ def test_create_consent_still_rejects_malformed_policy():
         def execute(self, *args, **kwargs):
             raise AssertionError('không được ghi DB khi đầu vào hỏng')
 
-    expiry = datetime.now(timezone.utc) + timedelta(days=365)
+    expiry = datetime.now(UTC) + timedelta(days=365)
     assert create_consent.__name__ and callable(create_consent)
 
     # Mất múi giờ → ValueError, không được ghi.

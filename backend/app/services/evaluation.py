@@ -11,8 +11,8 @@ golden set described in doc/MATCHING_STABILITY.md.
 from __future__ import annotations
 
 import math
-from datetime import datetime
 from collections.abc import Iterable, Mapping
+from datetime import datetime
 from typing import Any
 
 DEFAULT_THRESHOLDS = {
@@ -38,7 +38,7 @@ def _run_chronology_key(run: Mapping[str, Any], index: int = 0) -> tuple[int, fl
     raw = run.get("created_at") or run.get("completed_at") or run.get("timestamp")
     if raw is not None:
         try:
-            parsed = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+            parsed = datetime.fromisoformat(str(raw))
             return (1, parsed.timestamp(), index)
         except ValueError:
             pass

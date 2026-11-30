@@ -6,12 +6,13 @@ from uuid import uuid4
 import pytest
 from docx import Document
 from sqlalchemy import text
+from test_phase1_integration import client as client
+from test_phase1_integration import seed as seed
 
 from app.api import careers_intake
 from app.core.config import settings
 from app.db.database import engine
 from app.services.malware_scan import ScanVerdict
-from test_phase1_integration import seed as seed, client as client
 
 pytestmark = pytest.mark.skipif(not os.environ.get('TEST_DATABASE_URL'), reason='Disposable PostgreSQL required')
 

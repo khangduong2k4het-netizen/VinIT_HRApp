@@ -1,7 +1,7 @@
 """Snapshot-bound HM scorecards. No candidate data is copied into audit metadata."""
-from datetime import datetime, timedelta, timezone
-from uuid import UUID
+from datetime import UTC, datetime, timedelta
 from typing import Literal
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -21,7 +21,7 @@ def three_business_days(start: datetime) -> datetime:
         result += timedelta(days=1)
         while result.weekday() >= 5:
             result += timedelta(days=1)
-    return result.astimezone(timezone.utc)
+    return result.astimezone(UTC)
 
 
 class Rating(BaseModel):
@@ -224,7 +224,7 @@ def _detail_from_row(db, row, hr, hm, criteria=None):
                  'can_change_due': bool(hr and row['status'] != 'SUBMITTED' and active),
                  'can_view_history': hr,
                  'waiting_for_assessment': row['criteria_version_id'] is None,
-                 'overdue': row['status'] != 'SUBMITTED' and row['due_at'] < datetime.now(timezone.utc)})
+                 'overdue': row['status'] != 'SUBMITTED' and row['due_at'] < datetime.now(UTC)})
     if criteria is None:
         criteria = [dict(r) for r in db.execute(text('''SELECT ci.criterion_id,ci.name,ci.description,ci.category,ci.display_order,
         r.rating,r.insufficient_evidence,r.comment FROM app_private.shortlist_scorecard_criteria r
@@ -476,7 +476,7 @@ class DueDate(Revision):
     def future_aware(self):
         if self.due_at.tzinfo is None or self.due_at.utcoffset() is None:
             raise ValueError('Hạn phản hồi cần múi giờ')
-        if self.due_at <= datetime.now(timezone.utc):
+        if self.due_at <= datetime.now(UTC):
             raise ValueError('Hạn phản hồi phải ở tương lai')
         return self
 

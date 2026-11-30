@@ -7,8 +7,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 from starlette.concurrency import run_in_threadpool
 
-from app.core.security import get_current_user
 from app.core.config import settings
+from app.core.logging import get_logger
+from app.core.security import get_current_user
 from app.db.database import SessionLocal
 from app.services.jd_import import MAX_FILE, ImportErrorDetail, extract_file, fetch_job
 from app.services.malware_scan import ScanVerdict, scan_bytes
@@ -87,6 +88,8 @@ async def preview_file(file: UploadFile = File(...), user: dict = Depends(requir
     except ImportErrorDetail as exc:
         raise HTTPException(400, str(exc)) from None
 
+logger = get_logger(__name__)
+
 
 def _audit_unscanned_preview(user_id: str, filename: str, size: int) -> None:
     """Ghi lại việc trích xuất tệp chưa quét. Lỗi ghi audit không chặn người dùng."""
@@ -100,7 +103,11 @@ def _audit_unscanned_preview(user_id: str, filename: str, size: int) -> None:
             'filename': filename, 'bytes': size, 'reason': 'SCANNER_UNAVAILABLE',
         }, ensure_ascii=False)})
         db.commit()
-    except Exception:
+    except Exception as exc:  # noqa: BLE001
+        # Docstring nói lỗi ghi audit không chặn người dùng — đúng, nhưng im
+        # lặng thì audit hụt mà không ai biết. Người dùng vẫn đi tiếp.
+        logger.warning("Unscanned JD preview audit not recorded",
+                       error_type=type(exc).__name__)
         db.rollback()
     finally:
         db.close()

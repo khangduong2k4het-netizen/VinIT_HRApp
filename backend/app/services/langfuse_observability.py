@@ -19,8 +19,9 @@ import hashlib
 import importlib.util
 import json
 import threading
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
-from typing import Any, Iterator, Mapping
+from typing import Any
 
 from app.core.config import settings
 from app.core.logging import get_logger
@@ -176,12 +177,16 @@ def sanitize_metadata(metadata: Mapping[str, Any] | None) -> dict[str, Any]:
         key_text = str(key)
         if _is_sensitive_key(key_text) or value is None:
             continue
-        if isinstance(value, bool):
-            clean[key_text] = value
-        elif isinstance(value, int):
+        if isinstance(value, bool) or isinstance(value, int):
             clean[key_text] = value
         elif isinstance(value, float):
-            clean[key_text] = value if value == value and value not in (float("inf"), float("-inf")) else None
+            # `value == value` là False với NaN — đây là cách rẻ nhất để loại
+            # NaN khỏi metadata JSON (JSON không có NaN hợp lệ). ruff thấy
+            # "so sánh với chính nó" nhưng đây là chủ ý, không phải lỗi.
+            clean[key_text] = (
+                value if value == value and value not in (float("inf"), float("-inf"))  # noqa: PLR0124
+                else None
+            )
             if clean[key_text] is None:
                 clean.pop(key_text, None)
         elif isinstance(value, (list, tuple, set)):
@@ -446,7 +451,9 @@ def flush() -> None:
 
 
 def shutdown() -> None:
-    global _client
+    # `global` ở đây là để ĐỌC `_client` qua get_client(); không có phép gán
+    # nào trong hàm nên ruff báo PLW0602. Giữ lại vì nó ghi rõ ý định.
+    global _client  # noqa: PLW0602
     client = get_client()
     if client is None:
         reset_observability_client()

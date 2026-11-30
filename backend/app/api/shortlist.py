@@ -1,10 +1,8 @@
-from typing import List, Optional
-from datetime import datetime, timezone
-from pydantic import AwareDatetime
+from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy import text
 
 from app.core.exceptions import NotFoundError
@@ -18,14 +16,14 @@ router = APIRouter()
 class CreateShortlistShareRequest(BaseModel):
     position_id: UUID
     shared_with_user_id: UUID
-    application_ids: List[UUID] = Field(min_length=1, max_length=500)
-    note: Optional[str] = Field(default=None, max_length=2000)
+    application_ids: list[UUID] = Field(min_length=1, max_length=500)
+    note: str | None = Field(default=None, max_length=2000)
     allow_cv_view: bool = False
-    due_at: Optional[AwareDatetime] = None
+    due_at: AwareDatetime | None = None
 
 
 class ShortlistFeedbackRequest(BaseModel):
-    application_id: Optional[UUID] = None
+    application_id: UUID | None = None
     content: str = Field(min_length=1, max_length=3000)
 
 
@@ -122,8 +120,8 @@ async def create_shortlist_share(request: CreateShortlistShareRequest, current_u
         """), {"position_id": position_id, "user_id": user_id, "recipient": recipient,
                 "note": request.note, "allow_cv_view": request.allow_cv_view}).scalar_one()
         from app.api.scorecards import three_business_days
-        due = request.due_at or three_business_days(datetime.now(timezone.utc))
-        if due <= datetime.now(timezone.utc):
+        due = request.due_at or three_business_days(datetime.now(UTC))
+        if due <= datetime.now(UTC):
             raise HTTPException(status_code=400, detail="Hạn phản hồi phải ở tương lai")
         for app_id in ids:
             item_id = db.execute(text("""

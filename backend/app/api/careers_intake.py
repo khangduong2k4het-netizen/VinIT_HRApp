@@ -3,7 +3,7 @@ import hashlib
 import json
 import os
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from email_validator import EmailNotValidError, validate_email
@@ -15,8 +15,9 @@ from starlette.concurrency import run_in_threadpool
 from app.core.config import settings
 from app.core.exceptions import FileValidationError
 from app.db.database import SessionLocal
+from app.services.careers_storage import destination
+from app.services.careers_storage import store as _store
 from app.services.document_processor import document_processor
-from app.services.careers_storage import destination, store as _store
 from app.services.malware_scan import ScanVerdict, scan_bytes
 from app.services.talent_pool import create_consent
 
@@ -192,7 +193,7 @@ def _commit_intake(pos, req, digest, path, name, email, phone, filename, data, m
         # hồ sơ. Máy chủ tự sinh token ngẫu nhiên khi không có (không bao giờ
         # trả token đó ra ngoài), để mỗi dòng consent giữ được tính duy nhất.
         if source == 'CAREERS':
-            expiry = datetime.now(timezone.utc) + timedelta(days=RETENTION_DAYS)
+            expiry = datetime.now(UTC) + timedelta(days=RETENTION_DAYS)
             create_consent(db, application_id=str(application), notice_version=CONSENT_NOTICE,
                            consent_expires_at=expiry, retention_expires_at=expiry,
                            withdrawal_token=pool_token or None)

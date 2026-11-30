@@ -76,6 +76,7 @@ def test_duplicate_fallback_ids_are_rejected():
 async def test_http_error_retries_primary_before_fallback_and_uses_only_own_key(monkeypatch):
     import httpx
     from tenacity import wait_none
+
     from app.core.config import settings
 
     calls = []

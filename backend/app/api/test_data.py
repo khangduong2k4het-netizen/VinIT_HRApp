@@ -8,11 +8,13 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
+from app.core.logging import get_logger
 from app.core.permissions import require_admin_role
 from app.db.database import SessionLocal
 from app.services import test_data_purge as purge
 from app.services.test_data_purge import PurgeError
 
+logger = get_logger(__name__)
 router = APIRouter()
 
 
@@ -89,8 +91,22 @@ def execute_purge(
         except PurgeError:
             db.rollback()
             raise
-        except Exception:
-            # Không để lộ SQL/lỗi nội bộ ra response.
+        except Exception as exc:
+            # Không để lộ SQL/lỗi nội bộ ra response. NHƯNG phải ghi log.
+            #
+            # Vì sao bắt buộc: transaction rollback xoá luôn dòng audit
+            # `TEST_DATA_PURGE`, nên sau một lần thất bại **không còn dấu vết
+            # nào** — không dòng DB, không log. Sự cố tháng 11/2026 đã phải mất
+            # hai lần người dùng bấm mới lần ra, chỉ vì không có gì để đọc.
+            # Log ở đây không lộ ra response nên an toàn, và là thứ duy nhất
+            # còn lại sau rollback.
+            logger.error(
+                "Dọn dữ liệu test thất bại",
+                error_type=type(exc).__name__,
+                error=str(exc)[:500],
+                scopes=request.scopes,
+                actor_user_id=str(current_user.get("user_id") or ""),
+            )
             db.rollback()
             raise HTTPException(
                 status_code=500,

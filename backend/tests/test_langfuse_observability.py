@@ -249,7 +249,10 @@ def test_langfuse_context_failures_never_change_business_result():
 
 
 def test_model_output_and_usage_do_not_export_arbitrary_provider_text():
-    from app.services.llm_client import _parsed_output_summary, _safe_observability_usage
+    from app.services.llm_client import (
+        _parsed_output_summary,
+        _safe_observability_usage,
+    )
     secret = 'Synthetic private CV content'
     summary = _parsed_output_summary({
         secret: 1, 'criteria': [{'category': secret}], 'findings': [{'outcome': secret}],
@@ -265,7 +268,10 @@ def test_real_sdk_in_memory_traces_are_nested_and_do_not_capture_exception():
     # No network: a private in-memory OpenTelemetry exporter replaces OTLP.
     from langfuse import Langfuse
     from opentelemetry.sdk.trace import TracerProvider
-    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+        InMemorySpanExporter,
+    )
+
     from app.services import langfuse_observability as obs
     exporter = InMemorySpanExporter()
     client = Langfuse(public_key='pk-lf-offline-test', secret_key='sk-lf-offline-test',
@@ -311,11 +317,12 @@ def test_real_sdk_in_memory_traces_are_nested_and_do_not_capture_exception():
 async def test_invalid_llm_json_still_traces_safe_provider_usage(monkeypatch):
     import httpx
     from tenacity import wait_none
+
+    import app.services.llm_client as llm
     from app.core.config import settings
     from app.services import langfuse_observability as obs
     from app.services.ai_config import runtime_context
     from app.services.llm_client import LLMClient, LLMError
-    import app.services.llm_client as llm
     class HttpClient:
         def __init__(self, **kwargs): pass
         async def __aenter__(self): return self

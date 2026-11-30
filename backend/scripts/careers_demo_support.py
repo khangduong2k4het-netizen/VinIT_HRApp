@@ -1,6 +1,7 @@
 """Fixtures for a disposable, synthetic demonstration only."""
 from email.message import EmailMessage
 from io import BytesIO
+
 from docx import Document
 
 DEMO_USER_ID = '4e3710f8-7de4-4f9e-8bde-335f44b377a7'

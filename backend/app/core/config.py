@@ -1,5 +1,5 @@
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from typing import Optional
 
 
 class Settings(BaseSettings):
@@ -16,14 +16,14 @@ class Settings(BaseSettings):
     DATABASE_POOL_SIZE: int = 5
 
     # Supabase (optional - used for Auth and Storage if provided)
-    SUPABASE_URL: Optional[str] = None
-    SUPABASE_ANON_KEY: Optional[str] = None
-    SUPABASE_SERVICE_ROLE_KEY: Optional[str] = None
+    SUPABASE_URL: str | None = None
+    SUPABASE_ANON_KEY: str | None = None
+    SUPABASE_SERVICE_ROLE_KEY: str | None = None
     # Legacy HS256 verification only. Projects using asymmetric signing keys
     # (for example ES256) are verified through JWKS derived from SUPABASE_URL.
     SUPABASE_JWT_SECRET: str = ""
-    SUPABASE_JWT_ISSUER: Optional[str] = None
-    SUPABASE_JWKS_URL: Optional[str] = None
+    SUPABASE_JWT_ISSUER: str | None = None
+    SUPABASE_JWKS_URL: str | None = None
     SUPABASE_JWKS_CACHE_SECONDS: int = 300
 
     # Disabled by default. Set a unique random token only during first-admin
@@ -71,10 +71,10 @@ class Settings(BaseSettings):
 
     # AI/LLM
     LLM_PROVIDER: str = "local"  # local/openai/azure/compatible labels; same OpenAI-compatible transport
-    LLM_PROVIDER_NAME: Optional[str] = None
+    LLM_PROVIDER_NAME: str | None = None
     LLM_MODEL_NAME: str = "vinuni/hra-llm-7b"
-    LLM_API_BASE: Optional[str] = None
-    LLM_API_KEY: Optional[str] = None
+    LLM_API_BASE: str | None = None
+    LLM_API_KEY: str | None = None
     # Server-only Fernet key used to encrypt API keys entered by an Admin for
     # an OpenAI-compatible provider. Generate one with:
     #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
@@ -150,12 +150,12 @@ class Settings(BaseSettings):
     # operations. Content capture is additionally blocked in production by
     # app.services.langfuse_observability.
     LANGFUSE_ENABLED: bool = False
-    LANGFUSE_PUBLIC_KEY: Optional[str] = None
-    LANGFUSE_SECRET_KEY: Optional[str] = None
-    LANGFUSE_HOST: Optional[str] = None
-    LANGFUSE_BASE_URL: Optional[str] = None
-    LANGFUSE_ENVIRONMENT: Optional[str] = None
-    LANGFUSE_RELEASE: Optional[str] = None
+    LANGFUSE_PUBLIC_KEY: str | None = None
+    LANGFUSE_SECRET_KEY: str | None = None
+    LANGFUSE_HOST: str | None = None
+    LANGFUSE_BASE_URL: str | None = None
+    LANGFUSE_ENVIRONMENT: str | None = None
+    LANGFUSE_RELEASE: str | None = None
     LANGFUSE_SAMPLE_RATE: float = 1.0
     LANGFUSE_CAPTURE_CONTENT: bool = False
 

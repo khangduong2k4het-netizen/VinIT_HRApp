@@ -1,14 +1,15 @@
-from typing import Optional
-from supabase import create_client, Client
 from functools import lru_cache
+
+from supabase import Client, create_client
+
 from app.core.config import settings
 from app.core.logging import get_logger
 
 logger = get_logger(__name__)
 
 
-@lru_cache()
-def get_supabase_client() -> Optional[Client]:
+@lru_cache
+def get_supabase_client() -> Client | None:
     """Get Supabase client using service role key (for backend/worker operations).
     Returns None if Supabase is not configured.
     """
@@ -26,7 +27,7 @@ def get_supabase_client() -> Optional[Client]:
         return None
 
 
-def get_supabase_client_from_token(access_token: str) -> Optional[Client]:
+def get_supabase_client_from_token(access_token: str) -> Client | None:
     """Get Supabase client authenticated with user's access token (for user-facing operations)"""
     if not settings.SUPABASE_URL or not settings.SUPABASE_ANON_KEY:
         return None

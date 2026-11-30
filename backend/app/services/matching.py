@@ -1,10 +1,12 @@
-from typing import List, Dict, Any, Iterable, Tuple, Optional
 import hashlib
-import re
 import math
+import re
 import unicodedata
+from collections.abc import Iterable
+from typing import Any
+
 from app.core.config import settings
-from app.schemas.criteria import CriterionRating, CriteriaCategory
+from app.schemas.criteria import CriteriaCategory, CriterionRating
 
 
 class MatchingEngine:
@@ -86,9 +88,9 @@ class MatchingEngine:
 
     def calculate_criterion_weight(
         self,
-        criterion: Dict[str, Any],
-        all_criteria: List[Dict[str, Any]],
-        group_weights: Optional[Dict[str, float]] = None,
+        criterion: dict[str, Any],
+        all_criteria: list[dict[str, Any]],
+        group_weights: dict[str, float] | None = None,
     ) -> float:
         """Calculate effective weight for a criterion: group_total_weight * relative_weight_in_group"""
         group_weight = (group_weights.get(criterion["category"], 0.0) if group_weights is not None else (
@@ -105,11 +107,11 @@ class MatchingEngine:
 
     def calculate_assessment_scores(
         self,
-        criteria: List[Dict[str, Any]],
-        findings: List[Dict[str, Any]],
-        group_weights: Optional[Dict[str, float]] = None,
-        human_resolved: Optional[Iterable[str]] = None,
-    ) -> Tuple[Optional[float], float, str, List[Dict[str, Any]], bool]:
+        criteria: list[dict[str, Any]],
+        findings: list[dict[str, Any]],
+        group_weights: dict[str, float] | None = None,
+        human_resolved: Iterable[str] | None = None,
+    ) -> tuple[float | None, float, str, list[dict[str, Any]], bool]:
         """
         Calculate matching score, evidence coverage, and matching status.
         Returns: (score, coverage, matching_status, augmented_findings, needs_verification)
@@ -393,7 +395,7 @@ class MatchingEngine:
         # nhận ra đoạn CV mà mô hình đang nói tới.
         if len(parts) >= 2:
             for width in (3, 2):
-                for start_index in range(0, len(parts) - width + 1):
+                for start_index in range(len(parts) - width + 1):
                     fragment = " ".join(parts[start_index:start_index + width])
                     if len(fragment) < self.MIN_TOLERANT_QUOTE_CHARS:
                         continue
@@ -450,7 +452,7 @@ class MatchingEngine:
             # trích từ CV nên token đầu gần như luôn trùng. Với CV 3000 từ, phép
             # lọc này bỏ được phần lớn cửa sổ và giữ chi phí ở mức mili-giây
             # thay vì nửa giây mỗi lần kiểm.
-            for offset in range(0, len(cv_tokens) - width + 1):
+            for offset in range(len(cv_tokens) - width + 1):
                 if cv_tokens[offset][0] not in needle_set:
                     continue
                 window = cv_tokens[offset:offset + width]
@@ -491,12 +493,12 @@ class MatchingEngine:
 
     def rank_applications(
         self,
-        applications_with_assessments: List[Dict[str, Any]],
-        criteria: List[Dict[str, Any]],
+        applications_with_assessments: list[dict[str, Any]],
+        criteria: list[dict[str, Any]],
         *,
-        ltr_scores: Dict[str, float] | None = None,
+        ltr_scores: dict[str, float] | None = None,
         ltr_mode: str = "OFF",
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """
         Rank applications within same position per policy:
         Priority 1: Match mandatory criteria (MEETS_MANDATORY > NEEDS_VERIFICATION > POSSIBLE_MISMATCH)
@@ -516,7 +518,7 @@ class MatchingEngine:
         mode = (ltr_mode or "OFF").upper()
         scores = ltr_scores or {}
 
-        def application_id(item: Dict[str, Any]) -> str:
+        def application_id(item: dict[str, Any]) -> str:
             return str(item.get("application_id") or item.get("id") or "")
 
         def sort_key(item):
@@ -577,8 +579,8 @@ class MatchingEngine:
 
     def detect_duplicates(
         self,
-        applications: List[Dict[str, Any]]
-    ) -> List[Tuple[str, str, float, str]]:
+        applications: list[dict[str, Any]]
+    ) -> list[tuple[str, str, float, str]]:
         """
         Detect potential duplicate applications within same position.
         Returns list of (app_id_1, app_id_2, confidence, signal_type)

@@ -7,13 +7,15 @@ from unittest.mock import Mock
 import pytest
 from docx import Document
 from sqlalchemy import text
+from test_phase1_integration import client as client
+from test_phase1_integration import headers
+from test_phase1_integration import seed as seed
 
 from app.api import gmail_test
 from app.core.config import settings
 from app.db.database import engine
 from app.services.malware_scan import ScanVerdict
 from app.services.spam_scan import SpamVerdict
-from test_phase1_integration import seed as seed, client as client, headers
 
 pytestmark = pytest.mark.skipif(not os.environ.get('TEST_DATABASE_URL'), reason='Disposable PostgreSQL required')
 
@@ -49,7 +51,7 @@ def gmail_ready(seed, monkeypatch, tmp_path):
 
 
 def test_gmail_happy_dedupe_no_implicit_pool_consent(client, gmail_ready):
-    seed, raw, session, order = gmail_ready
+    seed, _raw, session, order = gmail_ready
     assert client.post('/v1/gmail-test/sync', headers=headers(seed['hm'])).status_code == 403
     first = client.post('/v1/gmail-test/sync', headers=headers(seed['hr']))
     assert first.status_code == 200, first.text
@@ -70,7 +72,7 @@ def test_gmail_happy_dedupe_no_implicit_pool_consent(client, gmail_ready):
 
 
 def test_scanners_fail_closed_and_review_can_retry(client, gmail_ready, monkeypatch):
-    seed, raw, _, order = gmail_ready
+    seed, _raw, _, order = gmail_ready
     monkeypatch.setattr(gmail_test, 'scan_bytes', lambda *a, **k: ScanVerdict.UNAVAILABLE)
     assert client.post('/v1/gmail-test/sync', headers=headers(seed['hr'])).status_code == 200
     assert client.get('/v1/gmail-test/review', headers=headers(seed['hr'])).json()['items'][0]['reason'] == 'ANTIVIRUS_UNAVAILABLE'
@@ -266,6 +268,7 @@ def test_retry_after_commit_response_lost_does_not_duplicate(client, gmail_ready
 def test_concurrent_gmail_sync_creates_one_receipt_and_application(client, gmail_ready, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
+
     from app.api import careers_intake
     seed, _, _, _ = gmail_ready
     original = careers_intake._store

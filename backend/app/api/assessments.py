@@ -5,8 +5,11 @@ from sqlalchemy import bindparam, text
 
 from app.core.config import settings
 from app.core.exceptions import CriteriaNotApprovedError, NotFoundError
-from app.core.permissions import application_access, check_position_access, is_system_admin
-from app.services.ai_config import sanitize_provider_snapshot
+from app.core.permissions import (
+    application_access,
+    check_position_access,
+    is_system_admin,
+)
 from app.core.security import get_current_user
 from app.db.database import SessionLocal
 from app.schemas.applications import (
@@ -17,9 +20,15 @@ from app.schemas.applications import (
     HrCriterionVerdictOut,
     RankingItem,
 )
+from app.schemas.common import OperationResponse
+from app.services.ai_config import sanitize_provider_snapshot
 from app.services.assessment_recompute import (
     build_verdict_out,
     recompute_assessment,
+)
+from app.services.calibration_queue import (
+    calibration_candidate,
+    select_calibration_sample,
 )
 from app.services.hr_verdicts import (
     VERDICT_NEEDS_REASON,
@@ -27,8 +36,6 @@ from app.services.hr_verdicts import (
     verdict_direction,
     verdict_problem,
 )
-from app.services.calibration_queue import calibration_candidate, select_calibration_sample
-from app.schemas.common import OperationResponse
 
 router = APIRouter()
 

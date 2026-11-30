@@ -1,33 +1,44 @@
-from fastapi import APIRouter, Depends, HTTPException, status
-from typing import List, Optional
+import json
+from decimal import Decimal
 from uuid import UUID
-from app.core.security import get_current_user
-from app.core.permissions import check_position_access, can_update_application_status
-from app.core.logging import get_logger
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import ValidationError
+from sqlalchemy import text
+
 from app.core.exceptions import NotFoundError
+from app.core.logging import get_logger
+from app.core.permissions import can_update_application_status, check_position_access
+from app.core.security import get_current_user
+from app.db.database import SessionLocal
 from app.schemas.criteria import (
+    ApprovalAction,
+    CriteriaApprovalRequest,
     CriteriaItemWeightsUpdate,
     CriteriaVersion,
     CriteriaWeightsUpdate,
     Criterion,
     CriterionCreate,
     CriterionUpdate,
-    ApprovalAction,
-    CriteriaApprovalRequest,
-    RequirementSpec
+    RequirementSpec,
 )
-from app.db.database import SessionLocal
-from sqlalchemy import text
-from pydantic import ValidationError
-import json
-from decimal import Decimal
-from app.services.llm_client import llm_client, LLMError, llm_user_message
+from app.services.llm_client import LLMError, llm_client, llm_user_message
 from app.services.rubric_normalizer import (
     coerce_category as _coerce_category,
+)
+from app.services.rubric_normalizer import (
     coerce_keywords as _coerce_keywords,
+)
+from app.services.rubric_normalizer import (
     coerce_text as _coerce_text,
+)
+from app.services.rubric_normalizer import (
     coerce_weight as _coerce_weight,
+)
+from app.services.rubric_normalizer import (
     normalize_weights_in_group as _normalize_weights_in_group,
+)
+from app.services.rubric_normalizer import (
     stored_requirement_spec as _stored_requirement_spec,
 )
 
@@ -73,7 +84,7 @@ _PENDING_FILL = {
 }
 
 
-def _schema_safe_spec(spec) -> tuple[Optional[dict], bool]:
+def _schema_safe_spec(spec) -> tuple[dict | None, bool]:
     """Chuẩn hoá ``spec`` cho vừa schema response. Trả ``(spec, threshold_pending)``.
 
     Vấn đề: ``requirement_spec`` lưu trong DB có thể **thiếu ngưỡng** — HR chọn
@@ -177,7 +188,7 @@ def _materialize_requirement_specs(db, criteria_version_id: str) -> int:
     return materialized
 
 
-@router.get("/position/{position_id}/versions", response_model=List[CriteriaVersion])
+@router.get("/position/{position_id}/versions", response_model=list[CriteriaVersion])
 async def list_criteria_versions(position_id: UUID, current_user: dict = Depends(get_current_user)):
     await check_position_access(position_id, current_user)
     db = SessionLocal()
@@ -391,23 +402,23 @@ async def approve_criteria(
             latest_jd = db.execute(text("SELECT jd_version_id FROM app_private.jd_versions WHERE position_id = :id ORDER BY version_number DESC LIMIT 1"), {"id": position_id}).scalar_one_or_none()
             if str(latest_jd) != str(cv["jd_version_id"]):
                 raise HTTPException(status_code=409, detail="JD đã thay đổi. Vui lòng tạo và duyệt tiêu chí cho phiên bản JD mới nhất.")
-        if new_status == "APPROVED" and request.action != ApprovalAction.DIRECT_APPROVE:
-            # One account may hold both roles.  The position and criteria rows
-            # are locked above so this check and the decision are indivisible.
-            # DIRECT_APPROVE is the explicit Admin/HR Lead bypass, so it does
-            # not require a prior, distinct HR approver.
-            if not cv["approved_by_hr"] or str(cv["approved_by_hr"]) == str(user_id):
-                raise HTTPException(status_code=409, detail="Hai bước duyệt phải do hai tài khoản khác nhau thực hiện")
+        # One account may hold both roles.  The position and criteria rows are
+        # locked above so this check and the decision are indivisible.
+        # DIRECT_APPROVE is the explicit Admin/HR Lead bypass, so it does not
+        # require a prior, distinct HR approver.
+        if (new_status == "APPROVED" and request.action != ApprovalAction.DIRECT_APPROVE
+                and (not cv["approved_by_hr"] or str(cv["approved_by_hr"]) == str(user_id))):
+            raise HTTPException(status_code=409, detail="Hai bước duyệt phải do hai tài khoản khác nhau thực hiện")
         if new_status == "APPROVED" and db.execute(text("""
             SELECT 1 FROM app_private.operations WHERE position_id = :position_id
               AND capability IN ('CV_PROCESSING', 'ASSESSMENT', 'RANKING')
               AND status IN ('PENDING', 'PROCESSING') LIMIT 1
         """), {"position_id": position_id}).first():
             raise HTTPException(status_code=409, detail="Vị trí đang xử lý hồ sơ. Vui lòng đợi tác vụ hoàn tất trước khi duyệt phiên bản mới.")
-        if new_status in ("PENDING_HM_APPROVAL", "APPROVED"):
-            if (cv["mandatory_weight_total"] <= 0 or cv["nice_to_have_weight_total"] < 0
-                    or cv["mandatory_weight_total"] + cv["nice_to_have_weight_total"] != 100):
-                raise HTTPException(status_code=400, detail="Trọng số hai nhóm không hợp lệ hoặc không bằng 100%")
+        if (new_status in ("PENDING_HM_APPROVAL", "APPROVED")
+                and (cv["mandatory_weight_total"] <= 0 or cv["nice_to_have_weight_total"] < 0
+                     or cv["mandatory_weight_total"] + cv["nice_to_have_weight_total"] != 100)):
+            raise HTTPException(status_code=400, detail="Trọng số hai nhóm không hợp lệ hoặc không bằng 100%")
         if new_status == "PENDING_HM_APPROVAL":
             _materialize_requirement_specs(db, cv_id_str)
             _validate_item_weight_totals(db, cv_id_str)
@@ -618,7 +629,7 @@ async def update_criterion_weights(criteria_version_id: UUID, update: CriteriaIt
         totals: dict[str, Decimal] = {}
         for criterion_id, weight in submitted.items():
             category = existing[criterion_id]
-            totals[category] = totals.get(category, Decimal("0")) + weight
+            totals[category] = totals.get(category, Decimal(0)) + weight
         invalid = [category for category, total in totals.items() if total != Decimal("100.00")]
         if invalid:
             labels = {"MUST_HAVE": "Bắt buộc", "NICE_TO_HAVE": "Ưu tiên"}
@@ -803,7 +814,7 @@ async def discard_draft_criteria(criteria_version_id: UUID, current_user: dict =
         db.close()
 
 
-@router.get("/position/{position_id}/approved", response_model=Optional[CriteriaVersion])
+@router.get("/position/{position_id}/approved", response_model=CriteriaVersion | None)
 async def get_latest_approved_criteria(position_id: UUID, current_user: dict = Depends(get_current_user)):
     await check_position_access(position_id, current_user)
     db = SessionLocal()

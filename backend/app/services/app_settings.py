@@ -15,6 +15,8 @@ from dataclasses import dataclass
 
 from sqlalchemy import text
 
+from app.core.logging import get_logger
+
 
 @dataclass(frozen=True)
 class SettingSpec:
@@ -55,6 +57,8 @@ SETTINGS: dict[str, SettingSpec] = {
 class SettingError(ValueError):
     """A setting key or value the API refuses to store."""
 
+logger = get_logger(__name__)
+
 
 def load_settings(db) -> dict[str, int]:
     """Every known threshold, with defaults filling any row that is missing."""
@@ -63,7 +67,11 @@ def load_settings(db) -> dict[str, int]:
         rows = db.execute(
             text("SELECT setting_key, value_int FROM app_private.app_settings")
         ).all()
-    except Exception:  # noqa: BLE001 - a missing table must not break a read path
+    except Exception as exc:  # noqa: BLE001
+        # Vẫn chạy tiếp bằng giá trị mặc định (docstring: reads are fail-soft),
+        # nhưng phải log: nếu bảng cài đặt hỏng thì HR sửa cấu hình mà không thấy
+        # tác dụng, và không có gì chỉ ra vì sao.
+        logger.warning("app_settings unreadable; using defaults", error_type=type(exc).__name__)
         return values
     for key, value in rows:
         spec = SETTINGS.get(key)

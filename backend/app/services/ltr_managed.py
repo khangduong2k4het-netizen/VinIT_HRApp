@@ -7,8 +7,8 @@ from typing import Any
 from sqlalchemy import text
 
 from app.core.config import settings
-from app.services.ltr import LTRError, LTRModel, artifact_sha256
 from app.services.ai_runtime_controls import service_enabled
+from app.services.ltr import LTRError, LTRModel, artifact_sha256
 
 
 def current_selection(db, *, lock: bool = False) -> dict[str, Any] | None:

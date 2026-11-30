@@ -9,7 +9,11 @@ from pathlib import Path
 import pytest
 
 from app.services.offline_matching_eval import (
-    ContractError, retrieval_report, shadow_report, strict_repeatability, validate_labels,
+    ContractError,
+    retrieval_report,
+    shadow_report,
+    strict_repeatability,
+    validate_labels,
 )
 
 ROOT = Path(__file__).resolve().parents[2]

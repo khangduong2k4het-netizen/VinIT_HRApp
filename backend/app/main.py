@@ -1,11 +1,12 @@
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from app.core.exceptions import HRAException
-from app.core.config import settings
-from app.core.logging import setup_logging, get_logger
+from fastapi.responses import JSONResponse
+
 from app.api import api_router
+from app.core.config import settings
+from app.core.exceptions import HRAException
+from app.core.logging import get_logger, setup_logging
 from app.services.langfuse_observability import shutdown as shutdown_langfuse
 from app.workers.processor import worker
 
@@ -116,6 +117,7 @@ def create_app() -> FastAPI:
         quét không sẵn sàng thì mới trả 503.
         """
         from sqlalchemy import text
+
         from app.db.database import SessionLocal
         db = SessionLocal()
         try:

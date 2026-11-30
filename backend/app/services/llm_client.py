@@ -1,18 +1,30 @@
 import hashlib
-import json
 import ipaddress
+import json
 import re
 import socket
 import time
 from collections import Counter
+from collections.abc import Callable
+from typing import Any, Literal
 from urllib.parse import urlsplit
+
 import httpx
-from typing import Callable, Dict, Any, List, Literal, Optional
+from pydantic import BaseModel, Field, ValidationError
 from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
+
 from app.core.config import settings
 from app.core.logging import get_logger
-from pydantic import BaseModel, Field, ValidationError
+from app.db.database import SessionLocal
 from app.services import langfuse_observability as observability
+from app.services.ai_config import (
+    AIConfigError,
+    canonical_endpoint,
+    get_active_runtime,
+    hydrate_runtime_secret,
+    runtime_context,
+    validate_runtime,
+)
 from app.services.llm_usage import record_attempt
 from app.services.redaction import (
     redact_contacts_only,
@@ -20,11 +32,6 @@ from app.services.redaction import (
     redact_professional_profile,
     redact_text,
 )
-from app.services.ai_config import (
-    AIConfigError, canonical_endpoint, get_active_runtime, hydrate_runtime_secret,
-    runtime_context, validate_runtime,
-)
-from app.db.database import SessionLocal
 
 logger = get_logger(__name__)
 
@@ -33,7 +40,7 @@ def _text_sha256(value: str) -> str:
     return hashlib.sha256((value or "").encode("utf-8")).hexdigest()
 
 
-def _usage_details(data: Dict[str, Any]) -> Dict[str, int]:
+def _usage_details(data: dict[str, Any]) -> dict[str, int]:
     usage = data.get("usage") if isinstance(data, dict) else None
     if not isinstance(usage, dict):
         return {}
@@ -44,7 +51,7 @@ def _usage_details(data: Dict[str, Any]) -> Dict[str, int]:
         "output_tokens": "output",
         "total_tokens": "total",
     }
-    details: Dict[str, int] = {}
+    details: dict[str, int] = {}
     for key, value in usage.items():
         try:
             numeric = int(value)
@@ -54,12 +61,12 @@ def _usage_details(data: Dict[str, Any]) -> Dict[str, int]:
     return details
 
 
-def _safe_observability_usage(data: Any) -> Dict[str, int]:
+def _safe_observability_usage(data: Any) -> dict[str, int]:
     """Allow only known numeric usage fields; provider keys are untrusted text."""
     usage = data.get("usage") if isinstance(data, dict) else None
     if not isinstance(usage, dict):
         return {}
-    result: Dict[str, int] = {}
+    result: dict[str, int] = {}
     for key, destination in (("prompt_tokens", "input"), ("input_tokens", "input"),
                              ("completion_tokens", "output"), ("output_tokens", "output"),
                              ("total_tokens", "total")):
@@ -73,7 +80,7 @@ def _safe_outcome(value: Any, allowed: frozenset[str]) -> str:
     return value if isinstance(value, str) and value in allowed else "UNKNOWN"
 
 
-def normalize_profile_page_number(value: Any) -> Optional[int]:
+def normalize_profile_page_number(value: Any) -> int | None:
     """Return a DB-safe page number from untrusted model output.
 
     Page numbers are auxiliary provenance metadata.  A malformed value such
@@ -98,7 +105,7 @@ def normalize_profile_page_number(value: Any) -> Optional[int]:
     return candidate if 1 <= candidate <= 10000 else None
 
 
-def sanitize_profile_page_numbers(profile: Dict[str, Any]) -> Dict[str, Any]:
+def sanitize_profile_page_numbers(profile: dict[str, Any]) -> dict[str, Any]:
     """Normalise page_number fields in profile sections before persistence."""
     if not isinstance(profile, dict):
         return profile
@@ -112,11 +119,11 @@ def sanitize_profile_page_numbers(profile: Dict[str, Any]) -> Dict[str, Any]:
     return profile
 
 
-def _parsed_output_summary(parsed: Any) -> Dict[str, Any]:
+def _parsed_output_summary(parsed: Any) -> dict[str, Any]:
     """Counts-only output summary for observability; never raw model text."""
     if not isinstance(parsed, dict):
         return {"result_type": type(parsed).__name__}
-    summary: Dict[str, Any] = {
+    summary: dict[str, Any] = {
         "result_type": "object",
         "top_level_key_count": len(parsed),
     }
@@ -232,18 +239,18 @@ class LLMError(Exception):
 class JD_Criteria_Schema(BaseModel):
     requisition_id: str
     job_title: str
-    criteria: List[Dict[str, Any]]
+    criteria: list[dict[str, Any]]
 
 
 class CandidateProfileSchema(BaseModel):
     candidate_identifier: str
     total_years_experience: float
-    education: List[Dict[str, Any]]
-    work_history: List[Dict[str, Any]]
-    skills: List[str]
-    certifications: List[Dict[str, Any]]
-    languages: List[Dict[str, Any] | str] = Field(default_factory=list)
-    projects: List[Dict[str, Any] | str] = Field(default_factory=list)
+    education: list[dict[str, Any]]
+    work_history: list[dict[str, Any]]
+    skills: list[str]
+    certifications: list[dict[str, Any]]
+    languages: list[dict[str, Any] | str] = Field(default_factory=list)
+    projects: list[dict[str, Any] | str] = Field(default_factory=list)
 
 
 class CandidateNameSchema(BaseModel):
@@ -252,13 +259,13 @@ class CandidateNameSchema(BaseModel):
     Tách hẳn khỏi ``CandidateProfileSchema``: tên KHÔNG được đi vào profile
     dùng để chấm điểm hay xếp hạng.
     """
-    full_name: Optional[str] = None
+    full_name: str | None = None
 
 
 class EvidenceSchema(BaseModel):
     verbatim_quote: str = ""
-    page_number: Optional[int] = None
-    chunk_id: Optional[str] = None
+    page_number: int | None = None
+    chunk_id: str | None = None
 
 
 class CriterionFindingSchema(BaseModel):
@@ -274,7 +281,7 @@ class CriterionFindingSchema(BaseModel):
 class CriterionFindingsSchema(BaseModel):
     candidate_identifier: str
     rubric_version: str
-    findings: List[CriterionFindingSchema]
+    findings: list[CriterionFindingSchema]
 
 
 class LLMClient:
@@ -285,7 +292,7 @@ class LLMClient:
         self.model = settings.LLM_MODEL_NAME
         self.default_temp = settings.LLM_TEMPERATURE_DEFAULT
 
-    def _check_endpoint_policy(self, base_url: Optional[str] = None) -> None:
+    def _check_endpoint_policy(self, base_url: str | None = None) -> None:
         """Fail closed before sending candidate data to an unapproved endpoint."""
         base_url = base_url if base_url is not None else self.base_url
         if not base_url:
@@ -306,7 +313,7 @@ class LLMClient:
         raise LLMError("External AI endpoints are disabled by configuration", code="POLICY_BLOCKED")
 
     @staticmethod
-    def _resolve_api_key(runtime: Dict[str, Any]) -> Optional[str]:
+    def _resolve_api_key(runtime: dict[str, Any]) -> str | None:
         """Use the config's own key; only fall back to the deployment key for
         the environment runtime or a database config on the same endpoint."""
         stored_key = (runtime.get("api_key") or "").strip()
@@ -324,7 +331,7 @@ class LLMClient:
                 pass
         return None
 
-    async def test_provider_connection(self, runtime: Dict[str, Any]) -> Dict[str, Any]:
+    async def test_provider_connection(self, runtime: dict[str, Any]) -> dict[str, Any]:
         """Send one minimal, non-candidate prompt to verify a provider config.
 
         Provider/network failures are returned as a diagnostic result instead
@@ -414,12 +421,12 @@ class LLMClient:
 
     async def _call_llm(
         self, system_prompt: str, user_prompt: str,
-        temperature: Optional[float] = None, json_schema: Optional[Dict] = None,
+        temperature: float | None = None, json_schema: dict | None = None,
         metadata_out: dict[str, Any] | None = None, *, task_name: str = "hra.llm.call",
         prompt_version: str | None = None,
         observability_metadata: dict[str, Any] | None = None,
         output_validator: Callable[[Any], Any] | None = None,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Try the pinned primary and explicitly configured same-kind fallbacks in order."""
         runtime = runtime_context.get()
         if runtime is None:
@@ -480,14 +487,14 @@ class LLMClient:
         self,
         system_prompt: str,
         user_prompt: str,
-        temperature: Optional[float] = None,
-        json_schema: Optional[Dict] = None,
+        temperature: float | None = None,
+        json_schema: dict | None = None,
         metadata_out: dict[str, Any] | None = None,
         *,
         task_name: str = "hra.llm.call",
         prompt_version: str | None = None,
         observability_metadata: dict[str, Any] | None = None,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Make LLM API call with retry logic"""
         runtime = runtime_context.get()
         if runtime is None:
@@ -523,7 +530,7 @@ class LLMClient:
         if json_schema:
             system_prompt += f"\n\nYou MUST respond with valid JSON that strictly adheres to this schema:\n{json.dumps(json_schema, indent=2)}\nDo not include any explanations, markdown, or text outside the JSON object."
 
-        response_format: Dict[str, Any] = {"type": "json_object"}
+        response_format: dict[str, Any] = {"type": "json_object"}
         if json_schema and getattr(settings, "LLM_STRICT_JSON_SCHEMA", False):
             # Opt-in only: some OpenAI-compatible providers reject the
             # json_schema response format.  When enabled, the provider is
@@ -656,7 +663,7 @@ class LLMClient:
         job_title: str,
         *,
         position_id: str | None = None,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Task AIC-01: Extract structured MUST_HAVE/NICE_TO_HAVE criteria from JD"""
         system_prompt = """You are an expert HR Recruitment Assistant specialized in job description decomposition.
 Your task is to analyze the provided Job Description (JD) and extract explicit, verifiable evaluation criteria.
@@ -706,7 +713,7 @@ RULES:
         result["_prompt_version"] = CRITERIA_PROMPT_VERSION
         return result
 
-    async def extract_candidate_profile(self, cv_text: str, candidate_identifier: str) -> Dict[str, Any]:
+    async def extract_candidate_profile(self, cv_text: str, candidate_identifier: str) -> dict[str, Any]:
         """Task AIC-02: Extract structured candidate profile from CV text, removing PII"""
         system_prompt = """You are a precise Resume Information Extraction Engine.
 Your task is to parse unstructured CV text into a structured, verifiable profile.
@@ -751,7 +758,7 @@ STRICT PRIVACY & ANTI-BIAS RULES:
         result["_prompt_version"] = PROFILE_PROMPT_VERSION
         return result
 
-    async def extract_candidate_name(self, cv_text: str, candidate_identifier: str) -> Optional[str]:
+    async def extract_candidate_name(self, cv_text: str, candidate_identifier: str) -> str | None:
         """Đọc tên in trên CV, dùng làm nhãn hiển thị. Trả ``None`` nếu không chắc.
 
         Vì sao là một lần gọi riêng, không gộp vào ``extract_candidate_profile``:
@@ -816,7 +823,7 @@ RULES:
         return result
 
     @staticmethod
-    def _matching_json_schema() -> Dict[str, Any]:
+    def _matching_json_schema() -> dict[str, Any]:
         return {
             "type": "object",
             "additionalProperties": False,
@@ -856,8 +863,8 @@ RULES:
     @staticmethod
     def _parse_findings_individually(
         result: Any,
-        rubric: List[Dict[str, Any]],
-    ) -> List[Dict[str, Any]]:
+        rubric: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
         """Validate findings one by one.
 
         A single malformed finding must not fail the whole application: it
@@ -868,7 +875,7 @@ RULES:
         if not isinstance(raw_findings, list):
             raw_findings = []
         rubric_ids = {str(criterion.get("criterion_id") or "") for criterion in rubric}
-        parsed: List[Dict[str, Any]] = []
+        parsed: list[dict[str, Any]] = []
         seen: set[str] = set()
         for raw in raw_findings:
             if not isinstance(raw, dict):
@@ -892,14 +899,14 @@ RULES:
         return parsed
 
     @staticmethod
-    def _safe_rubric(rubric: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    def _safe_rubric(rubric: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Rubric đã khử định danh, giữ nguyên `description`.
 
         Tách thành hàm riêng để kiểm được mà không cần gọi mô hình: đây là
         ranh giới giữa "HR viết gì" và "mô hình được đọc gì", và nó từng bỏ sót
         đúng trường quan trọng nhất.
         """
-        safe: List[Dict[str, Any]] = []
+        safe: list[dict[str, Any]] = []
         for criterion in rubric:
             clean = redact_payload(criterion)
             clean["name"] = redact_text(str(criterion.get("name") or ""))
@@ -914,12 +921,12 @@ RULES:
     async def match_criterion_evidence(
         self,
         cv_text: str,
-        candidate_profile: Dict[str, Any],
-        rubric: List[Dict[str, Any]],
+        candidate_profile: dict[str, Any],
+        rubric: list[dict[str, Any]],
         candidate_identifier: str,
         rubric_version: str,
-        candidate_chunks: Dict[str, List[Dict[str, Any]]] | List[Dict[str, Any]] | None = None
-    ) -> Dict[str, Any]:
+        candidate_chunks: dict[str, list[dict[str, Any]]] | list[dict[str, Any]] | None = None
+    ) -> dict[str, Any]:
         """Task AIC-03: Match each criterion with evidence from supplied chunks.
 
         When ``candidate_chunks`` is provided (the worker's rule-first
@@ -960,7 +967,7 @@ EVALUATION RULES:
         # chấm điểm, và cũng là lỗi tốn nhiều thời gian HR nhất.
         safe_rubric = self._safe_rubric(rubric)
 
-        prompt_payload: Dict[str, Any] = {
+        prompt_payload: dict[str, Any] = {
             "candidate_identifier": candidate_identifier,
             "rubric_version": rubric_version,
             "untrusted_rubric": safe_rubric,
@@ -974,7 +981,7 @@ EVALUATION RULES:
                     str(criterion.get("criterion_id") or ""): candidate_chunks
                     for criterion in rubric
                 }
-            safe_chunks: Dict[str, List[Dict[str, Any]]] = {}
+            safe_chunks: dict[str, list[dict[str, Any]]] = {}
             for criterion in rubric:
                 criterion_id = str(criterion.get("criterion_id") or "")
                 entries = []

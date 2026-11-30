@@ -1,6 +1,9 @@
 # Rà soát trước khi triển khai VPS — nhánh freebuff và khoảng cách 304 commit
 
-> Ngày rà soát: 2026-11-29. Nhánh: `arena/ea6e2570-vinit-hrapp`, HEAD `6bf2c77`.
+> Ngày rà soát: 2026-11-29. Nhánh: `arena/ea6e2570-vinit-hrapp`.
+>
+> **CẬP NHẬT 2026-11-29 (sau khi VPS chạy `ba4b574`):** phần 2 và 5 dưới đây là
+> ảnh chụp trước khi deploy. Thực tế đã khác — xem mục 7 ở cuối tài liệu.
 > Tài liệu này trả lời đúng một câu hỏi: **trước khi đẩy code lên VPS, còn gì chưa xong?**
 > Không mục nào ở đây được coi là "đã xong" chỉ vì test xanh trên máy.
 
@@ -125,3 +128,70 @@ trên môi trường đích.
 - Các extension `uuid-ossp`/`pgcrypto` trong sandbox là stub do môi trường thiếu; trên
   Supabase chúng có thật, nên phần này không phải rủi ro — nhưng cũng không phải bằng chứng.
 - Chưa chạy E2E trên môi trường đích. CI xanh không thay thế smoke test bước 6.
+
+---
+
+## 7. Cập nhật sau khi VPS chạy `ba4b574` (2026-11-29)
+
+VPS đã chạy `ba4b574` — đúng HEAD của nhánh. Nhưng khi kiểm database Supabase
+thật (`myrymlqdbyqmpynesiwk`) thì **migration `00042` chưa được áp**: lịch sử
+migration dừng ở `20261122033943 interview_notifications_00041`, và DB có 67
+bảng thay vì 68.
+
+### Hậu quả đo được, không phải suy đoán
+
+Dựng lại đúng trạng thái đó trên PostgreSQL 16 cục bộ (áp `00001`→`00041`, bỏ
+`00042`) rồi chạy `test_phase1_integration.py`:
+
+| Trạng thái DB | Kết quả |
+|---|---|
+| Thiếu `00042` (giống VPS) | **17 failed, 78 passed** |
+| Sau khi áp `00042` | **95 passed, 0 failed** |
+
+Lỗi gốc trong log: `psycopg2.errors.UndefinedTable: relation
+"app_private.hr_criterion_verdicts" does not exist`, nổi lên thành
+`error Operation failed error_type=RuntimeError` — **cả lượt chấm điểm của
+chiến dịch thất bại**, không chỉ một hồ sơ.
+
+Ba hỏng hóc cụ thể trên VPS khi thiếu `00042`:
+
+1. **Dashboard và hàng đợi việc trả 500.** `app/api/dashboard.py:98` tham chiếu
+   `hr_criterion_verdicts` trong `_load_dashboard` → ảnh hưởng `/dashboard/summary`,
+   `/dashboard/work-queue`, `/dashboard/position/{id}`. Đây là trang chính HR mở
+   đầu tiên mỗi ngày. Đã kiểm bằng câu SQL tương đương trên DB thiếu bảng:
+   `ERROR: relation "app_private.hr_criterion_verdicts" does not exist`.
+2. **Chấm điểm hỏng hoàn toàn.** Mọi lần chạy assessment đều đi qua bảng này.
+3. **Ghi `CV_UNREADABLE` bị CHECK constraint chặn** — `assessment_runs` chỉ cho 4
+   giá trị cũ, nên nhánh "CV không đọc được" (một trong những thứ nhánh này sửa)
+   không ghi được.
+
+### Đã làm
+
+Áp `00042` lên Supabase thật bằng hai migration, **chỉ thêm, không xoá gì**:
+
+- `hr_criterion_verdicts_00042` (20261129083030) — `CREATE TABLE`
+- `hr_criterion_verdicts_00042_complete` (20261129083049) — 3 index, 4 check
+  constraint, FK `reviewed_by → auth.users`, RLS, GRANT cho `service_role`,
+  và nới `assessment_runs_matching_status_check` để nhận `CV_UNREADABLE`
+
+Xác minh sau khi áp: bảng tồn tại, 4 index, 4 check constraint,
+`matching_status_constraint` có `CV_UNREADABLE`, và câu SQL dashboard chạy được
+(trả 14 kết quả tiêu chí, 14 chờ duyệt).
+
+**Lưu ý về cách áp:** `00042` được tách làm hai bản vì connector Supabase chạy
+từng câu một. Bản đầu thiếu `NOT NULL` trên `machine_outcome`, FK `reviewed_by`,
+và vài index/constraint; bản thứ hai bổ sung cho khớp đúng file gốc trong repo.
+Nội dung cuối cùng khớp `supabase/migrations/00042_hr_criterion_verdicts.sql`.
+Lần sau nên dùng Supabase CLI (`supabase db push`) để chạy nguyên file, tránh
+phải vá từng câu.
+
+### Còn phải làm
+
+Bản sửa này chỉ đúng **schema**. Code đã chạy trên VPS sẽ không tự khoẻ lại —
+cần **restart backend** (`pm2 restart hra-backend`) để nạp lại kết nối, rồi
+lặp lại smoke test ở mục 5 bước 6: upload một CV một dòng, phải chấm được chứ
+không bị gắn `CV_UNREADABLE`.
+
+Hai assessment run hiện có trong DB (`COMPLETED` / `NEEDS_HR_VERIFICATION`) là
+kết quả từ code cũ. Nếu chúng chạy trên code mới thì sẽ hỏng — cần chấm lại để
+kiểm tra đường mới thật sự chạy được.

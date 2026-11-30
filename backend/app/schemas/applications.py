@@ -1,8 +1,10 @@
-from pydantic import Field, model_validator
 from datetime import datetime
-from typing import List, Literal, Optional
-from uuid import UUID
 from enum import Enum
+from typing import Literal
+from uuid import UUID
+
+from pydantic import Field, model_validator
+
 from .common import BaseSchema, TimestampMixin
 
 
@@ -43,7 +45,7 @@ class CVUploadItem(BaseSchema):
 
 class CVBatchCreate(BaseSchema):
     position_id: UUID
-    files: List[CVUploadItem]
+    files: list[CVUploadItem]
 
 
 class CVBatch(BaseSchema, TimestampMixin):
@@ -58,9 +60,9 @@ class CVBatch(BaseSchema, TimestampMixin):
 
 
 class ApplicationIdentity(BaseSchema):
-    display_name: Optional[str] = None
-    email: Optional[str] = None
-    phone: Optional[str] = None
+    display_name: str | None = None
+    email: str | None = None
+    phone: str | None = None
 
 
 class ApplicationBase(BaseSchema):
@@ -71,12 +73,12 @@ class Application(ApplicationBase, TimestampMixin):
     application_id: UUID
     source_code: str = "DIRECT_UPLOAD"
     application_status: ApplicationStatus
-    identity: Optional[ApplicationIdentity] = None
+    identity: ApplicationIdentity | None = None
     # Ai đang giữ hồ sơ. NULL = chưa ai nhận; tên chỉ để hiển thị, quyết định
     # quyền vẫn nằm ở position_assignments.
-    assigned_to: Optional[UUID] = None
-    assigned_to_name: Optional[str] = None
-    assigned_at: Optional[datetime] = None
+    assigned_to: UUID | None = None
+    assigned_to_name: str | None = None
+    assigned_at: datetime | None = None
 
 
 class ApplicationDocument(BaseSchema, TimestampMixin):
@@ -88,28 +90,28 @@ class ApplicationDocument(BaseSchema, TimestampMixin):
     storage_path: str
     document_type: str = "CV"
     file_processing_status: FileProcessingStatus
-    processing_error: Optional[str] = None
+    processing_error: str | None = None
 
 
 class EvidenceItem(BaseSchema):
     evidence_id: UUID
     verbatim_quote: str
-    page_number: Optional[int] = None
-    verification_status: Optional[str] = None
+    page_number: int | None = None
+    verification_status: str | None = None
 
 
 class HrCriterionReviewOut(BaseSchema):
     review_id: UUID
     decision: str
-    comment: Optional[str] = None
+    comment: str | None = None
     reviewer_user_id: UUID
-    reviewer_name: Optional[str] = None
+    reviewer_name: str | None = None
     created_at: datetime
 
 
 class HrCriterionReviewCreate(BaseSchema):
     decision: Literal["CONFIRMED", "REJECTED"]
-    comment: Optional[str] = Field(default=None, max_length=1000)
+    comment: str | None = Field(default=None, max_length=1000)
 
     @model_validator(mode="after")
     def rejection_needs_reason(self):
@@ -139,15 +141,15 @@ class HrCriterionVerdictCreate(BaseSchema):
     """
 
     decided_outcome: Literal["STRONG_MATCH", "MATCH", "UNCLEAR", "NO_MATCH"]
-    comment: Optional[str] = Field(default=None, max_length=1000)
+    comment: str | None = Field(default=None, max_length=1000)
     #: Đoạn trích HR tự chọn từ CV. Khi có, nó trở thành bằng chứng của tiêu chí
     #: và thay bằng chứng máy sai — nhờ vậy nâng cấp có căn cứ, không chỉ là
     #: "tôi bảo thế".
-    evidence_quote: Optional[str] = Field(default=None, max_length=1000)
+    evidence_quote: str | None = Field(default=None, max_length=1000)
     #: Chặn trên để một con số gõ nhầm (dán cả chuỗi dài vào ô trang) không tới
     #: được cột `INTEGER` của DB — ở đó nó là DataError, tức 500, sau khi quyết
     #: định đã được ghi.
-    evidence_page: Optional[int] = Field(default=None, ge=1, le=10000)
+    evidence_page: int | None = Field(default=None, ge=1, le=10000)
 
     # Luật "hạ cấp phải nêu lý do" không kiểm được ở đây: nó so sánh với kết
     # luận hiện tại của máy, mà schema này không đọc DB. Một validator rỗng tên
@@ -157,21 +159,21 @@ class HrCriterionVerdictCreate(BaseSchema):
 
 class HrCriterionVerdictOut(BaseSchema):
     verdict_id: UUID
-    result_id: Optional[UUID] = None
+    result_id: UUID | None = None
     decided_outcome: str
     machine_outcome: str
     direction: str
-    comment: Optional[str] = None
-    evidence_quote: Optional[str] = None
-    evidence_page: Optional[int] = None
+    comment: str | None = None
+    evidence_quote: str | None = None
+    evidence_page: int | None = None
     reviewer_user_id: UUID
-    reviewer_name: Optional[str] = None
+    reviewer_name: str | None = None
     created_at: datetime
     #: Điểm và trạng thái của cả hồ sơ sau khi áp quyết định này, để giao diện
     #: cập nhật ngay mà không phải gọi lại ba endpoint.
-    matching_score: Optional[float] = None
-    evidence_coverage: Optional[float] = None
-    matching_status: Optional[str] = None
+    matching_score: float | None = None
+    evidence_coverage: float | None = None
+    matching_status: str | None = None
 
 
 class HrVerdictSummary(BaseSchema):
@@ -182,40 +184,40 @@ class HrVerdictSummary(BaseSchema):
     """
 
     decided_outcome: str
-    machine_outcome: Optional[str] = None
-    direction: Optional[str] = None
-    comment: Optional[str] = None
-    evidence_quote: Optional[str] = None
-    reviewer_name: Optional[str] = None
-    created_at: Optional[datetime] = None
+    machine_outcome: str | None = None
+    direction: str | None = None
+    comment: str | None = None
+    evidence_quote: str | None = None
+    reviewer_name: str | None = None
+    created_at: datetime | None = None
 
 
 class CriterionResult(BaseSchema):
     # Needed by the review endpoint; without it the profile page cannot address
     # the decision the reviewer just took.
-    result_id: Optional[UUID] = None
+    result_id: UUID | None = None
     criterion_id: UUID
     criterion_name: str
     category: str
     outcome: str
-    score: Optional[float] = None
-    confidence: Optional[float] = None
-    confidence_band: Optional[str] = None
-    reasoning: Optional[str] = None
+    score: float | None = None
+    confidence: float | None = None
+    confidence_band: str | None = None
+    reasoning: str | None = None
     requires_verification: bool = False
     decision_source: str | None = None
     evidence_strength: float | None = None
     evidence_chunk_id: str | None = None
     rule_version: str | None = None
-    verbatim_quote: Optional[str] = None
-    page_number: Optional[int] = None
-    evidence: List[EvidenceItem] = Field(default_factory=list)
+    verbatim_quote: str | None = None
+    page_number: int | None = None
+    evidence: list[EvidenceItem] = Field(default_factory=list)
     # Reviewer decisions, newest first. Present so the profile page can show
     # "you confirmed this" without a second request per criterion.
-    hr_reviews: List[HrCriterionReviewOut] = Field(default_factory=list)
+    hr_reviews: list[HrCriterionReviewOut] = Field(default_factory=list)
     #: Quyết định của HR về kết luận (không phải về trích dẫn). Có mặt nghĩa là
     #: `outcome`/`score` ở trên đã do người sửa, không phải máy chấm.
-    hr_verdict: Optional[HrVerdictSummary] = None
+    hr_verdict: HrVerdictSummary | None = None
 
 
 class AssessmentRun(BaseSchema, TimestampMixin):
@@ -225,27 +227,27 @@ class AssessmentRun(BaseSchema, TimestampMixin):
     criteria_version_id: UUID
     status: str
     matching_status: MatchingStatus
-    matching_score: Optional[float] = None
-    evidence_coverage: Optional[float] = None
-    confidence: Optional[float] = None
-    summary: Optional[str] = None
+    matching_score: float | None = None
+    evidence_coverage: float | None = None
+    confidence: float | None = None
+    summary: str | None = None
     assessment_fingerprint: str | None = None
     matching_policy_version: str | None = None
     prompt_version: str | None = None
     provider_model_snapshot: dict | None = None
-    criterion_results: List[CriterionResult] = Field(default_factory=list)
+    criterion_results: list[CriterionResult] = Field(default_factory=list)
 
 
 class ApplicationStatusUpdate(BaseSchema):
     new_status: ApplicationStatus
-    reason: Optional[str] = Field(default=None, max_length=1000)
-    note: Optional[str] = Field(default=None, max_length=2000)
+    reason: str | None = Field(default=None, max_length=1000)
+    note: str | None = Field(default=None, max_length=2000)
 
 
 class ApplicationAssignmentUpdate(BaseSchema):
     """`None` trả hồ sơ về "chưa ai nhận" — không phải lỗi."""
 
-    assigned_to_user_id: Optional[UUID] = None
+    assigned_to_user_id: UUID | None = None
 
 
 class ApplicationCapabilities(BaseSchema):
@@ -266,11 +268,11 @@ class ApplicationCapabilities(BaseSchema):
 
 
 class ApplicationWithAssessment(Application):
-    latest_assessment: Optional[AssessmentRun] = None
-    documents: List[ApplicationDocument] = Field(default_factory=list)
-    rank_number: Optional[int] = None
+    latest_assessment: AssessmentRun | None = None
+    documents: list[ApplicationDocument] = Field(default_factory=list)
+    rank_number: int | None = None
     file_processing_status: str = "UNKNOWN"
-    file_error: Optional[str] = None
+    file_error: str | None = None
     has_duplicate_warning: bool = False
     can_view_cv: bool = False
     can_view_assessment_evidence: bool = False
@@ -291,19 +293,19 @@ class RankingCriterionResult(BaseSchema):
     criterion_name: str
     category: str
     outcome: str
-    score: Optional[float] = None
-    effective_weight: Optional[float] = None
+    score: float | None = None
+    effective_weight: float | None = None
     requires_verification: bool = False
 
 
 class RankingItem(BaseSchema):
-    rank_number: Optional[int]
+    rank_number: int | None
     application_id: UUID
-    candidate_name: Optional[str]
+    candidate_name: str | None
     matching_status: MatchingStatus
-    matching_score: Optional[float]
-    evidence_coverage: Optional[float]
-    ltr_score: Optional[float] = None
+    matching_score: float | None
+    evidence_coverage: float | None
+    ltr_score: float | None = None
     needs_verification: bool
     has_mismatch: bool
-    criterion_results: List[RankingCriterionResult] = Field(default_factory=list)
+    criterion_results: list[RankingCriterionResult] = Field(default_factory=list)

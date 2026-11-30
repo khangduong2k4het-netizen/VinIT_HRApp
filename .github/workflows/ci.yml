@@ -49,29 +49,27 @@ jobs:
       - name: Run backend tests without integration database
         run: python -m pytest backend/tests -q
 
-      - name: Ruff on upgraded matching, semantic and LTR surfaces
-        run: >-
-          python -m ruff check --select F
-          backend/app/services/embedding.py
-          backend/app/services/bge_routes.py
-          backend/app/services/reranker.py
-          backend/app/services/llm_usage.py
-          backend/app/services/ltr_managed.py
-          backend/app/services/offline_matching_eval.py
-          backend/app/services/semantic_diagnostics.py
-          backend/app/services/ltr.py
-          backend/app/services/matching.py
-          backend/app/services/hr_verdicts.py
-          backend/app/services/assessment_recompute.py
-          backend/app/services/extraction_quality.py
-          backend/app/services/calibration_queue.py
-          backend/app/services/retention.py
-          backend/app/services/audit_integrity.py
-          backend/app/workers/processor.py
-          backend/app/api/admin.py
-          backend/app/api/retention.py
-          backend/scripts
-          backend/tests
+      - name: Ruff — bắt lỗi thật trên toàn bộ backend
+        # Vì sao chọn đúng nhóm rule này thay vì `ruff check` trơn:
+        #
+        # `ruff check` mặc định bật cả nhóm style (pyupgrade, isort, flake8-bugbear
+        # B008...) và đang báo 884 lỗi trên repo này. Đưa cả 884 vào CI nghĩa là
+        # chặn mọi PR bằng một đống việc trang trí — đội sẽ tắt job, và lúc đó
+        # mất luôn cả phần bắt lỗi thật.
+        #
+        # Nhóm dưới đây là những rule đã thực sự tìm ra bug trong repo này, hoặc
+        # sẽ tìm ra nếu ai viết lại đúng kiểu sai đó:
+        #   F821  tên chưa định nghĩa        (crash lúc chạy)
+        #   F841  biến gán mà không dùng     (dấu hiệu quên dùng kết quả)
+        #   F401  import thừa                (đã dọn 5 chỗ)
+        #   B023  closure bắt biến vòng lặp  (đã tìm ra 1 test kiểm sai 2/3 ca)
+        #   PLR0124 so sánh với chính nó     (phát hiện NaN, đã ghim chủ ý)
+        #   PLW0602 global không gán         (đã rà, là chủ ý)
+        #
+        # Chạy trên `backend/` chứ không liệt kê từng file: danh sách cũ chỉ phủ
+        # 19 đường dẫn và bỏ sót toàn bộ phần còn lại của `app/`, nên bug ở đó
+        # không ai gác.
+        run: python -m ruff check --select F,B023,PLR0124,PLW0602 backend/
 
   frontend:
     name: Frontend checks

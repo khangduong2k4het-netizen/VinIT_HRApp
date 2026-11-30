@@ -1,5 +1,6 @@
 """Synthetic, offline JD import tests; never access external networks."""
 import io
+from datetime import UTC
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -10,9 +11,15 @@ from fastapi.testclient import TestClient
 from app.api import jd_import
 from app.core.security import get_current_user
 from app.main import app
-from app.services.jd_import import ImportErrorDetail, extract_file, extract_job_html, fetch_job, validate_source_url
-from app.services.malware_scan import ScanVerdict
 from app.schemas.positions import PositionCreate
+from app.services.jd_import import (
+    ImportErrorDetail,
+    extract_file,
+    extract_job_html,
+    fetch_job,
+    validate_source_url,
+)
+from app.services.malware_scan import ScanVerdict
 
 
 def test_allowed_url_is_exact_and_rejects_unsafe_destinations():
@@ -44,7 +51,18 @@ def test_html_extract_keeps_requirements_excludes_form_navigation_and_scripts():
 
 def test_reject_dns_private_and_mixed_answers_before_any_socket(monkeypatch):
     for ips in [['127.0.0.1'], ['8.8.8.8', '169.254.169.254'], ['::1']]:
-        monkeypatch.setattr('app.services.jd_import.socket.getaddrinfo', lambda *a, **k: [(None, None, None, None, (ip, 443)) for ip in ips])
+        # `answers=ips` là bắt buộc, không phải cho đẹp: lambda trong vòng lặp
+        # bắt biến theo *tham chiếu*, nên nếu để trần `ips` thì cả ba lần lặp
+        # đều dùng giá trị CUỐI (`['::1']`). Đo được: 3 lambda trả về cùng một
+        # danh sách. Hệ quả là hai ca nguy hiểm nhất — loopback IPv4 và địa chỉ
+        # metadata `169.254.169.254` — chưa từng được kiểm, dù test mang tên
+        # "reject dns private and mixed answers".
+        monkeypatch.setattr(
+            'app.services.jd_import.socket.getaddrinfo',
+            lambda *a, answers=ips, **k: [
+                (None, None, None, None, (ip, 443)) for ip in answers
+            ],
+        )
         with pytest.raises(ImportErrorDetail):
             fetch_job('https://careerportalvinuni.talent.vn/job/test-123')
 
@@ -138,6 +156,7 @@ def test_role_enforced_by_import_dependency(monkeypatch):
 
 def test_position_contract_language_defaults_and_jd_required():
     from uuid import uuid4
+
     from pydantic import ValidationError
     args = {'department_id': uuid4(), 'title': 'Synthetic', 'jd_content': 'JD synthetic', 'hiring_manager_user_id': uuid4()}
     assert PositionCreate(**args).jd_language_code == 'en'
@@ -150,8 +169,9 @@ def test_position_contract_language_defaults_and_jd_required():
 
 @pytest.mark.asyncio
 async def test_create_position_saves_first_jd_language_and_deadline_atomically(monkeypatch):
-    from datetime import datetime, timezone
+    from datetime import datetime
     from uuid import uuid4
+
     from app.api import positions
 
     class Result:
@@ -179,7 +199,7 @@ async def test_create_position_saves_first_jd_language_and_deadline_atomically(m
     db = Db()
     monkeypatch.setattr(positions, 'SessionLocal', lambda: db)
     monkeypatch.setattr(positions, 'next_position_code', lambda *_: ('REQ-IT-001', 1))
-    deadline = datetime(2030, 1, 1, tzinfo=timezone.utc)
+    deadline = datetime(2030, 1, 1, tzinfo=UTC)
     # `jd_language_code` vẫn được gửi (client cũ) nhưng bị BỎ QUA: ngôn ngữ suy
     # ra từ nội dung. Ở đây nội dung là JD tiếng Việt thật nên kết quả phải 'vi'.
     jd_text = ('Kỹ sư phần mềm Backend. Yêu cầu 5 năm kinh nghiệm với Python và '
@@ -230,6 +250,7 @@ def test_remote_adapter_parses_html_and_rejects_redirect_without_following(monke
 
 def test_fetch_job_total_budget_covers_dns_and_does_not_leak_slots(monkeypatch):
     import time
+
     from app.services import jd_import as service
 
     class SlowSocket:

@@ -1,6 +1,5 @@
 """ADMIN-only user provisioning and account/role administration."""
 import json
-from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -9,7 +8,13 @@ from sqlalchemy import text
 from app.api.admin import _lock_active_admin
 from app.core.permissions import require_admin_role
 from app.db.database import SessionLocal
-from app.schemas.accounts import AccountStatus, AdminPasswordReset, AdminUserCreate, AdminUserUpdate, Role
+from app.schemas.accounts import (
+    AccountStatus,
+    AdminPasswordReset,
+    AdminUserCreate,
+    AdminUserUpdate,
+    Role,
+)
 from app.services.accounts import provision_user, reset_user_password
 
 router = APIRouter()
@@ -25,9 +30,9 @@ def _lock_management(db, actor_id: str) -> None:
 
 @router.get("")
 def list_managed_users(
-    search: Optional[str] = Query(None, max_length=120),
-    role: Optional[Role] = None,
-    account_status: Optional[AccountStatus] = None,
+    search: str | None = Query(None, max_length=120),
+    role: Role | None = None,
+    account_status: AccountStatus | None = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(25, ge=1, le=100),
     current_user: dict = Depends(require_admin_role),

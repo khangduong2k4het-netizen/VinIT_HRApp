@@ -8,12 +8,10 @@ một cột không ai cập nhật, và cột đó sẽ bị đọc như bằng 
 câu, kể cả câu đánh dấu đã đọc. Không có endpoint nào cho ADMIN đọc hộ — không
 cần, và mỗi endpoint như vậy là một chỗ nữa phải kiểm quyền.
 """
-from datetime import datetime
 from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
