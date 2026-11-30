@@ -9,6 +9,58 @@ nhánh đang làm, (3) push lên nhánh đó. Nhánh chung duy nhất của dự
 `freebuff/1434fda45407dc1a68600843` (nhánh `feature/ux-finish-application` đã được
 bỏ; nội dung của nó nằm trọn trong nhánh chung).
 
+## 2026-11-30 — CV mở ra không được cướp phím tắt; 43/43 bài e2e xanh
+
+**Vấn đề 1 (lỗi thật).** `review-auto-advance.e2e.cjs` đỏ ở đoạn "CV đang mở": mở CV bằng
+`Enter` xong thì `j/k/1/2` không còn tác dụng. Nguyên nhân không phải test: khung `iframe`
+`#cv-pdf-viewer` của trình đọc PDF Chrome **tự giành focus** khi tải xong, và lúc đó mọi phím
+rơi vào khung, không tới listener `keydown` đặt trên `window` của trang hồ sơ. HR phải bấm ra
+ngoài khung CV sau **mỗi** lần mở/xem CV mới xác minh tiếp được. Đo bằng script riêng 10 lượt:
+2/10 lượt focus còn nằm trong `iframe` sau 900ms, và thời điểm giành focus không cố định
+(>600ms), nên chỉ hẹn giờ `blur()` một lần là không đủ.
+
+**Sửa.** Trong `CVDocumentViewer.tsx`: `ref` tới khung, nghe `focus` trên khung để trả focus về
+trang, và dò lại mỗi 100ms trong 2 giây đầu sau mỗi lần `cvUrl`/`selectedPage`/`isPdf` đổi
+(khung giành focus muộn và không phát sự kiện `focus` trên thẻ). Khung vẫn cuộn được bằng con
+lăn chuột — chỉ không giữ bàn phím.
+
+**Kiểm ngược.** Bỏ phần trả focus ⇒ `review-auto-advance.e2e.cjs` đỏ lại `waitForFunction:
+Đã xác minh 1/2` (đã thấy 3 lượt liên tiếp trước khi sửa); giữ nguyên ⇒ 6/6 lượt chạy liên
+tiếp xanh.
+
+**Vấn đề 2 (assertion cũ, không phải lỗi sản phẩm).** Sau khi arena đổi `intake-ui`,
+`careers-public`, `mock-api-server`, ba khẳng định e2e trỏ vào thứ đã bị bỏ hoặc chưa từng có:
+
+- `careers-public.e2e.cjs` đòi câu "Chỉ kiểm thử với CV và thông tin tổng hợp" — câu này đã bị
+  bỏ có chủ đích (form nhận email thật; `careers-apply-form-copy.test.cjs` khẳng định nó **không**
+  còn). Thay bằng thứ thực sự thay thế nó: câu đồng ý lưu hồ sơ 12 tháng, kiểm ở cả EN (ngay sau
+  khi mở form) và VI (sau khi chuyển ngôn ngữ) — chặt hơn, không nới.
+- `intake-ui.e2e.cjs` bấm `Gửi hồ sơ` trong **ngữ cảnh tiếng Anh** — nút nay đã dịch thành
+  `Submit application`. Đổi tên nút cho đúng ngôn ngữ đang kiểm.
+- Cả hai bài nộp form mà **không tick ô đồng ý**, thứ nay là bắt buộc (`apply()` chặn trước khi
+  gọi API). Thêm `getByRole('checkbox').check()` — đúng thao tác người dùng thật phải làm, không
+  phải nới assertion.
+
+**Kiểm đã chạy.** `npm ci` + `npm run build` (Next 15.5.29, exit 0). Toàn bộ nhóm green trên
+build production cổng 3100, chia 4 lệnh, mỗi bài một tiến trình: **43/43 PASS, 0 FAIL** —
+a11y-mock, account-ui, applicant-criteria-filter, applicants-large-list-mock, bulk-actions,
+bulk-recovery, by-criterion-confirm-all, by-criterion-double-confirm, capabilities, careers-public,
+criterion-queue, deadline-work-queue-mock, docx-preview, intake-ui, draft-back-guard-mock,
+duplicate-compare, duplicate-warning, finish-application, finish-direct-advance,
+mandatory-fail-finish, measure-review-loop, position-open-partial-failure, prefetch-next-profile,
+profile-lazy-panels, ranking-compact-mock, ranking-context-mock, retention-ui, review-auto-advance,
+review-double-confirm, settings-mock, shortlist-filter-mock, shortlist-workspace-mock,
+sticky-bar-height, sticky-review-actions, test-data-purge-mock, ux02-review, ux03-dashboard,
+ux04-sticky-viewer, ux08-feedback, ux-metrics, verify-only, vocabulary-locale, workflow-create-mock.
+`npm run test:unit` → **270 passed, 0 failed**.
+
+**Chưa kiểm.** Nhóm `RED` (rỗng trong manifest) không có gì để chạy; nhóm `NEEDS_STACK`
+(`careers-demo`, `synthetic-ui`) cần backend + DB thật nên **chưa** chạy trong lượt này. Chưa
+chạy lại `pytest` backend (lượt này chỉ đổi frontend + e2e). Chưa thử bằng tay trên trình duyệt
+thật: phím tắt với CV mở được kiểm bằng Chromium headless; chưa kiểm trên Firefox/Safari (chúng
+dùng trình đọc PDF khác, có thể không giành focus). Chưa đo ảnh hưởng của việc trả focus: người
+muốn dùng phím mũi tên để cuộn **trong** khung PDF sẽ không được — đó là đánh đổi có chủ ý.
+
 ## 2026-11-30 — Máy phải được chấm lại khi HR đổi ý thành "vẫn chưa rõ"
 
 **Vấn đề.** `processor._human_decided_criterion_ids` vẫn tự viết câu SQL riêng, và câu đó hỏi
