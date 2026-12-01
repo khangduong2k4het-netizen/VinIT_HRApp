@@ -9,52 +9,51 @@ nhánh đang làm, (3) push lên nhánh đó. Nhánh chung duy nhất của dự
 `freebuff/1434fda45407dc1a68600843` (nhánh `feature/ux-finish-application` đã được
 bỏ; nội dung của nó nằm trọn trong nhánh chung).
 
-## 2026-12-01 — Rà soát Langfuse: truy vấn trục thời gian sai, và `NaN` làm tab 500
+## 2026-12-01 — Rà soát Langfuse: một lỗi thật, và một "bản sửa" của tôi hoá ra là lỗi
 
-Rà soát phần freebuff vừa hợp nhất. Hai lỗi thật, cả hai đều **không thể phát hiện
-bằng test hiện có** vì test dựng theo đúng giả định của code.
+Rà soát phần freebuff vừa hợp nhất, rồi rà lại chính bản sửa của mình. Kết quả:
+**một lỗi thật, và một lần tôi sửa đúng thành sai.**
 
-**Vấn đề 1 — tab "Chất lượng AI" chưa từng đọc được số liệu thật.** Hai widget theo
-ngày khai trục thời gian bằng `{"field": "timestampDay"}` trong `dimensions`. Metrics API
-v2 không có dimension tên đó: tài liệu khai trục thời gian là trường **riêng**
-`timeDimension: {granularity: "day"}`, và trả kết quả dưới khoá `time_dimension`. Truy
-vấn vì thế không hợp lệ; payload rơi vào nhánh lỗi và tab hiện "không đọc được" — đúng
-như thiết kế fail-open, nhưng **không phân biệt được với Langfuse đang chết**, nên
-không ai biết là lỗi của truy vấn mình.
-
-Test của freebuff không bắt được vì HTTP stub tự trả về `timestampDay` — đúng cái khoá
-code đang tìm. Test dựng theo giả định của code thì xanh bất kể API thật trả gì.
-
-**Sửa 1.** Dùng `timeDimension` khi gửi và đọc `time_dimension` khi nhận (vẫn nhận
-`timestampDay` để một dòng lạ không làm mất cả bảng). Stub đổi sang hình dạng tài liệu
-mô tả, và thêm một test khoá **hình dạng truy vấn gửi đi** — thứ duy nhất sai được.
-
-**Vấn đề 2 — `NaN` từ Langfuse làm endpoint trả 500.** `_metric` dùng
+**Lỗi thật — `NaN` từ Langfuse làm endpoint trả 500.** `_metric` dùng
 `float(row[key])` trong `try/except (TypeError, ValueError)`. Nhưng `"NaN"` và
-`"Infinity"` đều **đọc được** thành float, nên không lọt vào `except`; chúng đi thẳng ra
-`JSONResponse`, nơi FastAPI từ chối (`Out of range float values are not JSON
-compliant`). Một phép tổng hợp rỗng bên Langfuse phá đúng lời hứa "tab Admin mở được dù
-Langfuse sập".
+`"Infinity"` đều **đọc được** thành float nên không lọt vào `except`; chúng đi thẳng ra
+`JSONResponse`, nơi FastAPI từ chối (`Out of range float values are not JSON compliant`).
+Một phép tổng hợp rỗng bên Langfuse phá đúng lời hứa "tab Admin mở được dù Langfuse sập".
+Sửa: `_metric` chỉ trả số hữu hạn, còn lại `None` (giao diện hiện `—`).
 
-**Sửa 2.** `_metric` chỉ trả số hữu hạn; còn lại là `None` — giao diện hiện `—`, đúng
-nghĩa "không đo được".
+**Tôi đã sửa sai — và đây là phần đáng ghi nhất.** Tôi kết luận truy vấn nhóm theo ngày
+sai vì dùng `{"field": "timestampDay"}` trong `dimensions`, và đổi sang
+`timeDimension: {granularity: "day"}`. Căn cứ: một bản tài liệu liệt kê dimension của
+Metrics API — nhưng đó là bảng của **v1**, và nó không có `timestampDay`.
 
-**Đã kiểm và không có lỗi** (ghi lại để không phải rà lại): `trace_url` escape đúng cả
-project id và trace id, trả `None` khi thiếu host hoặc project id; quyền xem link đúng
-(ADMIN có `hr_access` ⇒ `update_status` ⇒ nhận link, còn người xem qua shortlist thì
-không); `environment` gửi lên và lọc xuống dùng cùng một biểu thức; endpoint là `def`
-nên chạy trong threadpool; cache 60s giữ cả kết quả lỗi.
+Sai. Schema trong `langfuse==4.18.0` cài trong repo này liệt kê `timestampDay` là
+dimension hợp lệ của view `scores-numeric`, mô tả "Day in YYYY-MM-DD format", và kết quả
+nhóm theo dimension trả về đúng tên dimension đó. **Bản gốc của freebuff đúng.** Tôi đã
+hoàn nguyên truy vấn và giữ lại phần đọc chịu lỗi (`timestampDay` trước,
+`time_dimension` sau) để một thay đổi phía Langfuse không làm bảng trống im lặng.
 
-**Kiểm thử.** 1113 pass (+3). Ba reverse-check đỏ đúng chỗ: trả lại
-`{"field": "timestampDay"}` ⇒ test truy vấn đỏ; đọc `timestampDay` ⇒ test đọc khoá đỏ;
-bỏ `isfinite` ⇒ test `NaN` đỏ kèm đúng `ValueError` của FastAPI. ruff bộ CI sạch; tsc,
-eslint, i18n 6/6 sạch.
+Bài học cụ thể: khi cần biết một API nhận gì, đọc **schema của SDK đã cài** — nó được
+ghim đúng phiên bản đang chạy — trước khi tin một trang tài liệu có thể đã lỗi thời. Và
+một "bản sửa" không có kiểm chứng độc lập chỉ là một giả định khác, đắt hơn giả định cũ.
 
-**Chưa kiểm.** Vẫn chưa có project Langfuse thật trong workspace. Hình dạng
-`timeDimension`/`time_dimension` lấy từ tài liệu Metrics API v2 (ba nguồn khớp nhau),
-**chưa đối chiếu với một phản hồi thật**. Nếu self-host là Langfuse v3 thì Metrics API
-v2 không tồn tại (trả 404) và phải lùi về v1 — tab sẽ hiện "không đọc được", đúng
-fail-open nhưng là giới hạn thật.
+Test của tôi cũng sai theo: nó khoá giả định `timeDimension` và một stub trả về
+`time_dimension`. Đã thay bằng test đọc thẳng schema SDK (`timestampDay` phải có mặt)
+và một test cho nhánh dự phòng.
+
+**Đã kiểm và không có lỗi** (ghi lại để khỏi rà lại): `trace_url` escape đúng cả project
+id và trace id, trả `None` khi thiếu host/project id; quyền xem link đúng (ADMIN có
+`hr_access` ⇒ `update_status` ⇒ nhận link; người xem qua shortlist thì không); hai
+endpoint trả hồ sơ dùng hai khoá quyền khác tên nhưng tương đương; `environment` gửi lên
+và lọc xuống cùng một biểu thức; endpoint là `def` nên FastAPI chạy trong threadpool;
+`trace_id` của wrapper trả `None` (không rơi sang trace khác) khi span thiếu thuộc tính;
+filter `"starts with"`/`"any of"`/`stringOptions` đúng schema.
+
+**Kiểm thử.** 1113 pass. Reverse-check: bỏ `isfinite` ⇒ test `NaN` đỏ kèm đúng
+`ValueError` của FastAPI. ruff bộ CI, tsc, eslint, i18n 6/6 sạch.
+
+**Chưa kiểm.** Chưa có project Langfuse thật nên chưa đối chiếu với phản hồi thật lần
+nào. Nếu self-host là Langfuse v3 thì Metrics API v2 không tồn tại (404) ⇒ tab hiện
+"không đọc được", đúng fail-open nhưng là giới hạn thật.
 
 ## 2026-11-30 (4) — Quy tắc vắng mặt chưa từng chạy; trích dẫn khớp lỏng nói ra; máy tự đổi kết luận thì để lại dấu vết
 

@@ -30,15 +30,14 @@ LATENCY_ROWS = [
     {"name": "hra.llm.criterion_matching", "p95_latency": 800.0, "count_count": 3},
 ]
 ERROR_ROWS = [{"name": "hra.llm.criterion_matching", "count_count": 2}]
-#: Dòng score đúng hình dạng Metrics API v2 trả về khi có `timeDimension`:
-#: trục thời gian nằm ở `time_dimension`, không phải một dimension tự đặt tên.
-#: Giữ nguyên hình dạng này thay vì `timestampDay` là có chủ ý — bản trước dùng
-#: `timestampDay` ở cả code lẫn stub, nên test xanh mà tích hợp thật thì hỏng.
+#: Dòng score đúng hình dạng trả về khi nhóm theo dimension `timestampDay`
+#: (SDK Langfuse 4.18.0 liệt kê `timestampDay` cho view `scores-numeric`):
+#: kết quả nhóm theo một dimension mang đúng tên dimension đó.
 SCORE_ROWS = [
-    {"name": "evidence_coverage", "time_dimension": "2026-11-29", "avg_value": 0.75},
-    {"name": "unclear_criterion_count", "time_dimension": "2026-11-29", "avg_value": 1.5},
-    {"name": "rule_decided_count", "time_dimension": "2026-11-29", "avg_value": 5.0},
-    {"name": "llm_decided_count", "time_dimension": "2026-11-29", "avg_value": 2.0},
+    {"name": "evidence_coverage", "timestampDay": "2026-11-29", "avg_value": 0.75},
+    {"name": "unclear_criterion_count", "timestampDay": "2026-11-29", "avg_value": 1.5},
+    {"name": "rule_decided_count", "timestampDay": "2026-11-29", "avg_value": 5.0},
+    {"name": "llm_decided_count", "timestampDay": "2026-11-29", "avg_value": 2.0},
 ]
 
 
@@ -291,42 +290,41 @@ def test_trace_url_needs_host_project_and_trace_id(monkeypatch):
     assert langfuse_reader.trace_url("trace-abc") is None
 
 
-def test_score_query_uses_the_documented_time_dimension(client, monkeypatch, stub):
-    """Trục thời gian phải khai bằng `timeDimension`, không phải một dimension.
+def test_score_query_groups_by_a_dimension_the_sdk_lists(client, monkeypatch, stub):
+    """Truy vấn nhóm theo ngày phải dùng dimension mà SDK Langfuse khai.
 
-    Metrics API v2 khai `timeDimension: {granularity: "day"}` là trường riêng và
-    trả kết quả dưới khoá `time_dimension`. Bản trước đặt
-    `{"field": "timestampDay"}` vào `dimensions` — một trường không có trong
-    danh sách dimension hợp lệ — nên truy vấn hỏng và tab chỉ hiện "không đọc
-    được", không phân biệt được với Langfuse đang chết.
-
-    Test này khoá **hình dạng truy vấn gửi đi**, vì đó là thứ duy nhất sai được;
-    stub cũ chỉ trả về đúng khoá mà code mong, nên không phát hiện gì.
+    Lần đầu tôi "sửa" chỗ này sang `timeDimension` vì một bản tài liệu (bảng
+    dimension của **v1**) không liệt kê `timestampDay`. Sai: `langfuse==4.18.0`
+    trong repo này liệt kê `timestampDay` cho view `scores-numeric` với mô tả
+    "Day in YYYY-MM-DD format". Test này khoá điều đó lại, và đọc thẳng schema
+    của SDK đã cài thay vì một trang tài liệu có thể lỗi thời.
     """
-    configure(monkeypatch, stub)
-    response = client.get("/v1/admin/ai-observability/summary")
-    assert response.status_code == 200, response.text
+    import inspect
 
+    from langfuse.api.metrics import client as metrics_client
+
+    source = inspect.getsource(metrics_client)
+    assert '"timestampDay"' in source or "`timestampDay`" in source, (
+        "SDK không còn khai `timestampDay` — xem lại cách nhóm theo ngày")
+
+    configure(monkeypatch, stub)
+    assert client.get("/v1/admin/ai-observability/summary").status_code == 200
     score_query = next(r["query"] for r in StubLangfuse.requests
                        if r["query"]["view"] == "scores-numeric")
-    assert score_query["timeDimension"] == {"granularity": "day"}
-    assert "timeDimension" not in score_query.get("dimensions", [])[0], (
-        "trục thời gian không được là một dimension")
-    assert all(d.get("field") != "timestampDay" for d in score_query["dimensions"]), (
-        "`timestampDay` không phải dimension hợp lệ của Metrics API v2")
+    fields = [d["field"] for d in score_query["dimensions"]]
+    assert "timestampDay" in fields, f"phải nhóm theo `timestampDay`; nhận được {fields}"
+    assert "timeDimension" not in score_query, (
+        "`timeDimension` cũng hợp lệ nhưng không phải cách bản này nhóm theo ngày")
 
 
-def test_daily_widgets_read_the_time_dimension_key(monkeypatch):
-    """Chỉ `time_dimension` mới là khoá thật; `timestampDay` không được là đường chính.
+def test_daily_widgets_fall_back_to_time_dimension_when_present(monkeypatch):
+    """Nếu Langfuse trả `time_dimension` thay vì `timestampDay`, bảng vẫn có ngày.
 
-    Test gọi thẳng `read_summary` với một client giả để kiểm đúng bước đọc dòng.
-    Dùng HTTP stub ở đây sẽ không nói lên gì: stub trả về gì là do test chọn, nên
-    nó luôn khớp với thứ code đang tìm.
+    Đọc chịu lỗi ở đây là có chủ ý: nhóm theo dimension thì khoá trả về là tên
+    dimension, nhưng api đổi cách trả thì cả bảng theo ngày sẽ trống — im lặng.
     """
-
     rows = [
         {"name": "evidence_coverage", "time_dimension": "2026-11-29", "avg_value": "0.75"},
-        {"name": "unclear_criterion_count", "time_dimension": "2026-11-29", "avg_value": "1.5"},
     ]
 
     class FakeResponse:
@@ -341,37 +339,30 @@ def test_daily_widgets_read_the_time_dimension_key(monkeypatch):
         def get(self, *args, **kwargs): return FakeResponse()
 
     monkeypatch.setattr(langfuse_reader.httpx, "Client", FakeClient)
-    base = _base_query_for_test()
-    # `_fetch_widgets` gửi đúng ba truy vấn; ở đây cả ba đều trả cùng một dòng
-    # score — đủ để kiểm bước đọc khoá, phần còn lại đã có test riêng.
+    base = {"view": "scores-numeric", "metrics": [], "dimensions": [], "filters": [],
+            "fromTimestamp": "2026-11-01T00:00:00Z", "toTimestamp": "2026-11-30T00:00:00Z"}
     monkeypatch.setattr(langfuse_reader, "_queries", lambda days: [dict(base) for _ in range(3)])
-    monkeypatch.setattr(langfuse_reader.observability, "observability_enabled", lambda: True)
-    monkeypatch.setattr(langfuse_reader.observability, "observability_configured", lambda: True)
     langfuse_reader.clear_cache()
 
     fetched = langfuse_reader._fetch_widgets(7)
     assert fetched["widgets"]["quality_daily"] == [{
-        "day": "2026-11-29", "evidence_coverage": 0.75, "unclear_criterion_count": 1.5,
-    }], f"phải đọc `time_dimension`; nhận được {fetched['widgets']['quality_daily']}"
-
-
-def _base_query_for_test():
-    return {"view": "scores-numeric", "metrics": [], "dimensions": [], "filters": [],
-            "fromTimestamp": "2026-11-01T00:00:00Z", "toTimestamp": "2026-11-30T00:00:00Z"}
+        "day": "2026-11-29", "evidence_coverage": 0.75, "unclear_criterion_count": None,
+    }]
 
 
 def test_non_finite_metric_does_not_turn_the_tab_into_a_500(client, monkeypatch, stub):
     """`NaN`/`Infinity` từ Langfuse phải thành "không đo được", không phải HTTP 500.
 
     `float("NaN")` đọc được từ JSON nên `try/except` không chặn, nhưng
-    `JSONResponse` của FastAPI từ chối hai giá trị này. Một phép tổng hợp rỗng
-    bên Langfuse sẽ phá đúng lời hứa "tab Admin mở được dù Langfuse sập".
+    `JSONResponse` của FastAPI từ chối hai giá trị này (`Out of range float
+    values are not JSON compliant`). Một phép tổng hợp rỗng bên Langfuse sẽ phá
+    đúng lời hứa "tab Admin mở được dù Langfuse sập".
     """
     configure(monkeypatch, stub)
     original = list(SCORE_ROWS)
     SCORE_ROWS[:] = [
-        {"name": "evidence_coverage", "time_dimension": "2026-11-29", "avg_value": "NaN"},
-        {"name": "unclear_criterion_count", "time_dimension": "2026-11-29", "avg_value": "Infinity"},
+        {"name": "evidence_coverage", "timestampDay": "2026-11-29", "avg_value": "NaN"},
+        {"name": "unclear_criterion_count", "timestampDay": "2026-11-29", "avg_value": "Infinity"},
     ]
     try:
         response = client.get("/v1/admin/ai-observability/summary")

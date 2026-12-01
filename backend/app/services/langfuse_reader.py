@@ -145,20 +145,18 @@ def _queries(days: int) -> list[dict[str, Any]]:
 
     # Một truy vấn cho cả hai widget chất lượng: cùng view, cùng dimension, khác
     # tên score. Tách làm hai sẽ gấp đôi tải mà không thêm thông tin.
-    # Trục thời gian KHÔNG phải một dimension. Tài liệu Metrics API khai nó là
-    # `timeDimension: {granularity: "day"}` và trả về dưới khoá `time_dimension`.
-    # Bản trước đặt `{"field": "timestampDay"}` vào `dimensions` — trường đó
-    # không có trong danh sách dimension hợp lệ của Langfuse, nên truy vấn sai
-    # và payload rơi vào nhánh lỗi: tab hiện "không đọc được" kèm lý do, đúng
-    # như thiết kế fail-open, và **không ai biết là do truy vấn của mình**.
+    # Nhóm theo ngày bằng dimension `timestampDay`, KHÔNG bằng `timeDimension`.
     #
-    # Test cũ không bắt được vì stub đóng vai Langfuse tự bịa ra đúng cái khoá
-    # `timestampDay` đó: test dựng theo giả định của code, nên nó xanh bất kể
-    # API thật trả gì.
+    # Ban đầu tôi "sửa" chỗ này sang `timeDimension: {granularity: "day"}` vì một
+    # bản tài liệu (bảng dimension của Metrics API **v1**) không liệt kê
+    # `timestampDay`. Sai: SDK Langfuse 4.18.0 — thứ đang được cài trong repo này
+    # — liệt kê `timestampDay` là dimension hợp lệ của view `scores-numeric`
+    # ("Day in YYYY-MM-DD format"), và kết quả nhóm theo dimension trả về đúng
+    # tên dimension đó. Bản gốc của freebuff đúng; bài học là đọc schema của SDK
+    # đã cài trước khi tin một trang tài liệu có thể đã lỗi thời.
     quality = _base_query("scores-numeric")
     quality["metrics"] = [{"measure": "value", "aggregation": "avg"}]
-    quality["dimensions"] = [{"field": "name"}]
-    quality["timeDimension"] = {"granularity": "day"}
+    quality["dimensions"] = [{"field": "name"}, {"field": "timestampDay"}]
     quality["filters"] = [{
         "column": "name", "operator": "any of", "type": "stringOptions",
         "value": [*_QUALITY_SCORES, *_DECISION_SCORES],
@@ -246,9 +244,10 @@ def _fetch_widgets(days: int) -> dict[str, Any]:
     quality_by_day: dict[str, dict[str, Any]] = {}
     decisions_by_day: dict[str, dict[str, Any]] = {}
     for row in quality_rows:
-        # Khoá thật mà Metrics API v2 trả về cho trục thời gian. Nhận cả
-        # `timestampDay` để một dòng cũ/lạ không làm mất cả bảng.
-        day = str(row.get("time_dimension") or row.get("timestampDay") or "")
+        # Nhóm theo dimension `timestampDay` thì khoá trả về cũng là
+        # `timestampDay`. Vẫn nhận `time_dimension` để một thay đổi phía Langfuse
+        # không làm cả bảng trống.
+        day = str(row.get("timestampDay") or row.get("time_dimension") or "")
         name = str(row.get("name") or "")
         value = _metric(row, "avg", "value")
         if not day or value is None:
