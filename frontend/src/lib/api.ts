@@ -267,6 +267,9 @@ export const adminApi = {
   updateSetting: (key: string, value: number) => apiClient.patch(`/admin/settings/${key}`, { value }),
   getLlmUsageSummary: () => apiClient.get('/admin/ai/usage-summary'),
   getLlmOperations: (params: { days: number; limit: number; offset: number }) => apiClient.get('/admin/ai/operations', { params }),
+  // Tình trạng quota nhà cung cấp AI: hỏi TRƯỚC khi chấm, thay vì phát hiện
+  // qua một hồ sơ có điểm thấp bất thường.
+  getLlmQuotaHealth: (params: { hours: number }) => apiClient.get('/admin/ai/quota-health', { params }),
   testAiConnection: (data: any) => apiClient.post('/admin/ai/test-connection', data),
   createAiConfig: (data: any) => apiClient.post('/admin/ai/config', data),
   enableAiConfig: (id: string) => apiClient.post(`/admin/ai/config/${id}/enable`),
