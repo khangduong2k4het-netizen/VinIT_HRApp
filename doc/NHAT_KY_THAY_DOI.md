@@ -71,11 +71,25 @@ tích hợp đỏ (`[None]`); bỏ khối INSERT audit → test đỏ; viết c�
 hình đỏ. `ruff` bộ rule của CI sạch; `tsc`, `eslint`, `test:i18n` (6/6) sạch. OpenAPI 141
 path / 101 schema, `span_source` có trong `EvidenceItem`.
 
+**Đã áp lên production (Supabase `myrymlqdbyqmpynesiwk`).** Lúc kiểm, DB thật đang dừng ở
+`00042` — cả `00043` (đợt C2) lẫn `00044` đều **chưa** được áp, nên đây là lần triển khai
+đầu của cả hai. Trước khi chạy DDL, schema production được so từng cột với DB test và khớp
+tuyệt đối ở `00042`, nên hai migration chạy đúng đường đã kiểm. Sau khi áp, cột, `CHECK`,
+index và comment được đọc lại từ `information_schema`/`pg_constraint` và khớp DB test.
+
+Dữ liệu cũ: 3 dòng `assessment_runs` có `mandatory_coverage = NULL` ("chưa đo"), 0 dòng bị
+gắn cờ; 8 dòng `evidence_items` có `span_source = NULL` ("không do máy tìm / dòng cũ") —
+không dòng nào bị gán `EXACT` cho dữ liệu chưa từng được kiểm. Quyền `SELECT/INSERT/UPDATE`
+trên các cột mới đã có cho cả hai role ứng dụng, nên mã cũ chạy trên schema mới không cần
+triển khai lại backend.
+
+**Việc còn lại khi triển khai VPS.** `pm2 restart hra-backend` sau khi pull để nạp mã mới;
+DB production đã sẵn schema, **không cần chạy migration tay** nữa.
+
 **Chưa kiểm.** Chưa chạy trên dữ liệu thật: không có Storage creds và không có LLM, nên
 không chấm lại được 3 CV mới nhất. Con số 15/21 sau bản sửa này **chưa được đo lại** — chỉ
 suy ra từ việc quy tắc giờ chạy được. Chip "Khớp lỏng" mới có test i18n và type, chưa có
-ảnh chụp giao diện. Migration `00044` mới áp trên DB test, **VPS chưa có**: cần chạy
-`00043` + `00044` cùng lúc khi triển khai.
+ảnh chụp giao diện.
 
 ## 2026-11-30 (3) — Duyệt bộ tiêu chí mới thì tự chấm lại; hiệu chuẩn không bỏ rơi hồ sơ; must-have đo bằng độ phủ
 
