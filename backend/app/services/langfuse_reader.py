@@ -61,10 +61,6 @@ def clear_cache() -> None:
         _cache.clear()
 
 
-def _base_url() -> str:
-    return observability.resolved_base_url()
-
-
 def trace_url(trace_id: str | None) -> str | None:
     """Liên kết tới đúng trace trong UI Langfuse, hoặc ``None`` nếu thiếu dữ kiện.
 
@@ -74,8 +70,8 @@ def trace_url(trace_id: str | None) -> str | None:
     """
     if not trace_id:
         return None
-    base = _base_url().rstrip("/")
-    project_id = (getattr(settings, "LANGFUSE_PROJECT_ID", None) or "").strip()
+    base = observability.resolved_base_url().rstrip("/")
+    project_id = (settings.LANGFUSE_PROJECT_ID or "").strip()
     if not base or not project_id:
         return None
     return f"{base}/project/{quote(project_id, safe='')}/traces/{quote(str(trace_id), safe='')}"
@@ -109,9 +105,10 @@ def _base_query(view: str) -> dict[str, Any]:
 
 def _queries(days: int) -> list[dict[str, Any]]:
     start, end = _window(days)
+    environment = _environment()
     environment_filter = (
-        [{"column": "environment", "operator": "=", "value": _environment(), "type": "string"}]
-        if _environment()
+        [{"column": "environment", "operator": "=", "value": environment, "type": "string"}]
+        if environment
         else []
     )
     name_filter = {
@@ -163,9 +160,9 @@ def _metric(row: dict[str, Any], aggregation: str, measure: str) -> float | None
     return None
 
 
-def _post_query(client: httpx.Client, query: dict[str, Any]) -> list[dict[str, Any]]:
+def _query_rows(client: httpx.Client, query: dict[str, Any]) -> list[dict[str, Any]]:
     response = client.get(
-        f"{_base_url().rstrip('/')}/api/public/v2/metrics",
+        f"{observability.resolved_base_url().rstrip('/')}/api/public/v2/metrics",
         params={"query": json.dumps(query)},
         headers={"Authorization": _auth_header(), "Accept": "application/json"},
     )
@@ -188,7 +185,7 @@ def _fetch_widgets(days: int) -> dict[str, Any]:
         httpx.Client(timeout=HTTP_TIMEOUT_SECONDS, trust_env=False) as client,
         ThreadPoolExecutor(max_workers=len(queries)) as pool,
     ):
-        futures = [pool.submit(_post_query, client, query) for query in queries]
+        futures = [pool.submit(_query_rows, client, query) for query in queries]
         latency_rows, error_rows, quality_rows = [future.result() for future in futures]
 
     steps = sorted(
@@ -212,6 +209,8 @@ def _fetch_widgets(days: int) -> dict[str, Any]:
         reverse=True,
     )
 
+    # Một ngày có thể chỉ có một trong hai score; điền sẵn khoá còn thiếu để bảng
+    # của giao diện luôn đủ cột mà không phải dựng lại dòng lần thứ hai.
     quality_by_day: dict[str, dict[str, Any]] = {}
     decisions_by_day: dict[str, dict[str, Any]] = {}
     for row in quality_rows:
@@ -220,25 +219,20 @@ def _fetch_widgets(days: int) -> dict[str, Any]:
         value = _metric(row, "avg", "value")
         if not day or value is None:
             continue
+        target = None
         if name in _QUALITY_SCORES:
-            quality_by_day.setdefault(day, {"day": day})[name] = round(value, 4)
+            target = quality_by_day.setdefault(day, {
+                "day": day, "evidence_coverage": None, "unclear_criterion_count": None,
+            })
         elif name in _DECISION_SCORES:
-            decisions_by_day.setdefault(day, {"day": day})[name] = round(value, 4)
+            target = decisions_by_day.setdefault(day, {
+                "day": day, "rule_decided_count": None, "llm_decided_count": None,
+            })
+        if target is not None:
+            target[name] = round(value, 4)
 
-    quality_daily = []
-    for day in sorted(quality_by_day):
-        quality_daily.append({
-            "day": day,
-            "evidence_coverage": quality_by_day[day].get("evidence_coverage"),
-            "unclear_criterion_count": quality_by_day[day].get("unclear_criterion_count"),
-        })
-    decision_daily = []
-    for day in sorted(decisions_by_day):
-        decision_daily.append({
-            "day": day,
-            "rule_decided_count": decisions_by_day[day].get("rule_decided_count"),
-            "llm_decided_count": decisions_by_day[day].get("llm_decided_count"),
-        })
+    quality_daily = [quality_by_day[day] for day in sorted(quality_by_day)]
+    decision_daily = [decisions_by_day[day] for day in sorted(decisions_by_day)]
 
     assessment_step = next((item for item in steps if item["step"] == "hra.assessment"), None)
     return {
@@ -255,8 +249,9 @@ def _fetch_widgets(days: int) -> dict[str, Any]:
     }
 
 
-def _empty_payload(days: int, *, reason: str | None, environment: str, sample_rate: float,
+def _base_payload(days: int, *, reason: str | None, environment: str, sample_rate: float,
                    generated_at: str) -> dict[str, Any]:
+    """Khung payload chung: số liệu rỗng, ``available`` suy ra từ ``reason``."""
     return {
         "available": reason is None,
         "degraded_reason": reason,
@@ -275,18 +270,20 @@ def _empty_payload(days: int, *, reason: str | None, environment: str, sample_ra
 
 
 def read_summary(days: int) -> dict[str, Any]:
-    """Payload cho tab Admin; không bao giờ ném lỗi và không bao giờ trả khoá/host."""
-    days = max(1, min(90, int(days)))
+    """Payload cho tab Admin; không bao giờ ném lỗi và không bao giờ trả khoá/host.
+
+    ``days`` đã được endpoint giới hạn 1–90 nên ở đây không lặp lại kiểm tra đó.
+    """
     environment = _environment()
     sample_rate = observability.sample_rate()
     now = datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
     if not observability.observability_enabled():
-        return _empty_payload(days, reason="disabled", environment=environment,
-                              sample_rate=sample_rate, generated_at=now)
+        return _base_payload(days, reason="disabled", environment=environment,
+                             sample_rate=sample_rate, generated_at=now)
     if not observability.observability_configured():
-        return _empty_payload(days, reason="not_configured", environment=environment,
-                              sample_rate=sample_rate, generated_at=now)
+        return _base_payload(days, reason="not_configured", environment=environment,
+                             sample_rate=sample_rate, generated_at=now)
 
     with _cache_lock:
         cached = _cache.get(days)
@@ -297,18 +294,14 @@ def read_summary(days: int) -> dict[str, Any]:
         fetched = _fetch_widgets(days)
     except Exception as exc:  # noqa: BLE001 - đọc số liệu không được làm sập trang Admin
         logger.warning("Langfuse metrics read failed", error_type=type(exc).__name__, days=days)
-        return _cache_result(days, _empty_payload(
+        return _cache_result(days, _base_payload(
             days, reason="unavailable", environment=environment,
             sample_rate=sample_rate, generated_at=now,
         ))
 
-    payload = {
-        **_empty_payload(days, reason=None, environment=environment,
-                         sample_rate=sample_rate, generated_at=now),
-        **fetched,
-        "available": True,
-        "degraded_reason": None,
-    }
+    payload = _base_payload(days, reason=None, environment=environment,
+                            sample_rate=sample_rate, generated_at=now)
+    payload.update(fetched)
     return _cache_result(days, payload)
 
 

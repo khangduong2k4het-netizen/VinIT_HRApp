@@ -9,6 +9,36 @@ nhánh đang làm, (3) push lên nhánh đó. Nhánh chung duy nhất của dự
 `freebuff/1434fda45407dc1a68600843` (nhánh `feature/ux-finish-application` đã được
 bỏ; nội dung của nó nằm trọn trong nhánh chung).
 
+## 2026-11-30 — Dọn lại phần đọc Langfuse sau khi rà P0
+
+**Vì sao.** Rà lại P0 (reader, endpoint, tab "Chất lượng AI", test) với con mắt mới: phần logic đúng
+nhưng có vài chỗ thừa và một chỗ kiểm tra trùng.
+
+**Đã sửa (chỉ trong `langfuse_reader.py`, hành vi không đổi).**
+
+- Bỏ hàm `_base_url()` — nó chỉ gọi lại `observability.resolved_base_url()`; hai chỗ dùng nay gọi
+  thẳng, bớt một tầng gián tiếp khi đọc.
+- `_post_query` đổi tên `_query_rows`: hàm này gửi **GET**. Tên cũ khiến người sửa sau tưởng là POST.
+- `_queries`: `_environment()` được gọi hai lần trong cùng một biểu thức, nay gọi một lần.
+- Dựng dòng `quality_daily`/`decision_sources_daily` trong **một** vòng lặp: trước đây gom vào hai
+  dict rồi dựng lại từng dòng ở vòng thứ hai chỉ để điền `None` cho khoá thiếu. Nay `setdefault` điền
+  sẵn khoá, và danh sách chỉ là các giá trị đã sắp theo ngày.
+- Bỏ `days = max(1, min(90, int(days)))` trong `read_summary`: endpoint đã khai `Query(7, ge=1, le=90)`
+  và đây là chỗ gọi duy nhất, nên điều kiện đó không bao giờ chạy — kiểm tra trùng chứ không phải
+  phòng thủ.
+- Payload: `_empty_payload` đổi thành `_base_payload` (nó là khung cho cả payload rỗng lẫn đầy đủ),
+  và bỏ hai dòng gán lại `available`/`degraded_reason` vốn đã được suy ra từ `reason`.
+- Tab "Chất lượng AI": ghi rõ `counter` trong effect là bản sao theo lint, không phải ref thứ hai.
+
+**Cân nhắc nhưng không đổi.** (1) Bốn thẻ trong `AiQuality.tsx` lặp cùng một khuôn; gom thành
+component thì gọn hơn nhưng là viết lại ~80 dòng JSX không đổi hành vi — để dành khi thật sự thêm thẻ
+thứ năm. (2) `except Exception` trong `read_summary` là rộng có chủ ý: đọc số liệu sai định dạng cũng
+phải fail-open, không chỉ lỗi mạng.
+
+**Kiểm.** Test hiện có không phải sửa ngoài một tên hàm trong monkeypatch; `test_ai_observability.py`
++ `test_langfuse_observability.py`: 23 passed. Chạy lại toàn bộ backend và type-check/lint frontend sau
+khi sửa (kết quả ghi ở commit).
+
 ## 2026-11-30 — Mở trace Langfuse từ hồ sơ ứng viên
 
 **Vấn đề.** Trace id đã nằm trong `assessment_runs.provider_model_snapshot` từ mục trước, nhưng không

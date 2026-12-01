@@ -46,6 +46,9 @@ export default function AiQuality() {
       if (request.current === id) setLoading(false);
     }
   }, [days]);
+  // Rời tab hoặc đổi khoảng thời gian thì vô hiệu hoá phản hồi đang bay, để số
+  // của khoảng cũ không đè lên khoảng mới. `counter` là bản sao theo lint, không
+  // phải một ref thứ hai.
   useEffect(() => { const counter = request; load(); return () => { counter.current++; }; }, [load]);
 
   const nf = (value: number | null | undefined) => value == null ? '—' : new Intl.NumberFormat(dateLocale).format(value);

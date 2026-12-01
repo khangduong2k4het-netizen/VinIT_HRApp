@@ -248,7 +248,7 @@ def test_the_three_metric_queries_run_in_parallel(monkeypatch):
             state["active"] -= 1
         return []
 
-    monkeypatch.setattr(langfuse_reader, "_post_query", fake_post)
+    monkeypatch.setattr(langfuse_reader, "_query_rows", fake_post)
     payload = langfuse_reader._fetch_widgets(7)
 
     assert state["max_active"] == 3, "ba truy vấn phải cùng bay, không xếp hàng"
