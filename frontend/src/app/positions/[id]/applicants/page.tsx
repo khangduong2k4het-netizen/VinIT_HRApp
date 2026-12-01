@@ -857,6 +857,13 @@ export default function ApplicantsRankingPage() {
     if (item.matching_status === 'CV_UNREADABLE') {
       return <StatusBadge type="match-verify" label={t("CV không đọc được")} />;
     }
+    // Đang chờ quota, không phải chưa chấm. Hệ thống đã hẹn giờ chấm lại, nên
+    // nhãn "chưa có trong xếp hạng" ở trên sẽ khiến HR đi chấm tay một việc đã
+    // có người làm — và nếu HR chấm tay bằng một model khác thì đó đúng là vấn
+    // đề mà việc hoãn này sinh ra để tránh.
+    if (item.assessment_deferred) {
+      return <StatusBadge type="match-verify" label={t("Đang chờ quota AI — sẽ tự chấm lại")} />;
+    }
     if (item.has_mismatch) {
       return <StatusBadge type="match-mismatch" label={t("Có dấu hiệu miss-match")} />;
     }

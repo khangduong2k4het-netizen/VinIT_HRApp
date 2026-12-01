@@ -293,6 +293,66 @@ async def get_llm_usage_summary(current_user: dict = Depends(require_admin_role)
         db.close()
 
 
+@router.get("/ai/quota-health")
+async def get_llm_quota_health(
+    hours: int = Query(default=24, ge=1, le=720),
+    current_user: dict = Depends(require_admin_role),
+):
+    """Nhà cung cấp AI có đang hết quota không — hỏi TRƯỚC khi chấm.
+
+    Vì sao cần: đo trên production 2026-12-01, route chính trả 402 chín lần
+    trong im lặng rồi hệ thống chấm bằng model khác. Cách duy nhất phát hiện là
+    nhìn vào một hồ sơ có điểm thấp bất thường — tức là sau khi HR đã đọc nó.
+
+    Một ô đếm thì rẻ hơn nhiều so với một lần xếp hạng sai, và nó nói được câu
+    mà một hồ sơ đơn lẻ không nói được: "hệ thống đang hết quota" khác với
+    "ứng viên này yếu".
+    """
+    db = SessionLocal()
+    try:
+        # Gom theo (provider, model) chứ không chỉ theo provider: một cấu hình
+        # có nhiều route, và "route chính hết quota, route phụ còn" là tình
+        # huống mà một con số tổng sẽ che mất.
+        rows = db.execute(text("""
+            SELECT provider, model_name,
+                   count(*) FILTER (WHERE http_status = 402) AS quota_failures,
+                   count(*) FILTER (WHERE http_success) AS successes,
+                   count(*) AS attempts,
+                   max(created_at) FILTER (WHERE http_status = 402) AS last_quota_at
+            FROM app_private.llm_usage_attempts
+            WHERE created_at > NOW() - make_interval(hours => :hours)
+            GROUP BY provider, model_name
+            ORDER BY quota_failures DESC, attempts DESC
+        """), {"hours": hours}).mappings().all()
+        routes = [dict(row) for row in rows]
+
+        # Hồ sơ đang chờ quota, và hồ sơ đã chờ quá ngưỡng. Hai con số này là thứ
+        # phân biệt "hệ thống đang chờ tiền" với "hệ thống đang hỏng".
+        deferred = db.execute(text("""
+            SELECT count(*) FILTER (WHERE status = 'DEFERRED') AS waiting,
+                   count(*) FILTER (WHERE error_code = :exhausted) AS gave_up,
+                   min(deferred_until) FILTER (WHERE status = 'DEFERRED') AS next_retry_at
+            FROM app_private.operations
+            WHERE capability = 'ASSESSMENT'
+              AND (status = 'DEFERRED' OR error_code = :exhausted)
+        """), {"exhausted": "LLM_QUOTA_DEFER_EXHAUSTED"}).mappings().one()
+
+        failing = [route for route in routes if route["quota_failures"] > 0]
+        return {
+            "window_hours": hours,
+            "routes": routes,
+            # Tổng hợp một câu để giao diện khỏi phải tự suy ra từ bảng.
+            "state": "QUOTA_EXHAUSTED" if failing else "OK",
+            "failing_route_count": len(failing),
+            "deferred_operations": dict(deferred),
+            # Fallback đang tắt: hồ sơ phải chờ chứ không được chấm bằng model
+            # khác. Hiển thị để người vận hành hiểu vì sao hồ sơ nằm chờ.
+            "fallback_on_quota": settings.LLM_FALLBACK_ON_QUOTA,
+        }
+    finally:
+        db.close()
+
+
 @router.get("/ai/operations")
 async def llm_operations_dashboard(
     days: int = Query(default=30, ge=1, le=90),

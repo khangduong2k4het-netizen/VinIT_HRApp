@@ -47,6 +47,8 @@ def test_quota_exhausted_is_not_retried():
     assert _is_retryable(httpx.ConnectError("network"))
 
 
+#: Route chính + route phụ dùng MODEL KHÁC. Đây là cấu hình đã gây ra sự cố
+#: production (0.89 vs 0.30 trên cùng một CV).
 _FALLBACK_RUNTIME = {
     "config_id": "primary-id", "provider": "compatible", "model_name": "primary-model",
     "fallbacks": [{
@@ -54,13 +56,25 @@ _FALLBACK_RUNTIME = {
     }],
 }
 
+#: Hai route dùng CÙNG model, khác khoá API — đổi đường mạng, không đổi cách chấm.
+_SAME_MODEL_RUNTIME = {
+    "config_id": "primary-id", "provider": "compatible", "model_name": "primary-model",
+    "fallbacks": [{
+        "config_id": "backup-id", "provider": "compatible", "model_name": "primary-model",
+    }],
+}
+
 
 @pytest.mark.asyncio
-async def test_fallback_is_recorded_and_retryable_targets_are_reported(monkeypatch):
-    """Route chính 402 ⇒ kết quả vẫn ra, nhưng KHÔNG im lặng.
+async def test_quota_on_primary_defers_instead_of_scoring_with_another_model(monkeypatch):
+    """Route chính hết quota ⇒ dừng hẳn, KHÔNG gọi route dự phòng.
 
-    Đọc `used_fallback` là cách tầng trên biết hồ sơ này không được chấm bằng
-    route chính. Không cần suy ra từ `fallback_index > 0` ở ba nơi khác nhau.
+    Đây là thay đổi hành vi chính. Trước: 402 rồi lặng lẽ chấm bằng model khác
+    (coverage 0.89 → 0.30 trên cùng CV). Sau: báo lỗi để worker hoãn hồ sơ và tự
+    chấm lại khi quota về.
+
+    Đếm số lần gọi là cách duy nhất chứng minh điều này: nếu chỉ kiểm "có ném
+    lỗi không" thì một lần chấm bằng model phụ rồi ném lỗi sau đó vẫn xanh.
     """
     from app.services import ai_config
 
@@ -68,9 +82,73 @@ async def test_fallback_is_recorded_and_retryable_targets_are_reported(monkeypat
     calls: list[str] = []
 
     async def fake_one(self, *args, **kwargs):
-        model = ai_config.runtime_context.get().get("model_name")
-        calls.append(model)
-        if model == "primary-model":
+        calls.append(ai_config.runtime_context.get().get("model_name"))
+        if len(calls) == 1:
+            raise LLMError("LLM API error: 402", code="QUOTA_EXHAUSTED")
+        return {"ok": True}
+
+    monkeypatch.setattr(LLMClient, "_call_llm_one", fake_one)
+
+    try:
+        with pytest.raises(LLMError) as caught:
+            await LLMClient()._call_llm("sys", "user", task_name="hra.llm.criterion_matching")
+    finally:
+        ai_config.runtime_context.reset(token)
+
+    assert calls == ["primary-model"], "không được chạm tới route dự phòng"
+    assert caught.value.code == "QUOTA_EXHAUSTED"
+
+
+@pytest.mark.asyncio
+async def test_same_model_fallback_still_works_for_non_quota_errors(monkeypatch):
+    """Sập mạng của route chính thì VẪN được chuyển sang route dự phòng.
+
+    Đừng siết quá tay: một khoá API hỏng trong khi khoá dự phòng dùng đúng model
+    đó thì chấm tiếp là đúng — cùng model, nên kết quả so sánh được.
+    """
+    from app.services import ai_config
+
+    calls: list[str] = []
+    attempts = {"n": 0}
+
+    async def fake_one(self, *args, **kwargs):
+        calls.append(ai_config.runtime_context.get().get("model_name"))
+        attempts["n"] += 1
+        if attempts["n"] == 1:
+            raise LLMError("connect failed", code="PROVIDER_ERROR")
+        return {"ok": True}
+
+    monkeypatch.setattr(LLMClient, "_call_llm_one", fake_one)
+
+    metadata: dict = {}
+    token = ai_config.runtime_context.set(_SAME_MODEL_RUNTIME)
+    try:
+        result = await LLMClient()._call_llm("sys", "user", metadata_out=metadata,
+                                      task_name="hra.llm.criterion_matching")
+    finally:
+        ai_config.runtime_context.reset(token)
+
+    assert result == {"ok": True}
+    assert calls == ["primary-model", "primary-model"], "cùng model, hai khoá"
+    assert metadata["used_fallback"] is True
+    assert metadata["failed_routes"][0]["code"] == "PROVIDER_ERROR"
+
+
+@pytest.mark.asyncio
+async def test_operator_can_opt_in_to_quota_fallback(monkeypatch):
+    """Cơ sở tự vận hành có nhiều khoá cùng model vẫn bật được đường cũ.
+
+    Mặc định tắt, nhưng không phải bị cấm: đó là quyết định của người vận hành,
+    và nó phải hiện ra ở `used_fallback` khi bật.
+    """
+    from app.core.config import settings
+    from app.services import ai_config
+
+    monkeypatch.setattr(settings, "LLM_ALLOW_MODEL_SWITCH", True)
+    token = ai_config.runtime_context.set(_FALLBACK_RUNTIME)
+
+    async def fake_one(self, *args, **kwargs):
+        if ai_config.runtime_context.get().get("model_name") == "primary-model":
             raise LLMError("LLM API error: 402", code="QUOTA_EXHAUSTED")
         return {"ok": True}
 
@@ -78,19 +156,14 @@ async def test_fallback_is_recorded_and_retryable_targets_are_reported(monkeypat
 
     metadata: dict = {}
     try:
-        result = await LLMClient()._call_llm("sys", "user", metadata_out=metadata)
+        result = await LLMClient()._call_llm("sys", "user", metadata_out=metadata,
+                                      task_name="hra.llm.criterion_matching")
     finally:
         ai_config.runtime_context.reset(token)
 
     assert result == {"ok": True}
-    assert calls == ["primary-model", "free-model"], "chỉ thử route dự phòng một lần"
     assert metadata["used_fallback"] is True
-    assert metadata["actual_model"] == "free-model"
-    assert metadata["fallback_index"] == 1
-    failed = metadata["failed_routes"]
-    assert len(failed) == 1
-    assert failed[0]["code"] == "QUOTA_EXHAUSTED"
-    assert failed[0]["model_name"] == "primary-model"
+    assert metadata["failed_routes"][0]["code"] == "QUOTA_EXHAUSTED"
 
 
 @pytest.mark.asyncio
@@ -107,10 +180,74 @@ async def test_no_fallback_flag_when_the_primary_succeeds(monkeypatch):
 
     metadata: dict = {}
     try:
-        await LLMClient()._call_llm("sys", "user", metadata_out=metadata)
+        await LLMClient()._call_llm("sys", "user", metadata_out=metadata,
+                                      task_name="hra.llm.criterion_matching")
     finally:
         ai_config.runtime_context.reset(token)
 
     assert metadata["used_fallback"] is False
     assert metadata["fallback_index"] == 0
     assert metadata["failed_routes"] == []
+
+
+# ---------------------------------------------------------------------------
+# Bất biến rộng hơn quota: KHÔNG BAO GIỜ chấm điểm bằng model khác.
+#
+# Chặn riêng 402 là chưa đủ. Route chính sập vì 500, timeout hay khoá API hỏng
+# cũng rơi vào cùng đoạn mã, và đường cũ vẫn chấm tiếp bằng model phụ — sinh ra
+# đúng con số không so sánh được mà 402 đã sinh ra. Bất biến phải nói về *model*,
+# không phải về *mã lỗi*.
+# ---------------------------------------------------------------------------
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error_code", [
+    "PROVIDER_ERROR", "REQUEST_REJECTED", "QUOTA_EXHAUSTED", "RATE_LIMITED", None,
+])
+async def test_any_primary_failure_refuses_to_score_with_another_model(monkeypatch, error_code):
+    from app.services import ai_config
+
+    calls: list[str] = []
+
+    async def fake_one(self, *args, **kwargs):
+        calls.append(ai_config.runtime_context.get().get("model_name"))
+        raise LLMError("primary down", code=error_code)
+
+    monkeypatch.setattr(LLMClient, "_call_llm_one", fake_one)
+    token = ai_config.runtime_context.set(_FALLBACK_RUNTIME)
+    try:
+        with pytest.raises(LLMError) as caught:
+            await LLMClient()._call_llm("sys", "user", task_name="hra.llm.criterion_matching")
+    finally:
+        ai_config.runtime_context.reset(token)
+
+    assert calls == ["primary-model"], f"đã chấm bằng model khác ({error_code})"
+    # Mã lỗi GỐC phải đi lên: tầng trên cần phân biệt "chờ được" với "hỏng thật".
+    assert caught.value.code == error_code
+
+
+@pytest.mark.asyncio
+async def test_other_tasks_still_use_fallbacks_when_the_model_differs(monkeypatch):
+    """Sinh tiêu chí từ JD thì vẫn được đổi model — đó là đánh đổi có chủ đích.
+
+    Kết quả của tác vụ đó được người đọc lại trước khi có hiệu lực, nên một kết
+    quả từ model khác là chấp nhận được; một điểm số thì không.
+    """
+    from app.services import ai_config
+
+    calls: list[str] = []
+
+    async def fake_one(self, *args, **kwargs):
+        model = ai_config.runtime_context.get().get("model_name")
+        calls.append(model)
+        if model == "primary-model":
+            raise LLMError("down", code="PROVIDER_ERROR")
+        return {"ok": True}
+
+    monkeypatch.setattr(LLMClient, "_call_llm_one", fake_one)
+    token = ai_config.runtime_context.set(_FALLBACK_RUNTIME)
+    try:
+        result = await LLMClient()._call_llm("sys", "user", task_name="hra.llm.criteria_extraction")
+    finally:
+        ai_config.runtime_context.reset(token)
+
+    assert result == {"ok": True}
+    assert calls == ["primary-model", "free-model"]

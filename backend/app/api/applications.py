@@ -347,7 +347,14 @@ async def list_applications(
                    row_to_json(latest) AS latest_assessment,
                    EXISTS (SELECT 1 FROM app_private.duplicate_signals ds
                            WHERE ds.position_id = a.position_id AND ds.review_status = 'PENDING'
-                             AND (ds.application_id_1 = a.application_id OR ds.application_id_2 = a.application_id)) AS has_duplicate_warning
+                             AND (ds.application_id_1 = a.application_id OR ds.application_id_2 = a.application_id)) AS has_duplicate_warning,
+                   -- Hồ sơ đang chờ quota. Không thể suy ra từ `latest_assessment`:
+                   -- lateral đó chỉ lấy dòng COMPLETED, nên một hồ sơ bị hoãn vì hết
+                   -- quota trông y hệt hồ sơ chưa ai chấm. Khác biệt này quan trọng
+                   -- với người đọc: "chưa chấm" là việc phải làm, "đang chờ" là việc
+                   -- hệ thống tự làm.
+                   EXISTS (SELECT 1 FROM app_private.assessment_runs ar_d
+                           WHERE ar_d.application_id = a.application_id AND ar_d.status = 'DEFERRED') AS assessment_deferred
             FROM app_private.applications a
             LEFT JOIN app_private.application_identities i ON i.application_id = a.application_id
             LEFT JOIN app_private.user_profiles au ON au.user_id = a.assigned_to

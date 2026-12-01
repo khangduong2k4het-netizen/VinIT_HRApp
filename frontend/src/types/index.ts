@@ -299,6 +299,14 @@ export interface RankingItem {
   criterion_results?: RankingCriterionResult[];
   file_processing_status?: 'COMPLETED' | 'PROCESSING' | 'NEEDS_HR_REVIEW' | 'UNKNOWN';
   file_error?: string;
+  /**
+   * Hồ sơ đang chờ quota nhà cung cấp AI; hệ thống sẽ tự chấm lại.
+   *
+   * Khác "chưa chấm": chưa chấm là việc phải làm, đang chờ là việc hệ thống tự
+   * làm. Không có cờ này thì hai tình huống trông giống hệt nhau và HR sẽ đi
+   * chấm tay một hồ sơ mà hệ thống đã hẹn giờ chấm lại.
+   */
+  assessment_deferred?: boolean;
   has_duplicate_warning?: boolean;
   is_shortlisted?: boolean;
   application_status?: string;
@@ -409,6 +417,8 @@ export interface ApplicationWithAssessment {
     phone?: string;
   };
   latest_assessment?: AssessmentDetail | null;
+  /** Hồ sơ đang chờ quota AI; hệ thống sẽ tự chấm lại. Xem `RankingItem`. */
+  assessment_deferred?: boolean;
   file_processing_status?: 'COMPLETED' | 'PROCESSING' | 'NEEDS_HR_REVIEW' | 'UNKNOWN';
   file_error?: string | null;
   has_duplicate_warning?: boolean;

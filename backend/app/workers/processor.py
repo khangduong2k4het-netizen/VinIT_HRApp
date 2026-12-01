@@ -25,6 +25,7 @@ from app.db.database import SessionLocal, engine
 from app.services import langfuse_observability as observability
 from app.services.llm_usage import usage_link_context
 from app.services.absence_check import apply_absence_rule
+from app.services import consistency, quota_deferral
 from app.services.ai_config import (
     get_active_runtime,
     runtime_context,
@@ -229,6 +230,51 @@ class ProcessingWorker:
             finally:
                 db.close()
 
+    def _defer_operation(self, operation_id: str, db) -> None:
+        """Đánh dấu thao tác đang chờ quota và hẹn giờ thử lại.
+
+        Ghi cả hai bảng: `operations` (để hàng đợi biết khi nào quét lại) và
+        `assessment_runs` (để HR nhìn hồ sơ thấy đúng lý do thay vì một ô trống
+        không giải thích). Thiếu vế thứ hai thì hồ sơ nằm im không ai hiểu vì sao.
+        """
+        row = db.execute(text("""
+            SELECT attempt_count FROM app_private.operations WHERE operation_id = :id
+        """), {"id": operation_id}).first()
+        attempt = int((row or (0,))[0] or 0)
+        if not quota_deferral.should_defer(attempt):
+            # Đã chờ quá ngưỡng: dừng tự động. Một sự cố quota kéo dài phải
+            # dừng ở đâu đó, và "cần người xem" là câu trả lời trung thực hơn
+            # "đang chờ" sau nhiều giờ.
+            db.execute(text("""
+                UPDATE app_private.operations
+                SET status = 'FAILED', error_code = :code, error_message = :message,
+                    deferred_until = NULL, completed_at = NOW()
+                WHERE operation_id = :id
+            """), {"id": operation_id, "code": quota_deferral.QUOTA_DEFER_EXHAUSTED_CODE,
+                    "message": quota_deferral.exhausted_message()})
+            db.execute(text("""
+                UPDATE app_private.assessment_runs
+                SET status = 'FAILED', completed_at = NOW()
+                WHERE operation_id = :id AND status IN ('PENDING', 'PROCESSING', 'DEFERRED')
+            """), {"id": operation_id})
+            return
+
+        retry_at = quota_deferral.defer_until(attempt)
+        db.execute(text("""
+            UPDATE app_private.operations
+            SET status = 'DEFERRED', error_code = :code, error_message = :message,
+                deferred_until = :retry_at, completed_at = NULL, worker_token = NULL
+            WHERE operation_id = :id
+        """), {"id": operation_id, "code": quota_deferral.QUOTA_DEFER_CODE,
+                "message": quota_deferral.deferral_message(attempt), "retry_at": retry_at})
+        # Hồ sơ trong thao tác này chưa được chấm. Đánh dấu DEFERRED (không phải
+        # FAILED) để bảng xếp hạng không cộng chúng vào "cần người can thiệp".
+        db.execute(text("""
+            UPDATE app_private.assessment_runs
+            SET status = 'DEFERRED', completed_at = NULL
+            WHERE operation_id = :id AND status IN ('PENDING', 'PROCESSING')
+        """), {"id": operation_id})
+
     def _process_pending_operations(self):
         """Claim one pending or abandoned operation without stealing live work.
 
@@ -258,7 +304,11 @@ class ProcessingWorker:
             rows = db.execute(text(f"""
                 SELECT operation_id, capability, status, ai_config_id, ai_config_snapshot, created_at
                 FROM app_private.operations
-                WHERE status IN ('PENDING', 'PROCESSING')
+                WHERE (status IN ('PENDING', 'PROCESSING')
+                       -- DEFERRED chỉ được nhặt lại khi đã tới hạn. Không có
+                       -- điều kiện này thì nhà cung cấp đang từ chối ta sẽ bị
+                       -- hỏi lại ngay lập tức, thành vòng lặp nóng.
+                       OR (status = 'DEFERRED' AND deferred_until <= NOW()))
                   AND capability IN ('CV_PROCESSING', 'ASSESSMENT', 'RANKING')
                   {cursor_filter}
                 ORDER BY created_at, operation_id
@@ -395,13 +445,23 @@ class ProcessingWorker:
             except Exception as exc:
                 if operation_observation is not None:
                     operation_observation.update(
-                        output={"status": "FAILED"}, level="ERROR", status_message=type(exc).__name__)
+                        output={"status": "DEFERRED" if quota_deferral.is_deferrable(exc) else "FAILED"},
+                        level="WARNING" if quota_deferral.is_deferrable(exc) else "ERROR",
+                        status_message=type(exc).__name__)
                 logger.error("Operation failed", operation_id=operation_id, error_type=type(exc).__name__)
                 db.rollback()
                 # A connection may have been replaced after the original error.
                 # Refuse even the failure write when this worker is no longer owner.
                 try:
                     db.assert_ownership()
+                    # Hết quota không phải hỏng. Đánh dấu DEFERRED kèm mốc thử
+                    # lại, thay vì FAILED — nếu không, một sự cố quota kéo dài
+                    # hiện ra y như hệ thống hỏng, và chỉ số "hồ sơ cần người
+                    # can thiệp" mất hết ý nghĩa.
+                    if quota_deferral.is_deferrable(exc):
+                        self._defer_operation(operation_id, db)
+                        db.commit()
+                        return
                     if capability == "CV_PROCESSING":
                         db.execute(text("""
                             UPDATE app_private.application_documents d
@@ -1447,6 +1507,16 @@ class ProcessingWorker:
                     """), {"fingerprint": assessment_fingerprint}).scalar_one_or_none()
                     if existing_assessment:
                         continue
+                    # Dòng DEFERRED cũ của cùng hồ sơ, cùng ngữ cảnh chấm: đây là
+                    # dấu vết của lần chờ trước, không phải một lần chấm. Giữ lại
+                    # thì mỗi vòng chờ để lại thêm một dòng và bảng dần đầy các
+                    # dòng trùng nhau — nhưng không được xoá, chỉ đánh dấu: nó là
+                    # bằng chứng cho "vì sao hồ sơ này chậm" vài tháng sau.
+                    db.execute(text("""
+                        UPDATE app_private.assessment_runs
+                        SET status = 'SUPERSEDED'
+                        WHERE assessment_fingerprint = :fingerprint AND status = 'DEFERRED'
+                    """), {"fingerprint": assessment_fingerprint})
                     provider_snapshot = {
                         "runtime": runtime_public,
                         "provider_returned_model": None,
@@ -1524,6 +1594,9 @@ class ProcessingWorker:
                         and str(criterion.get("criterion_id")) not in human_decided_ids
                     ]
                     provider_metadata: dict = {}
+                    #: Các vòng chấm thêm cho phép bỏ phiếu đa số. Rỗng nghĩa là
+                    #: không bật, hoặc hồ sơ chưa vào nhóm sắp được quyết định.
+                    consistency_rounds: list[list[dict]] = []
                     prompt_version = settings.MATCHING_PROMPT_VERSION
                     fallback_chunks = deterministic_result.get("fallback_chunks", {})
                     if unresolved_criteria:
@@ -1574,6 +1647,65 @@ class ProcessingWorker:
                     # chính) và 0.30 (model miễn phí dự phòng). Không lưu thì
                     # người đọc một hồ sơ điểm thấp không có cách nào phân biệt
                     # "CV yếu" với "model đang hết quota".
+                    # ------------------------------------------------------------------
+                    # Chấm thêm hai lần rồi lấy đa số, cho hồ sơ sắp được quyết định.
+                    #
+                    # Đo trên production: cùng CV, cùng rubric, hai lần chấm cùng model
+                    # vẫn lệch ở tiêu chí Testing (MATCH 80 → UNCLEAR). Với model xác
+                    # suất, chấm một lần nghĩa là kết quả phụ thuộc vào lần chấm.
+                    #
+                    # Điều kiện "sắp được quyết định" xét trên bảng xếp hạng HIỆN TẠI
+                    # (trước lần chấm lại này) — hồ sơ đã có hạng cũ từ lần chấm trước.
+                    # Không có hạng nghĩa là chưa ai đọc điểm, nên chưa đáng trả gấp ba.
+                    # ------------------------------------------------------------------
+                    if (settings.SELF_CONSISTENCY_ENABLED and raw_findings
+                            and settings.SELF_CONSISTENCY_TOP_N > 0):
+                        # Bảng thật lưu hạng là `ranking_items` (mỗi lần xếp hạng
+                        # ghi một hàng). Đọc hàng mới nhất của hồ sơ trong vị trí
+                        # này — `matching_rankings` không tồn tại.
+                        existing_rank = db.execute(text("""
+                            SELECT ri.rank_number
+                            FROM app_private.ranking_items ri
+                            JOIN app_private.ranking_runs rr ON rr.ranking_run_id = ri.ranking_run_id
+                            WHERE ri.application_id = :application_id
+                              AND ri.position_id = :position_id
+                            ORDER BY rr.created_at DESC LIMIT 1
+                        """), {"application_id": str(application_id),
+                                "position_id": str(position_id)}).scalar()
+                        if consistency.should_use_consistency(
+                                rank_position=existing_rank,
+                                threshold=settings.SELF_CONSISTENCY_TOP_N):
+                            for extra_round in (2, 3):
+                                try:
+                                    extra = loop.run_until_complete(
+                                        llm_client.match_criterion_evidence(
+                                            cv_text=cv_text, candidate_profile=candidate_profile,
+                                            rubric=unresolved_criteria,
+                                            candidate_identifier=application_id,
+                                            rubric_version=criteria_version_id,
+                                            candidate_chunks=fallback_chunks))
+                                    if isinstance(extra, dict):
+                                        extra_metadata = extra.pop("_provider_metadata", {}) or {}
+                                        if extra_metadata.get("used_fallback"):
+                                            # Một vòng chấm bằng model khác thì cả
+                                            # phép bỏ phiếu mất nghĩa: đang so hai
+                                            # cách chấm khác nhau, không phải hai
+                                            # lần chấm cùng cách.
+                                            logger.warning(
+                                                "self-consistency abandoned: fallback route used",
+                                                application_id=str(application_id),
+                                                round=extra_round)
+                                            break
+                                        consistency_rounds.append(extra.get("findings", []))
+                                except Exception as exc:
+                                    # Thiếu một phiếu vẫn bỏ phiếu được với số còn
+                                    # lại; hỏng cả lần chấm vì vòng phụ thì không.
+                                    logger.warning(
+                                        "self-consistency round failed",
+                                        application_id=str(application_id),
+                                        round=extra_round,
+                                        error_type=type(exc).__name__)
+                                    break
                     if provider_snapshot.get("used_fallback"):
                         provider_snapshot["fallback_used"] = True
                         logger.warning(
@@ -1599,6 +1731,24 @@ class ProcessingWorker:
                             "criterion_count": len(criteria_items),
                         },
                     ))
+                    # Bỏ phiếu đa số trên kết luận THÔ, trước khi xác minh trích
+                    # dẫn. Một kết luận đạt mà cả ba lần chấm đều không dẫn được
+                    # câu nào có thật trong CV thì vẫn bị hạ ở bước dưới — thứ tự
+                    # này giữ nguyên lớp gia cố cũ, chỉ đổi nguồn của kết luận.
+                    if consistency_rounds:
+                        raw_findings, consensus_disputes = consistency.merge_attempts(
+                            [raw_findings, *consistency_rounds])
+                        provider_snapshot["consistency"] = {
+                            "rounds": 1 + len(consistency_rounds),
+                            "disputed": consensus_disputes,
+                        }
+                        logger.info(
+                            "self-consistency applied",
+                            application_id=str(application_id),
+                            rounds=1 + len(consistency_rounds),
+                            disputed=len(consensus_disputes),
+                        )
+
                     validated = []
                     for finding in matching_engine.canonicalize_findings(
                             criteria_items, raw_findings):
@@ -1744,6 +1894,89 @@ class ProcessingWorker:
                                     "criteria": absence_overrides,
                                 }, ensure_ascii=False, default=str),
                             })
+                        # ------------------------------------------------------------------
+                        # Chấm lại tiêu chí mà lý do nói ngược lại kết luận.
+                        #
+                        # Đo trên production 2026-12-01: ba tiêu chí có lý do kiểu
+                        # "The CV explicitly shows SQL work" nhưng outcome UNCLEAR.
+                        # UNCLEAR bị loại khỏi cả tử số lẫn mẫu số, nên một tiêu chí
+                        # thật ra ĐẠT lại làm điểm và độ phủ cùng tụt.
+                        #
+                        # Gắn cờ là chưa đủ: cờ đó sẽ không ai đọc, và tiêu chí vẫn
+                        # mất điểm. Ở đây hỏi lại đúng một lần, gửi kèm lý do cũ để mô
+                        # hình thấy chỗ nó tự mâu thuẫn.
+                        #
+                        # Đúng MỘT lần, có chủ ý: chấm lại nhiều vòng là cách biến
+                        # một model hay đổi ý thành một model hay đổi ý đắt tiền hơn.
+                        # Nếu vẫn mâu thuẫn sau một lần thì đó là việc của người.
+                        # ------------------------------------------------------------------
+                        retry_ids = [
+                            str(item.get("criterion_id")) for item in validated
+                            if item.get("requires_retry") and item.get("criterion_id")
+                        ]
+                        if retry_ids:
+                            retry_rubric = [
+                                criterion for criterion in criteria_items
+                                if str(criterion.get("criterion_id")) in set(retry_ids)
+                            ]
+                            prior = {
+                                str(item["criterion_id"]): str(item.get("reasoning") or "")
+                                for item in validated if item.get("criterion_id") in set(retry_ids)
+                            }
+                            try:
+                                retry_findings = loop.run_until_complete(
+                                    llm_client.match_criterion_evidence(
+                                        cv_text=cv_text, candidate_profile=candidate_profile,
+                                        rubric=retry_rubric,
+                                        candidate_identifier=application_id,
+                                        rubric_version=criteria_version_id,
+                                        candidate_chunks={
+                                            key: value for key, value in (fallback_chunks or {}).items()
+                                            if key in set(retry_ids)
+                                        },
+                                        prior_attempt=prior))
+                                if isinstance(retry_findings, dict):
+                                    retry_metadata = retry_findings.pop("_provider_metadata", {}) or {}
+                                    provider_snapshot.update(retry_metadata)
+                                    redone = {
+                                        str(item.get("criterion_id")): item
+                                        for item in retry_findings.get("findings", [])
+                                        if isinstance(item, dict) and item.get("criterion_id")
+                                    }
+                                    # Chỉ nhận kết quả chấm lại khi nó khác đi. Nếu mô
+                                    # hình vẫn trả đúng cặp cũ thì giữ nguyên finding
+                                    # ban đầu — nạp lại bản sao chỉ làm log khó đọc.
+                                    replaced = 0
+                                    merged: list[dict] = []
+                                    for item in validated:
+                                        cid = str(item.get("criterion_id") or "")
+                                        replacement = redone.get(cid)
+                                        if replacement and str(item.get("outcome")).upper() != str(
+                                                replacement.get("outcome")).upper():
+                                            replacement.pop("requires_retry", None)
+                                            replacement["criterion_recheck"] = {
+                                                "previous_outcome": item.get("outcome"),
+                                                "previous_reasoning": str(item.get("reasoning") or "")[:300],
+                                            }
+                                            merged.append(replacement)
+                                            replaced += 1
+                                        else:
+                                            merged.append(item)
+                                    validated = merged
+                                    logger.info(
+                                        "contradictory criteria re-scored once",
+                                        application_id=str(application_id),
+                                        retried=len(retry_ids), changed=replaced,
+                                    )
+                            except Exception as exc:
+                                # Chấm lại là cải thiện, không phải điều kiện để có
+                                # kết quả. Hết quota ở đây không được làm hỏng cả lần
+                                # chấm — finding cũ vẫn dùng được, chỉ là còn cờ.
+                                logger.warning(
+                                    "retry of contradictory criteria failed",
+                                    application_id=str(application_id),
+                                    error_type=type(exc).__name__)
+
                         scoring_diagnostics: dict = {}
                         score, coverage, match_status, results, needs_verification = matching_engine.calculate_assessment_scores(
                             criteria_items, validated, group_weights=group_weights,
@@ -1909,17 +2142,28 @@ class ProcessingWorker:
                     db.rollback()
                     raise
                 except Exception as e:
+                    quota_hit = quota_deferral.is_deferrable(e)
                     if assessment_observation is not None:
                         assessment_observation.update(
-                            output={"status": "FAILED"}, level="ERROR", status_message=type(e).__name__)
+                            output={"status": "DEFERRED" if quota_hit else "FAILED"},
+                            level="WARNING" if quota_hit else "ERROR",
+                            status_message=type(e).__name__)
                     db.rollback()
-                    failed_count += 1
-                    logger.error("Assessment failed for application", application_id=application_id, error_type=type(e).__name__)
+                    if not quota_hit:
+                        failed_count += 1
+                    logger.error("Assessment failed for application", application_id=application_id,
+                                 error_type=type(e).__name__)
                     if assessment_id:
+                        # Hết quota ⇒ DEFERRED, không phải FAILED: hồ sơ chưa
+                        # được chấm chứ không phải chấm hỏng, và nó sẽ được chấm
+                        # lại. Đánh FAILED ở đây sẽ khiến lần chạy sau coi hồ sơ
+                        # là "đã hỏng" và bỏ qua.
                         db.execute(text("""
-                            UPDATE app_private.assessment_runs SET status = 'FAILED', completed_at = NOW()
+                            UPDATE app_private.assessment_runs
+                            SET status = :status, completed_at = CASE WHEN :status = 'FAILED' THEN NOW() ELSE NULL END
                             WHERE assessment_id = :assessment_id
-                        """), {"assessment_id": assessment_id})
+                        """), {"assessment_id": assessment_id,
+                                "status": "DEFERRED" if quota_hit else "FAILED"})
                         db.commit()
                 finally:
                     if verification_stack is not None:

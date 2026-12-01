@@ -93,6 +93,59 @@ class Settings(BaseSettings):
     # endpoints reject this response format, so it stays off by default and
     # client-side validation remains the fallback.
     LLM_STRICT_JSON_SCHEMA: bool = False
+    #: Khi route chính hết quota, có được chấm bằng model dự phòng không.
+    #:
+    #: Mặc định KHÔNG. Đo trên production: cùng một CV, model chính ra độ phủ
+    #: 0.89 và model dự phòng ra 0.30 — không phải vì ứng viên khác đi, mà vì
+    #: hai model thận trọng khác nhau. Một kết quả như vậy không so sánh được
+    #: với phần còn lại của bảng xếp hạng, nên dù có gắn cờ cảnh báo thì nó vẫn
+    #: là một con số sai nằm cạnh những con số đúng.
+    #:
+    #: Tắt đường này thì hồ sơ được hoãn (DEFERRED) và tự chấm lại khi quota về
+    #: — chậm hơn, nhưng không sinh ra kết quả phải bỏ đi.
+    #:
+    #: Bật lên (`true`) chỉ nên làm khi các route dự phòng dùng **cùng model**
+    #: (ví dụ hai khoá API của cùng một nhà cung cấp). Đổi nhà cung cấp là đổi
+    #: cách chấm, không phải đổi đường mạng.
+    #: Có cho phép một lần chấm chạy tiếp trên route dùng **model khác** không.
+    #:
+    #: Mặc định KHÔNG, và đây là bất biến quan trọng hơn cả chuyện quota: đo trên
+    #: production, cùng một CV cho ra độ phủ 0.89 ở model chính và 0.30 ở model
+    #: dự phòng. Hai model thận trọng khác nhau, nên kết quả không so sánh được
+    #: với phần còn lại của bảng xếp hạng — gắn cờ cảnh báo không sửa được điều
+    #: đó, nó chỉ dán nhãn lên một con số sai.
+    #:
+    #: Route dự phòng dùng ĐÚNG model chính (ví dụ hai khoá API của cùng một nhà
+    #: cung cấp) vẫn được phép tự động — đó là đổi đường mạng, không phải đổi
+    #: cách chấm.
+    #:
+    #: Bật `true` chỉ để chấp nhận đánh đổi: có kết quả ngay, biết là nó không
+    #: cùng thước đo, và phải chấm lại.
+    LLM_ALLOW_MODEL_SWITCH: bool = False
+    #: Giữ cho tương thích với cấu hình cũ; `LLM_ALLOW_MODEL_SWITCH` mới là cờ
+    #: quyết định. Đặt `true` ở đây cũng tương đương bật đổi model khi hết quota.
+    LLM_FALLBACK_ON_QUOTA: bool = False
+    #: Số lần thử lại một tác vụ bị hoãn vì hết quota, tính từ lần đầu tiên.
+    #: Sau ngưỡng này hồ sơ chuyển sang trạng thái cần người xem, để một sự cố
+    #: quota kéo dài không âm thầm giữ hồ sơ trong hàng đợi mãi mãi.
+    LLM_QUOTA_DEFER_MAX_ATTEMPTS: int = 8
+    #: Thời gian chờ trước lần thử lại thứ n, tính bằng phút, theo cấp số nhân.
+    #: Lần 1 chờ 2 phút, lần 2 chờ 4, lần 3 chờ 8… tối đa
+    #: `LLM_QUOTA_DEFER_MAX_MINUTES`.
+    LLM_QUOTA_DEFER_BASE_MINUTES: int = 2
+    LLM_QUOTA_DEFER_MAX_MINUTES: int = 120
+    #: Chấm 3 lần rồi lấy đa số, cho những hồ sơ đứng đầu bảng xếp hạng.
+    #:
+    #: Đo trên production: cùng một CV, cùng rubric, hai lần chấm cùng model vẫn
+    #: cho kết luận khác nhau ở tiêu chí Testing. Với model xác suất, "chấm một
+    #: lần rồi tin" nghĩa là kết quả phụ thuộc vào lần chấm, không phụ thuộc vào
+    #: ứng viên.
+    #:
+    #: Tắt mặc định vì đắt gấp ba, và phần lớn hồ sơ bị loại ở vòng đầu — không
+    #: ai đọc kết quả ba lần chấm của chúng. Bật `SELF_CONSISTENCY_TOP_N` để chỉ
+    #: trả giá cho nhóm sắp được quyết định.
+    SELF_CONSISTENCY_ENABLED: bool = False
+    SELF_CONSISTENCY_TOP_N: int = 20
 
     # Matching/Scoring. Bump these versions whenever prompt, scoring or rule
     # behaviour changes; assessment fingerprints include them so old results

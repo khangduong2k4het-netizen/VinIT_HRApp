@@ -1436,6 +1436,15 @@ function scoreForOutcome(outcome: string): number | null {
           chính hết quota và hệ thống lặng lẽ chuyển sang model dự phòng, độ phủ
           tụt chính là hậu quả — nói "độ phủ thấp" mà không nói vì sao thì người
           đọc sẽ quy cho ứng viên. */}
+      {/* Hồ sơ đang chờ quota: nói rõ hệ thống đang làm gì, để HR không đi chấm
+          tay một việc đã hẹn giờ — chấm tay bằng model khác chính là vấn đề mà
+          việc hoãn này sinh ra để tránh. */}
+      {application.assessment_deferred && !assessment && (
+        <Alert severity="info" sx={{ mb: 2 }} data-testid="assessment-deferred-alert">
+          {t("Nhà cung cấp AI đang hết quota nên hồ sơ này chưa được chấm. Hệ thống sẽ tự chấm lại khi quota trở lại. Không cần làm gì — và đừng chấm tay bằng một model khác, vì kết quả đó sẽ không so sánh được với phần còn lại của bảng xếp hạng.")}
+        </Alert>
+      )}
+
       {assessment?.fallback_used && (
         <Alert severity="warning" sx={{ mb: 2 }} data-testid="fallback-scoring-alert">
           {t("Hồ sơ này được chấm bằng model dự phòng vì model chính lỗi hoặc hết quota. Kết quả không so sánh được với hồ sơ chấm bằng model chính — độ phủ và điểm thường thấp hơn, có khi chỉ vì model dự phòng thận trọng hơn chứ không phải ứng viên yếu hơn. Hãy chấm lại khi model chính hoạt động trở lại trước khi dùng kết quả này để loại ứng viên.")}

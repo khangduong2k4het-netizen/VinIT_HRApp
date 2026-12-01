@@ -518,6 +518,50 @@ class LLMClient:
                 return result
             except (LLMError, httpx.HTTPError) as exc:
                 logger.warning("LLM route failed", fallback_index=index, error_type=type(exc).__name__)
+                # ------------------------------------------------------------------
+                # BẤT BIẾN: một hồ sơ không bao giờ được chấm bằng MODEL KHÁC model
+                # đã cấu hình làm route chính.
+                #
+                # Đo trên production 2026-12-01, cùng một CV: route chính ra độ phủ
+                # 0.89, route dự phòng (model khác hẳn) ra 0.30. Đó không phải "ứng
+                # viên yếu hơn" — đó là hai model thận trọng khác nhau.
+                #
+                # Chặn riêng lỗi 402 là chưa đủ: route chính sập vì 500, timeout
+                # hay khoá API hỏng cũng rơi vào đây, và đường cũ vẫn chấm bằng
+                # model phụ. Bất biến phải nói về **model**, không phải về mã lỗi.
+                #
+                # Ngoại lệ duy nhất, do người vận hành bật: route phụ dùng ĐÚNG
+                # model đó (hai khoá API của cùng một nhà cung cấp). Lúc đó kết quả
+                # vẫn so sánh được, nên chấm tiếp là đúng.
+                # ------------------------------------------------------------------
+                #
+                # Phạm vi: CHỈ tác vụ chấm điểm. Sinh tiêu chí từ JD hay bóc tách
+                # hồ sơ cũng dùng fallback, nhưng kết quả của chúng được người
+                # đọc lại trước khi có hiệu lực — đổi model ở đó là đánh đổi hợp
+                # lý. Ở đây thì không: điểm đi thẳng vào bảng xếp hạng.
+                next_route = routes[index + 1] if index + 1 < len(routes) else None
+                same_model = next_route is not None and (
+                    next_route.get("model_name") == routes[0].get("model_name"))
+                if (task_name == "hra.llm.criterion_matching" and next_route is not None
+                        and not same_model and not settings.LLM_ALLOW_MODEL_SWITCH):
+                    #: Giữ mã lỗi gốc để tầng trên phân biệt "chờ được" (hết quota)
+                    #: với "hỏng thật" (500, khoá sai). Cùng một câu chung sẽ làm
+                    #: mất đúng thông tin mà `quota_deferral` cần để quyết định có
+                    #: nên hẹn giờ chấm lại hay đẩy cho người.
+                    #: Giữ mã lỗi GỐC, không thay bằng mã riêng của quyết định
+                    #: này. Hai thông tin khác nhau và tầng trên cần cả hai:
+                    #:
+                    #:   * mã gốc nói "vì sao" — hết quota (chờ được) hay sập
+                    #:     mạng (không chờ được, phải sửa);
+                    #:   * việc ném lỗi ở đây, thay vì chấm tiếp, nói "đã từ chối
+                    #:     đổi model".
+                    #:
+                    #: Gộp chúng thành một mã sẽ khiến một sự cố quota kéo dài
+                    #: trông giống một lỗi cấu hình, và `quota_deferral` mất đúng
+                    #: thứ nó cần để quyết định hẹn giờ hay đẩy cho người.
+                    raise LLMError(
+                        "Refusing to score with a different model",
+                        code=getattr(exc, "code", None)) from None
                 if metadata_out is not None:
                     failed_routes.append({
                         "fallback_index": index,
@@ -989,7 +1033,8 @@ RULES:
         rubric: list[dict[str, Any]],
         candidate_identifier: str,
         rubric_version: str,
-        candidate_chunks: dict[str, list[dict[str, Any]]] | list[dict[str, Any]] | None = None
+        candidate_chunks: dict[str, list[dict[str, Any]]] | list[dict[str, Any]] | None = None,
+        prior_attempt: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         """Task AIC-03: Match each criterion with evidence from supplied chunks.
 
@@ -1029,6 +1074,15 @@ EVALUATION RULES:
    go to a human — so never set it as a comment on your own uncertainty there.
    A rubric where most criteria are `true` is one a recruiter will stop reading,
    so reserve `true` for the criteria where being wrong would matter.
+9. `untrusted_prior_attempts` maps a criterion_id to the reasoning you produced
+   in an earlier attempt for that same criterion, alongside the outcome you gave.
+   That pair was self-contradictory: the reasoning asserted the CV contains the
+   evidence ("explicitly shows", "is evidenced", ...) while the outcome was
+   UNCLEAR. Re-read the CV for those criteria and decide again. If the evidence
+   is there, assign MATCH with the verbatim quote that proves it. If it is not,
+   say so plainly in the reasoning and keep UNCLEAR. Do not repeat the earlier
+   reasoning verbatim, and do not treat this note as evidence that a match
+   exists — it only tells you which criteria to look at again.
 """
 
         # Preserve criterion names, which are job requirements rather than a
@@ -1048,6 +1102,13 @@ EVALUATION RULES:
             "untrusted_rubric": safe_rubric,
             "untrusted_profile": redact_professional_profile(candidate_profile),
         }
+        if prior_attempt:
+            # Không phải bằng chứng, chỉ là danh sách "nhìn lại chỗ này". Chặn
+            # độ dài để một lý do dài bất thường không chiếm hết ngân sách
+            # token của phần bằng chứng thật.
+            prompt_payload["untrusted_prior_attempts"] = {
+                str(key): str(value)[:600] for key, value in prior_attempt.items()
+            }
         if candidate_chunks is not None:
             if isinstance(candidate_chunks, dict):
                 chunk_map = candidate_chunks
