@@ -288,6 +288,10 @@ export const adminApi = {
   // Số tổng hợp chất lượng AI đọc từ Langfuse (chỉ đọc, Admin-only).
   getAiObservabilitySummary: (params: { days: number }) => apiClient.get('/admin/ai-observability/summary', { params }),
   getAiObservabilityAssessments: (params: { days: number; limit?: number }) => apiClient.get('/admin/ai-observability/assessments', { params }),
+  getAiObservabilityAnomalies: (params: { days: number }) =>
+    apiClient.get('/admin/ai-observability/anomalies', { params }),
+  getAiQualityByModel: (params: { days: number }) =>
+    apiClient.get('/admin/ai-observability/quality-by-model', { params }),
   getAiOptions: () => apiClient.get('/admin/ai/options'),
 };
 

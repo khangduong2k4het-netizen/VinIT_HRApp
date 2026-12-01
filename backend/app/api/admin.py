@@ -48,6 +48,8 @@ from app.services.bge_routes import (
 )
 from app.services.embedding import EmbeddingError
 from app.services.langfuse_observability import get_observability_status
+from app.services.ai_anomaly_read import read_anomalies as read_ai_anomalies
+from app.services.ai_quality_breakdown import read_breakdown as read_ai_quality_breakdown
 from app.services.langfuse_reader import read_summary as read_langfuse_summary
 from app.services.langfuse_reader import trace_url as langfuse_trace_url
 from app.services.llm_client import LLMError, llm_client
@@ -627,6 +629,41 @@ def list_recent_assessments_for_observability(
             "trace_url": langfuse_trace_url(snapshot.get("langfuse_trace_id")),
         })
     return {"days": days, "items": items}
+
+
+@router.get("/ai-observability/anomalies")
+def get_ai_anomalies(
+    days: int = Query(7, ge=1, le=90),
+    current_user: dict = Depends(require_admin_role),
+):
+    """So cửa sổ ``days`` gần nhất với ``days`` ngày ngay trước đó.
+
+    Ngưỡng đặt cao có chủ ý: hệ thống này có rất ít assessment mỗi ngày, nên phép
+    so sánh ngây thơ sẽ báo động liên tục và Admin sẽ học cách bỏ qua cảnh báo.
+    Mỗi phát hiện đều kèm số mẫu để người đọc tự đánh giá; ``insufficient_data``
+    là câu trả lời thật, không phải lỗi.
+
+    Chỉ đọc, không ghi, không trả nội dung CV hay ghi chú HR.
+    """
+    return read_ai_anomalies(days)
+
+
+@router.get("/ai-observability/quality-by-model")
+def get_ai_quality_by_model(
+    days: int = Query(30, ge=1, le=90),
+    current_user: dict = Depends(require_admin_role),
+):
+    """Chất lượng theo model và prompt version — đo bằng số lần HR phải sửa máy.
+
+    Vì sao không lấy từ Langfuse: ``observationModelName`` và
+    ``observationPromptVersion`` của view ``scores-numeric`` chỉ có giá trị khi
+    quan sát mang model/prompt của SDK, mà span ``hra.assessment`` không truyền
+    ``model=`` và prompt version nằm trong metadata (LF-5 không làm). Đọc từ
+    PostgreSQL vừa đúng hơn vừa không phụ thuộc ``LANGFUSE_ENABLED``.
+
+    Không trả nội dung CV, ghi chú HR hay tên ứng viên: chỉ nhóm, số đếm và tỷ lệ.
+    """
+    return read_ai_quality_breakdown(days)
 
 
 @router.get("/ai/auxiliary-drafts")

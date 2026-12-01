@@ -4029,3 +4029,209 @@ def test_admin_recent_assessments_requires_admin(client, seed):
     """Danh sách này là công cụ chẩn đoán, không phải dữ liệu cho mọi vai trò."""
     assert client.get("/v1/admin/ai-observability/assessments",
                       headers=headers(seed["hr"])).status_code == 403
+
+
+def _seed_verdicts(seed, groups):
+    """Dựng assessment + result + verdict thật cho từng nhóm (model, prompt_version).
+
+    `groups` là list của (model, prompt_version, [(machine, decided), ...]).
+    Trả về số assessment đã tạo để test kiểm được cột đếm.
+    """
+    from app.db.database import engine
+    from sqlalchemy import text
+
+    created = []
+    with engine.begin() as conn:
+        # WHOA: một `assessment_runs` để lại giữa các bài test có thể làm đỏ bài
+        # khác. Worker (`_process_pending_operations`) nhặt operation PENDING **cũ
+        # nhất trong toàn DB** cho ba capability CV_PROCESSING/ASSESSMENT/RANKING,
+        # và có test chạy worker trong subprocess. `seed` chỉ TRUNCATE `positions`
+        # nên dữ liệu dựng ở đây sống sang bài sau.
+        #
+        # Vì vậy operation gắn với assessment giả dùng capability `DELETION`: nó
+        # hợp lệ theo CHECK constraint nhưng nằm ngoài danh sách worker nhặt.
+        # Không dùng NULL — cột này có thể bị ràng buộc NOT NULL ở nơi khác.
+        operation = str(conn.execute(text("""
+            INSERT INTO app_private.operations(capability, status)
+            VALUES ('DELETION', 'COMPLETED') RETURNING operation_id
+        """)).scalar_one())
+        for model, prompt_version, pairs in groups:
+            document = str(conn.execute(text("""
+                INSERT INTO app_private.application_documents
+                    (document_id, application_id, document_type, bucket, storage_path,
+                     original_filename, mime_type, size_bytes, file_processing_status)
+                VALUES (:id, :app, 'CV', 'local', :path, 'cv.docx', 'application/pdf', 1024, 'COMPLETED')
+                RETURNING document_id
+            """), {"id": uid(), "app": seed["app"], "path": f"{uid()}/cv.docx"}).scalar_one())
+            profile = str(conn.execute(text("""
+                INSERT INTO app_private.profile_versions
+                    (profile_version_id, application_id, source_document_id, version_number, status)
+                VALUES (:id, :app, :doc, :version, 'COMPLETED') RETURNING profile_version_id
+            """), {"id": uid(), "app": seed["app"], "doc": document,
+                   "version": len(created) + 1}).scalar_one())
+            assessment = str(conn.execute(text("""
+                INSERT INTO app_private.assessment_runs
+                    (assessment_id, position_id, application_id, jd_version_id, criteria_version_id,
+                     profile_version_id, operation_id, status, prompt_version, completed_at,
+                     provider_model_snapshot)
+                VALUES (:id, :pos, :app, :jd, :cv, :profile, :op, 'COMPLETED', :prompt, NOW(),
+                        CAST(:snap AS jsonb))
+                RETURNING assessment_id
+            """), {"id": uid(), "pos": seed["pos"], "app": seed["app"], "jd": seed["jd"],
+                   "cv": seed["cv"], "profile": profile, "op": operation, "prompt": prompt_version,
+                   "snap": '{"actual_model": "%s"}' % model}).scalar_one())
+            for index, (machine, decided) in enumerate(pairs):
+                # Mỗi kết quả cần một tiêu chí riêng: DB có unique
+                # (assessment_id, criterion_id). Dùng chung một tiêu chí thì chỉ
+                # chèn được một dòng và test sẽ đỏ ở chỗ không liên quan.
+                criterion = str(conn.execute(text("""
+                    INSERT INTO app_private.criteria_items
+                        (criterion_id, criteria_version_id, name, description, category,
+                         weight_in_group, display_order)
+                    VALUES (:id, :cv, :name, 'mô tả', 'MUST_HAVE', 100, :order)
+                    RETURNING criterion_id
+                """), {"id": uid(), "cv": seed["cv"], "name": f"Tiêu chí {index}",
+                       "order": index + 1}).scalar_one())
+                result = str(conn.execute(text("""
+                    INSERT INTO app_private.criterion_assessment_results
+                        (assessment_id, criterion_id, outcome, score, decision_source)
+                    VALUES (:assessment, :criterion, :outcome, 50, 'LLM')
+                    RETURNING result_id
+                """), {"assessment": assessment, "criterion": criterion,
+                       "outcome": machine}).scalar_one())
+                # DB bắt hạ cấp phải nêu lý do (`..._downgrade_needs_reason`).
+                # Test cũng không được lách luật đó: dữ liệu không thể có trên
+                # production thì cũng không được dùng để chứng minh số liệu đúng.
+                from app.services.hr_verdicts import verdict_direction
+                needs_reason = verdict_direction(machine, decided) == "DOWNGRADE"
+                conn.execute(text("""
+                    INSERT INTO app_private.hr_criterion_verdicts
+                        (result_id, app_position_id, decided_outcome, machine_outcome,
+                         machine_source, comment, reviewed_by)
+                    VALUES (:result, :pos, :decided, :machine, 'LLM', :comment, :user)
+                """), {"result": result, "pos": seed["pos"], "decided": decided,
+                       "machine": machine, "user": seed["hr"],
+                       "comment": "HR sửa sau khi đọc CV" if needs_reason else None})
+            created.append(assessment)
+    return created
+
+
+def test_quality_breakdown_counts_only_what_hr_actually_changed(client, seed):
+    """Thước đo là "HR có phải sửa máy không", không phải số máy tự tính.
+
+    Dựng hai model: một model bị sửa 3/4 tiêu chí, một model không bị sửa lần
+    nào. Nếu SQL đếm sai chiều (hoặc đếm cả dòng không đổi) thì hai nhóm sẽ ra
+    cùng một con số và phép kiểm này đỏ.
+    """
+    from app.services.ai_quality_breakdown import read_breakdown
+
+    _seed_verdicts(seed, [
+        ("model-yếu", "v1", [("MATCH", "NO_MATCH"), ("STRONG_MATCH", "MATCH"),
+                             ("UNCLEAR", "NO_MATCH"), ("MATCH", "MATCH")]),
+        ("model-tốt", "v2", [("MATCH", "MATCH"), ("NO_MATCH", "NO_MATCH"),
+                             ("STRONG_MATCH", "STRONG_MATCH")]),
+    ])
+
+    payload = read_breakdown(30)
+    assert payload["available"] is True
+    by_model = {group["model"]: group for group in payload["groups"]}
+
+    weak = by_model["model-yếu"]
+    assert weak["reviewed_criteria"] == 4
+    assert weak["changed_criteria"] == 3
+    assert weak["downgraded_criteria"] == 3, "cả ba thay đổi đều là hạ cấp"
+    assert weak["upgraded_criteria"] == 0
+    assert weak["prompt_version"] == "v1"
+    assert weak["changed_rate"] == 0.75
+    assert weak["small_sample"] is True, "4 tiêu chí thì phải gắn cờ mẫu nhỏ"
+
+    good = by_model["model-tốt"]
+    assert good["reviewed_criteria"] == 3
+    assert good["changed_criteria"] == 0
+    assert good["changed_rate"] == 0.0, "0/3 là 0%, không phải None"
+    assert good["assessments"] == 1
+
+    # Một model không được lẫn sang nhóm của model kia chỉ vì cùng prompt_version.
+    assert by_model["model-yếu"]["assessments"] == 1
+    assert len(payload["groups"]) == 2
+    assert payload["daily"] and payload["daily"][0]["reviewed_criteria"] == 7
+
+
+def test_quality_breakdown_separates_the_same_model_across_prompt_versions(client, seed):
+    """Đổi prompt là một biến thể riêng, không được gộp vào model.
+
+    Gộp lại thì "prompt mới có tốt hơn không" không bao giờ trả lời được — đúng
+    câu hỏi mà bảng này tồn tại để trả lời.
+    """
+    from app.services.ai_quality_breakdown import read_breakdown
+
+    _seed_verdicts(seed, [
+        ("cùng-model", "p1", [("MATCH", "NO_MATCH")]),
+        ("cùng-model", "p2", [("MATCH", "MATCH")]),
+    ])
+
+    groups = [g for g in read_breakdown(30)["groups"] if g["model"] == "cùng-model"]
+    assert len(groups) == 2, "hai prompt version phải là hai dòng"
+    by_prompt = {g["prompt_version"]: g for g in groups}
+    assert by_prompt["p1"]["changed_criteria"] == 1
+    assert by_prompt["p2"]["changed_criteria"] == 0
+
+
+def test_quality_breakdown_is_admin_only_and_survives_a_broken_database(client, seed):
+    """Tab chẩn đoán: HR thường không đọc được, và DB lỗi thì trả available=False."""
+    assert client.get("/v1/admin/ai-observability/quality-by-model",
+                      headers=headers(seed["hr"])).status_code == 403
+
+    from app.services import ai_quality_breakdown
+    original = ai_quality_breakdown.SessionLocal
+
+    class Broken:
+        def execute(self, *args, **kwargs):
+            raise RuntimeError("db down")
+
+        def close(self):
+            pass
+
+    ai_quality_breakdown.SessionLocal = Broken
+    try:
+        assert ai_quality_breakdown.read_breakdown(7)["available"] is False
+    finally:
+        ai_quality_breakdown.SessionLocal = original
+
+
+def test_anomalies_endpoint_returns_a_real_answer_when_data_is_thin(client, seed):
+    """Với dữ liệu mỏng, câu trả lời đúng là "không đủ dữ liệu" — không phải cảnh báo.
+
+    Endpoint phải nói được điều đó thay vì trả danh sách rỗng (đọc thành "ổn") hoặc
+    một cảnh báo đỏ từ hai dòng dữ liệu.
+    """
+    admin_id = uid()
+    with engine.begin() as conn:
+        # Bảng này KHÔNG nằm trong CASCADE của `positions`, nên nó là trạng thái
+        # sót lại giữa các bài test. Không dọn thì bài này đỏ hay xanh tuỳ vào
+        # thứ tự chạy — đúng kiểu hỏng chỉ lộ ra ở lần chạy thứ hai.
+        conn.execute(text("TRUNCATE app_private.llm_usage_attempts"))
+        conn.execute(text("INSERT INTO auth.users(id,email) VALUES (:id,:email)"),
+                     {"id": admin_id, "email": f"{admin_id}@example.org"})
+        conn.execute(text("INSERT INTO app_private.user_profiles(user_id,display_name) VALUES (:id,'ADMIN')"),
+                     {"id": admin_id})
+        conn.execute(text("INSERT INTO app_private.user_role_assignments(user_id,role_code) VALUES (:id,'ADMIN')"),
+                     {"id": admin_id})
+
+    response = client.get("/v1/admin/ai-observability/anomalies?days=7", headers=headers(admin_id))
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["available"] is True
+    assert payload["warning_count"] == 0
+    # Mọi chỉ số đều phải xuất hiện, kể cả khi không đủ mẫu: thiếu một dòng nghĩa
+    # là chỉ số đó âm thầm không được theo dõi.
+    assert len(payload["findings"]) == 5
+    assert {item["state"] for item in payload["findings"]} == {"insufficient_data"}
+    assert payload["thresholds"]["min_samples"] > 0
+    # Cửa sổ so sánh phải dài bằng cửa sổ hiện tại, nếu không mọi tỷ lệ đều lệch.
+    assert payload["window"] == {"current_days": 7, "baseline_days": 7}
+
+
+def test_anomalies_endpoint_is_admin_only(client, seed):
+    assert client.get("/v1/admin/ai-observability/anomalies",
+                      headers=headers(seed["hr"])).status_code == 403

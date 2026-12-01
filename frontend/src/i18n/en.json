@@ -2143,5 +2143,18 @@
   "còn câu hỏi bắt buộc": "open mandatory question",
   "Mở trace": "Open trace",
   "chưa có trace": "no trace",
-  "Chưa có assessment nào trong khoảng này.": "No assessments in this range."
+  "Chưa có assessment nào trong khoảng này.": "No assessments in this range.",
+  "{0} chỉ số xấu đi so với {1} ngày ngay trước đó": "{0} metric(s) got worse compared with the previous {1} day(s)",
+  "mẫu": "sample",
+  "Không có chỉ số nào xấu đi quá ngưỡng. Lưu ý: ngưỡng đặt cao để tránh báo động vì nhiễu, nên thay đổi nhỏ sẽ không xuất hiện ở đây.": "No metric got worse beyond the threshold. Note: thresholds are deliberately high to avoid false alarms from noise, so smaller changes will not appear here.",
+  "Chất lượng theo model và prompt": "Quality by model and prompt",
+  "Đo bằng số lần HR phải sửa kết luận của máy — không phải số máy tự tính, vì một model trả lời tự tin hơn sẽ làm điểm nội bộ đẹp lên mà không tốt hơn. Chỉ tính các tiêu chí HR đã xem, nên mẫu nhỏ hơn tổng số hồ sơ đã chấm.": "Measured by how often HR had to override the machine — not by the machine's own metrics, because a more confident model can raise internal scores without being better. Only criteria HR actually reviewed count, so the sample is smaller than all scored applications.",
+  "Prompt": "Prompt version",
+  "Hồ sơ": "Application count",
+  "Tiêu chí đã xem": "Criteria reviewed",
+  "Bị sửa": "Changed",
+  "Bị hạ cấp": "Downgraded",
+  "Máy để chưa rõ": "Left unclear",
+  "mẫu nhỏ, chưa đủ {0}": "small sample, need {0}",
+  "Chưa có tiêu chí nào được HR xem trong khoảng này.": "No criteria reviewed by HR in this period."
 }

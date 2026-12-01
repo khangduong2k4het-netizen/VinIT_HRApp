@@ -19,6 +19,7 @@
 /** Chạy được chỉ với Next server + mock `/v1`; CI chạy đúng nhóm này. */
 const GREEN = [
   'a11y-mock.e2e.cjs',
+  'ai-quality-breakdown.e2e.cjs',
   'account-ui.e2e.cjs',
   'applicant-criteria-filter.e2e.cjs',
   'applicants-large-list-mock.e2e.cjs',

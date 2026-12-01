@@ -9,6 +9,66 @@ nhánh đang làm, (3) push lên nhánh đó. Nhánh chung duy nhất của dự
 `freebuff/1434fda45407dc1a68600843` (nhánh `feature/ux-finish-application` đã được
 bỏ; nội dung của nó nằm trọn trong nhánh chung).
 
+## 2026-12-01 (3) — Cảnh báo bất thường và chất lượng theo model/prompt
+
+Làm #4 và #5. Bỏ #6: dự án không triển khai self-host, nên nhánh fallback Metrics API v1
+sẽ là code chết — không có deployment nào đi qua nó.
+
+**#5 — chất lượng theo model và prompt, đo bằng việc HR phải sửa máy.**
+Đề xuất ban đầu nói dùng `observationModelName`/`observationPromptVersion` của Langfuse.
+Đọc lại schema SDK 4.18.0 thì hai dimension đó **có** trên view `scores-numeric`, đúng như
+đề xuất — nhưng không dùng được ở đây: span `hra.assessment` không truyền `model=`, và
+`observationPromptVersion` lấy từ prompt object của Langfuse (LF-5, đã quyết không làm).
+Đọc PostgreSQL vừa đúng hơn vừa không phụ thuộc `LANGFUSE_ENABLED`.
+
+Quan trọng hơn: `evidence_coverage` hay `llm_decided_count` là số **máy tự tính về chính
+nó**. Một model trả lời tự tin hơn sẽ đẩy chúng lên mà không tốt hơn. Thước đo duy nhất
+không tự khen là `hr_criterion_verdicts` — HR có sửa kết luận của máy hay không, với
+`machine_outcome` và `decided_outcome` chép lại đúng lúc quyết định. Đó là thứ module
+`ai_quality_breakdown` đếm, theo `(model, prompt_version)`.
+
+Chi tiết dễ sai: nâng/hạ cấp dùng `OUTCOME_RANK` **nhập** từ `hr_verdicts`, không chép
+lại thứ tự vào SQL — hai bản sao của luật đó là cách chắc nhất để trang này nói khác API
+về cùng một thay đổi. Tỷ lệ trả kèm `reviewed_criteria`, và `small_sample` bật dưới 20
+tiêu chí; giao diện hiện cảnh báo đó **ngay cạnh** con số phần trăm, vì một dòng ghi chú
+riêng thì coi như không có.
+
+**#4 — cảnh báo bất thường, với ngưỡng cố ý "chậm".**
+Ràng buộc quyết định thiết kế: hệ thống này có rất ít assessment mỗi ngày (đo được: 2 một
+ngày). Với cỡ mẫu đó, phép so sánh ngây thơ báo động liên tục — 3 tiêu chí, 1 lần sửa là
+"33%, tăng 33 điểm"; một hôm không lỗi hôm sau có lỗi là "tăng từ 0%". Cảnh báo sai thường
+xuyên còn tệ hơn không cảnh báo, vì Admin sẽ học cách bỏ qua và lần báo thật bị bỏ qua cùng.
+
+Ba ngưỡng phải cùng đúng: đủ mẫu ở **cả hai** cửa sổ (10), chênh tuyệt đối ≥10 điểm phần
+trăm, chênh tương đối ≥50%. Hệ quả là nó **sẽ bỏ sót** thay đổi thật — đây là lựa chọn có
+ý thức, và là lý do mỗi phát hiện kèm số mẫu, `thresholds`, và một `note` nói thẳng rằng
+thay đổi nhỏ sẽ không xuất hiện. "Không đủ dữ liệu" là một câu trả lời thật, hiện ra chứ
+không bị ẩn đi (ẩn đi thì đọc thành "ổn"). Độ trễ dùng ngưỡng tương đối, không dùng "điểm
+phần trăm" — sai đơn vị.
+
+Hai cửa sổ **bằng nhau** (`days` gần nhất so với `days` ngay trước); so 7 với 30 ngày thì
+mọi tỷ lệ đều lệch chỉ vì thời gian dài hơn.
+
+**Một lỗi tôi tự gây ra và đã sửa.** Test mới để lại `assessment_runs` giữa các bài test.
+`seed` chỉ TRUNCATE `positions`, còn worker (`_process_pending_operations`) nhặt operation
+PENDING **cũ nhất trong toàn DB**, và có bài chạy worker trong subprocess — nên
+`test_process_crash_releases_lock...` đỏ. Tôi đã sai một lần khi đoán "flaky có sẵn": chạy
+trên HEAD sạch là 122 passed, có tôi là 1 failed. Sửa: dữ liệu giả dùng operation
+`DELETION` (hợp lệ theo CHECK nhưng ngoài tập capability worker nhặt). Sau đó
+127 passed, 5/5 lần lặp xanh.
+
+**Kiểm thử.** 1130 pass (+13). Reverse-check có chủ đích: hạ cả ba ngưỡng về 0 ⇒ 3 test
+ngưỡng đỏ; đếm mọi dòng đã xem là "đã sửa" ⇒ test đếm đỏ đúng `4 == 3`. Endpoint chạy thật
+qua HTTP với JWT và DB có dữ liệu: cảnh báo bắn đúng `8.3% → 45.8% (mẫu 12 → 24)`, bảng
+cho hai dòng `gpt-4o-mini` 41.7% và `gpt-4o` mẫu nhỏ. OpenAPI 145 path.
+
+**Chưa kiểm — và đây là chỗ yếu nhất.** Sandbox này **không chạy được Chromium**: chặn
+CDN của playwright, và binary npm thiếu `libnss3`. Vì vậy giao diện chưa được render lần
+nào. Tôi viết `ai-quality-breakdown.e2e.cjs` (mock `/v1`, nhóm GREEN) để CI — nơi có
+Chromium — chứng minh nó render; tôi **chưa thấy bài đó xanh**. Đã kiểm thay thế bằng cách
+chạy chính logic định dạng trong Node trên dữ liệu thật: chuỗi sinh ra khớp từng ký tự
+những gì e2e khẳng định. Nếu CI đỏ ở bài này thì lỗi nằm ở chỗ tôi chưa nhìn thấy được.
+
 ## 2026-12-01 (2) — Danh sách assessment cho Admin; nhãn môi trường ghi lúc chấm; và ba đề xuất không đúng thực tế
 
 Rà 8 đề xuất Langfuse còn lại. Làm 2, bác 3 vì **kiểm tra dữ kiện cho thấy chúng không đúng**, giữ 3 ở dạng ghi nhận.
