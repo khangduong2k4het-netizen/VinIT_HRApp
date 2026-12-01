@@ -27,7 +27,7 @@ from app.core.security import get_current_user
 from app.core.logging import get_logger
 from app.db.database import SessionLocal
 from app.services.mailer import MailError, email_enabled, send_email
-from app.services.talent_pool import ELIGIBLE_POOL_SQL, application_pool_state, pool_block_message
+from app.services.talent_pool import ELIGIBLE_POOL_SQL, pool_block_message
 
 router = APIRouter()
 logger = get_logger(__name__)
