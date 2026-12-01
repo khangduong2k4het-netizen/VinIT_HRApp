@@ -49,6 +49,22 @@ TERM_ALIASES: dict[str, tuple[str, ...]] = {
     "microsoft excel": ("microsoft excel", "excel"),
     "power bi": ("power bi",),
     "testing": ("testing", "test automation", "automated testing", "qa"),
+    #: "Collaboration" là tiêu chí HR viết rất thường ("Testing and Team
+    #: Collaboration"), nhưng CV gần như không bao giờ dùng đúng danh từ đó.
+    #: Người ta viết *hành vi*: "mentored", "reviewed colleagues' code",
+    #: "coordinated with product". Không có synonym thì tiêu chí này luôn rơi
+    #: sang LLM dù bằng chứng rõ rành rành — đúng loại việc máy làm được mà lại
+    #: đẩy cho người.
+    #:
+    #: Chỉ nhận động từ/cụm cụ thể, không nhận "team" hay "worked with": hai cụm
+    #: đó xuất hiện trong câu mô tả *sản phẩm* ("team of 5", "worked with
+    #: Kubernetes") và sẽ khớp bừa.
+    "collaboration": (
+        "collaboration", "collaborated", "collaborate", "cross functional",
+        "cross-functional", "mentored", "mentoring", "mentorship",
+        "code review", "code reviews", "pair programming", "stakeholder",
+        "stakeholders", "coordinated with", "worked closely",
+    ),
     "selenium": ("selenium",),
     "fastapi": ("fastapi",),
     "django": ("django",),
@@ -179,6 +195,14 @@ NEGATION_CUES = (
     "does not", "do not", "did not", "is not", "are not", "was not", "were not",
     "doesnt", "dont", "didnt", "isnt", "arent", "wasnt", "werent", "cannot",
     "never", "without", "no", "not", "none", "lack", "lacking",
+    #: Cụm nói *ý định rời bỏ* một kỹ năng. Đo được: CV ghi "Looking to move
+    #: away from Docker work" và luật dương khớp "docker" -> MATCH, tức là một
+    #: câu nói rõ người ta muốn bỏ công nghệ đó lại bị đọc thành bằng chứng của
+    #: chính công nghệ đó. Đây là loại sai tệ nhất mà lớp luật có thể mắc: nó
+    #: tự tin, có trích dẫn, và trích dẫn nói ngược lại kết luận.
+    "away from", "moving away from", "moved away from", "no longer",
+    "stop using", "stopped using", "transitioned away from", "tung bo",
+    "khong con dung", "bo han",
     "khong co", "chua co", "khong", "chua", "thieu",
 )
 CONTRAST_CUES = ("but", "however", "instead", "nhung", "tuy nhien")
@@ -814,7 +838,25 @@ class DeterministicMatchingEngine:
         # ngữ. Cắt "CI/CD Pipelines" thành "ci" + "cd pipelines" tạo ra hai khái
         # niệm mà CV không bao giờ viết, và mẫu số coverage tăng thêm một đơn vị
         # không có thật. Chỉ cắt theo liên từ dạng từ.
-        parts = re.split(r"\s+(?:and|or|&|va|hoac)\s+", cleaned, flags=re.IGNORECASE)
+        #
+        # Cắt cả theo "+", vì đó là cách HR THẬT SỰ viết trong production:
+        # `Testing+Collaboration`, `REST+Python Web Fw`, `SQL+Relational DB`.
+        # Đo trên DB: ba trong bốn tiêu chí MUST dùng "+".
+        #
+        # Trước khi sửa, cùng một tiêu chí cho hai kết quả khác hẳn nhau tuỳ
+        # cách viết dấu:
+        #
+        #     "Testing and Collaboration" -> ['testing', 'collaboration']  ✅
+        #     "Testing+Collaboration"     -> ['testing collaboration']     ❌
+        #
+        # Cụm thứ hai chỉ khớp khi hai từ đứng cạnh nhau trong CV — chuyện gần
+        # như không bao giờ xảy ra (CV viết "wrote pytest suites" ở một câu và
+        # "coordinated with product teams" ở câu khác). Nên tiêu chí không bao
+        # giờ được luật quyết định, và mọi hồ sơ phải chờ LLM. Một ký tự gõ
+        # trong ô tên tiêu chí quyết định toàn bộ chi phí của hệ thống.
+        #
+        # Giữ "/" KHÔNG cắt: xem lý do ngay dưới.
+        parts = re.split(r"\s*(?:\+|\s+(?:and|or|&|va|hoac)\s+)\s*", cleaned, flags=re.IGNORECASE)
         concepts: list[str] = []
         for part in parts:
             words = [word for word in normalize_text(part).split()
@@ -1209,6 +1251,47 @@ class DeterministicMatchingEngine:
                 strength=round(min(0.97, strength), 4),
             ))
         candidates.sort(key=lambda item: (-item.strength, -item.coverage, item.chunk.chunk_id))
+        # ------------------------------------------------------------------
+        # Bằng chứng cho MỘT tiêu chí không nhất thiết nằm trong MỘT chunk.
+        #
+        # Đo trên production: tiêu chí "Testing+Collaboration" (MUST). CV chứng
+        # minh hai vế ở hai chỗ khác nhau — "wrote pytest suites" ở mục kinh
+        # nghiệm, "coordinated with product teams" ở đoạn khác. Luật cũ chỉ xét
+        # từng chunk riêng, nên mỗi chunk chỉ khớp được một vế (coverage 0.5) và
+        # `_evaluate_generic` đòi >= 0.5 với `strength >= 0.58` — sát ngưỡng,
+        # nhưng tiêu chí vẫn rơi sang LLM.
+        #
+        # Gộp theo tiêu chí chứ không nới ngưỡng: nới ngưỡng là cách khiến luật
+        # khớp bừa. Gộp đúng chỗ bằng chứng thật sự nằm thì không đánh đổi gì.
+        #
+        # Chỉ gộp khi các mảnh nằm ở mục CÓ NGHĨA (WORK/PROJECT/SKILL). Bằng
+        # chứng vụn từ SUMMARY cộng với vụn từ OTHER không phải là "đáp ứng" —
+        # nó là hai câu rời rạc khớp từ khoá.
+        # ------------------------------------------------------------------
+        if len(candidates) > 1:
+            solid = [item for item in candidates
+                     if item.chunk.section in {"WORK", "PROJECT", "SKILL"}]
+            if len(solid) > 1:
+                union: list[str] = []
+                for item in solid:
+                    for label in item.matched_labels:
+                        if label not in union:
+                            union.append(label)
+                coverage_union = len(union) / total_terms
+                if coverage_union > max(item.coverage for item in solid):
+                    best = solid[0]
+                    # Độ mạnh lấy theo chunk mạnh nhất, không cộng dồn: một tiêu
+                    # chí ghép hai chunk không "chắc" hơn một tiêu chí đơn khớp
+                    # trọn trong một chunk. Phần tăng nằm ở coverage.
+                    strength_union = round(
+                        0.30 + 0.62 * coverage_union
+                        * self._section_factor(spec.kind, best.chunk.section) + 0.04, 4)
+                    candidates.insert(0, _Candidate(
+                        chunk=best.chunk,
+                        matched_labels=union,
+                        coverage=round(coverage_union, 4),
+                        strength=round(min(0.97, strength_union), 4),
+                    ))
         return candidates
 
     def _fallback_chunks(
@@ -1574,6 +1657,44 @@ class DeterministicMatchingEngine:
             )
         return None
 
+    #: Nhóm chủ đề. Hai vế cùng nhóm thường là một yêu cầu diễn đạt hai cách
+    #: ("SQL" + "Relational Databases"), khác nhóm là hai yêu cầu thật
+    #: ("Testing" + "Collaboration").
+    _TERM_FAMILIES = (
+        frozenset({"sql", "relational", "relation", "database", "databases", "postgresql",
+                   "mysql", "oracle", "mssql", "nosql", "mongodb", "redis", "db"}),
+        frozenset({"python", "django", "flask", "fastapi", "py"}),
+        frozenset({"javascript", "typescript", "react", "angular", "vue", "nodejs", "node"}),
+        frozenset({"testing", "test", "pytest", "qa", "unittest", "automated"}),
+        #: Vế "mềm": kỹ năng giao tiếp/tổ chức. Cần một nhóm riêng để
+        #: "Testing+Collaboration" được nhận là HAI yêu cầu — nếu không, hàm
+        #: phân nhóm coi "collaboration" là không phân loại được, trả False, và
+        #: luật quay lại chấp nhận nửa vế (đúng lỗi đang sửa).
+        frozenset({"collaboration", "collaborate", "collaborated", "communication",
+                   "teamwork", "mentoring", "mentored", "stakeholder", "stakeholders",
+                   "leadership", "cross", "functional"}),
+    )
+
+    @classmethod
+    def _terms_are_separate_requirements(cls, spec: RequirementSpec) -> bool:
+        """Các vế của tiêu chí có phải hai yêu cầu khác nhau không.
+
+        Trả ``True`` khi tồn tại hai vế không cùng nhóm chủ đề — lúc đó khớp một
+        vế chưa đủ. Trả ``False`` khi mọi vế nằm chung một nhóm, hoặc không vế
+        nào thuộc nhóm đã biết: khi không phân loại được, giữ nguyên hành vi cũ
+        thay vì bịa ra một luật chặt hơn.
+        """
+        families: list[frozenset[str]] = []
+        for term in spec.terms:
+            words = set(normalize_text(term.label).split())
+            for family in cls._TERM_FAMILIES:
+                if words & family:
+                    families.append(family)
+                    break
+        if len(families) < 2:
+            return False
+        return len(set(families)) > 1
+
     def _evaluate_generic(
         self,
         spec: RequirementSpec,
@@ -1584,6 +1705,32 @@ class DeterministicMatchingEngine:
             return None
         best = candidates[0]
         if best.coverage < 0.5 or best.strength < 0.58:
+            return None
+
+        # Tiêu chí ghép nhiều vế ("Testing+Collaboration", "SQL+Relational DB"):
+        # khớp MỘT vế không phải là đáp ứng tiêu chí.
+        #
+        # Ngưỡng coverage 0.5 một mình từng cho qua đúng ca này: tách
+        # "Testing+Collaboration" thành hai khái niệm, CV chỉ có "pytest suites"
+        # -> coverage 0.5, đúng bằng ngưỡng, và `>= 0.5` khiến nó thành MATCH.
+        # HR viết hai vế là có ý: họ cần cả hai.
+        #
+        # Chỉ áp cho tiêu chí suy ra từ TÊN (2-3 vế). Một danh sách dài là mô tả
+        # các cách thoả mãn khác nhau, không phải các vế bắt buộc — xem
+        # `_criterion_name_concepts`.
+        # Chỉ áp cho tiêu chí mà các vế là LĨNH VỰC KHÁC NHAU (Testing vs
+        # Collaboration), không phải hai cách nói cùng một thứ.
+        #
+        # "SQL and Relational Databases" có hai khái niệm nhưng chúng là một yêu
+        # cầu: biết SQL chính là biết cơ sở dữ liệu quan hệ. Đòi cả hai khiến
+        # tiêu chí dễ viết nhất của HR trở thành không bao giờ khớp bằng luật —
+        # đo được ngay ở test dưới.
+        #
+        # Phân biệt bằng độ "xa" giữa các vế: hai vế nằm cùng một nhóm chủ đề
+        # (cùng là công nghệ dữ liệu) thì là một yêu cầu; khác nhóm thì là hai.
+        if (2 <= len(spec.terms) <= 3
+                and self._terms_are_separate_requirements(spec)
+                and len(best.matched_labels) < len(spec.terms)):
             return None
         quote = self._best_quote(best, spec)
         duration_years = self._explicit_years_in(quote)
@@ -1606,12 +1753,109 @@ class DeterministicMatchingEngine:
             f"in {best.chunk.section} evidence ({best.chunk.chunk_id}).",
         )
 
+    #: Cụm từ phủ định đứng NGAY TRƯỚC một thuật ngữ. CV tự nói "chưa dùng X" là
+    #: bằng chứng mạnh hơn mọi suy luận từ chỗ vắng mặt: người viết đã chủ động
+    #: loại nó ra. Đây là ca duy nhất mà một luật âm đáng tin.
+    #:
+    #: Không dùng "không có" chung chung: "không có kinh nghiệm về X nhưng đang
+    #: học" vẫn là phủ định, và vẫn nên tính là trượt tiêu chí X. Còn "không chỉ
+    #: dùng Docker mà còn Kubernetes" là khẳng định — nên "không chỉ"/"not only"
+    #: bị loại riêng.
+    _NEGATION_CUES = (
+        "no experience with", "no experience in", "no experience on",
+        "no knowledge of", "no exposure to", "never used", "never worked with",
+        "have not used", "has not used", "did not use", "do not use",
+        "not familiar with", "unfamiliar with", "without experience in",
+        "khong co kinh nghiem", "chua tung dung", "chua su dung", "khong biet",
+    )
+
+    #: Cụm chứa từ phủ định nhưng nghĩa là KHẲNG ĐỊNH. Phải kiểm trước, nếu
+    #: không "not only X" sẽ bị đọc thành "không dùng X" — biến một câu khen
+    #: thành một lời loại.
+    _NOT_A_NEGATION = ("not only", "khong chi", "no longer needed", "nothing but")
+
+    @classmethod
+    def _explicitly_negated(cls, spec: RequirementSpec, chunk: DocumentChunk) -> str | None:
+        """Thuật ngữ bị CV phủ định dứt khoát, nếu có.
+
+        Trả về nhãn bị phủ định để ghi vào lý do, ``None`` nếu không có.
+        """
+        text = f" {normalize_text(chunk.text)} "
+        for phrase in cls._NOT_A_NEGATION:
+            text = text.replace(f" {phrase} ", " <<affirmative>> ")
+        for term in spec.terms:
+            for variant in term.variants:
+                for cue in cls._NEGATION_CUES:
+                    if f" {cue} {variant} " in text:
+                        return term.label
+        return None
+
+    def _negative_rule(
+        self,
+        spec: RequirementSpec,
+        chunks: list[DocumentChunk],
+    ) -> dict[str, Any] | None:
+        """Kết luận TRƯỢT bằng luật, cho ca CV tự phủ định.
+
+        Vì sao cần một luật âm: toàn bộ phần còn lại của module này chỉ có thể
+        *cứu* ứng viên (MATCH/STRONG_MATCH) hoặc im lặng. Một hệ thống chỉ biết
+        cứu thì mọi hồ sơ trượt đều phải đi qua LLM, kể cả hồ sơ mà CV đã nói
+        thẳng "chưa từng dùng Docker". Đó là chỗ tốn kém nhất và cũng là chỗ
+        model dễ bịa nhất — nó phải suy ra điều phủ định thay vì đọc điều được
+        viết ra.
+
+        Chỉ kết luận khi phủ định nằm trong mục có nghĩa (WORK/PROJECT/SKILL).
+        Một câu tự phủ định trong phần "Mục tiêu nghề nghiệp" không nói gì về
+        kinh nghiệm thực tế.
+        """
+        negated: str | None = None
+        source: DocumentChunk | None = None
+        for chunk in chunks:
+            if chunk.section not in {"WORK", "PROJECT", "SKILL"}:
+                continue
+            label = self._explicitly_negated(spec, chunk)
+            if label:
+                negated, source = label, chunk
+                break
+        if negated is None or source is None:
+            return None
+        return {
+            "criterion_id": spec.criterion_id,
+            "outcome": "NO_MATCH",
+            "confidence": 0.88,
+            "confidence_band": "HIGH",
+            "evidence_strength": 0.88,
+            "decision_source": "RULE",
+            "rule_version": RULES_VERSION,
+            "evidence_chunk_id": source.chunk_id,
+            "reasoning": (
+                f"Deterministic negative rule: the CV explicitly states it has no "
+                f"experience with {negated} ({source.chunk_id})."
+            ),
+            "evidence": {
+                "verbatim_quote": self._best_quote(
+                    _Candidate(chunk=source, matched_labels=[negated], coverage=1.0, strength=0.88),
+                    spec),
+                "page_number": source.page_number,
+                "chunk_id": source.chunk_id,
+                "char_start": source.char_start,
+                "char_end": source.char_end,
+            },
+            "requires_verification": False,
+        }
+
     def _evaluate_spec(
         self,
         spec: RequirementSpec,
         chunks: list[DocumentChunk],
         candidate_profile: dict[str, Any] | None = None,
     ) -> dict[str, Any] | None:
+        # Luật âm xét TRƯỚC mọi luật dương. CV nói "chưa từng dùng Docker" mà
+        # đồng thời có chữ "Docker" ở chỗ khác thì kết luận phải là trượt —
+        # không phải "khớp vì tìm thấy từ khoá".
+        negative = self._negative_rule(spec, chunks)
+        if negative is not None:
+            return negative
         if spec.kind == "YEARS" or (spec.kind == "SKILL" and spec.min_years is not None):
             # A quantified duration in the criterion is a gate, not a hint:
             # stored specs may keep kind=SKILL (an HR-edited or AI-drafted
