@@ -212,6 +212,14 @@ def _http_status_code(status: int) -> str:
         return "NOT_FOUND"
     if status == 429:
         return "RATE_LIMITED"
+    # 402 Payment Required = hết quota / hết tiền của nhà cung cấp. Trước đây nó
+    # rơi vào REQUEST_REJECTED, và vì thế bị coi như một lần gọi hỏng bình
+    # thường: retry 3 lần rồi lặng lẽ nhảy sang model dự phòng. Đo trên
+    # production: 9 lần 402 của `Top-Tools-Ai-Pro` rồi fallback sang
+    # `deepseek-v4.1-flash:free`, và hồ sơ bị chấm bởi một model khác hẳn
+    # (coverage 0.89 → 0.30 trên cùng CV) mà không ai được báo.
+    if status == 402:
+        return "QUOTA_EXHAUSTED"
     if status >= 500:
         return "PROVIDER_ERROR"
     return "REQUEST_REJECTED"
@@ -221,6 +229,9 @@ def _http_status_code(status: int) -> str:
 #: chờ thêm (3 lần, backoff tới ~6 giây) rồi vẫn nhận đúng lỗi đó.
 _NON_RETRYABLE_CODES = frozenset({
     "POLICY_BLOCKED", "CONFIG_MISSING", "CONFIG_INVALID", "AUTH_FAILED", "NOT_FOUND",
+    # Hết quota không tự khỏi sau 2 giây. Thử lại 3 lần chỉ làm HR chờ thêm
+    # ~6 giây rồi vẫn nhận đúng 402 ấy.
+    "QUOTA_EXHAUSTED",
 })
 
 
@@ -464,6 +475,10 @@ class LLMClient:
         routes = [runtime, *(runtime.get("fallbacks") or [])]
         if len(routes) > 4 or any(not isinstance(route, dict) for route in routes):
             raise LLMError("Invalid LLM fallback configuration")
+        #: Mã lỗi của những route đã hỏng trước route thành công. Truyền ra ngoài
+        #: để tầng chấm điểm biết hồ sơ này đã được chấm bởi **route dự phòng**,
+        #: không phải route chính.
+        failed_routes: list[dict[str, Any]] = []
         for index, route in enumerate(routes):
             if metadata_out is not None:
                 for key in ("token_usage", "provider_returned_model", "system_fingerprint"):
@@ -484,10 +499,33 @@ class LLMClient:
                     metadata_out.update({"actual_provider": route.get("provider"),
                                          "actual_model": route.get("model_name"),
                                          "actual_config_id": route.get("config_id"),
-                                         "fallback_index": index})
+                                         "fallback_index": index,
+                                         "failed_routes": failed_routes,
+                                         # Cờ duy nhất tầng trên cần đọc. Có nó thì
+                                         # không phải suy ra "fallback_index > 0"
+                                         # ở ba nơi khác nhau.
+                                         "used_fallback": index > 0})
+                if index > 0:
+                    # Fallback không được im lặng. Một hồ sơ chấm bằng model dự
+                    # phòng có thể lệch hẳn so với model chính — đo được: cùng
+                    # một CV ra coverage 0.89 và 0.30 ở hai model khác nhau.
+                    logger.warning(
+                        "LLM fell back to a secondary route",
+                        fallback_index=index,
+                        failed_codes=[item.get("code") for item in failed_routes],
+                        actual_model=route.get("model_name"),
+                    )
                 return result
             except (LLMError, httpx.HTTPError) as exc:
                 logger.warning("LLM route failed", fallback_index=index, error_type=type(exc).__name__)
+                if metadata_out is not None:
+                    failed_routes.append({
+                        "fallback_index": index,
+                        "provider": route.get("provider"),
+                        "model_name": route.get("model_name"),
+                        "code": getattr(exc, "code", None),
+                        "error_type": type(exc).__name__,
+                    })
                 # Giữ mã của lần thử CUỐI. Trước đây chỗ này ném câu chung và
                 # làm mất mã, nên dù tầng dưới đã phân loại đúng thì tầng API
                 # vẫn chỉ thấy một chuỗi — đúng lý do lỗi AI không phân biệt

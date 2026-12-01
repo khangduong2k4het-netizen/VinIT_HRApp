@@ -1565,6 +1565,23 @@ class ProcessingWorker:
                                 "_prompt_version", settings.MATCHING_PROMPT_VERSION)
                             raw_findings.extend(findings.get("findings", []))
                     provider_snapshot.update(provider_metadata)
+                    # Hồ sơ này có được chấm bằng route dự phòng không. Đọc cờ
+                    # thay vì suy từ `fallback_index` ở đây: luật "index > 0 nghĩa
+                    # là dự phòng" nằm một chỗ trong llm_client, không chép lại.
+                    #
+                    # Vì sao phải lưu: một lần chấm bằng model dự phòng có thể
+                    # lệch hẳn so với model chính — cùng CV, coverage 0.89 (model
+                    # chính) và 0.30 (model miễn phí dự phòng). Không lưu thì
+                    # người đọc một hồ sơ điểm thấp không có cách nào phân biệt
+                    # "CV yếu" với "model đang hết quota".
+                    if provider_snapshot.get("used_fallback"):
+                        provider_snapshot["fallback_used"] = True
+                        logger.warning(
+                            "assessment scored by a fallback LLM route",
+                            application_id=str(application_id),
+                            actual_model=provider_snapshot.get("actual_model"),
+                            failed_routes=provider_snapshot.get("failed_routes"),
+                        )
                     if deterministic_result.get("_semantic_route_used"):
                         provider_snapshot["semantic_route"] = deterministic_result["_semantic_route_used"]
                     chunk_by_id = {

@@ -140,6 +140,15 @@ async def get_assessment(assessment_id: UUID, current_user: dict = Depends(get_c
         assessment["langfuse_trace_url"] = langfuse_trace_url(
             raw_snapshot.get("langfuse_trace_id") if isinstance(raw_snapshot, dict) else None
         ) if link_allowed else None
+        # Hồ sơ này có được chấm bằng route LLM dự phòng hay không.
+        #
+        # Không phải chi tiết kỹ thuật nội bộ: đo trên production, cùng một CV
+        # chấm bằng model chính ra coverage 0.89 còn bằng model miễn phí dự phòng
+        # ra 0.30. Người đọc một hồ sơ điểm thấp phải phân biệt được "CV này yếu"
+        # với "model chính đang hết quota". Không có cờ này thì hai tình huống
+        # trông giống hệt nhau, và HR sẽ kết luận sai về ứng viên.
+        assessment["fallback_used"] = bool(
+            isinstance(raw_snapshot, dict) and raw_snapshot.get("fallback_used"))
         assessment["langfuse_environment"] = (
             raw_snapshot.get("langfuse_environment")
             if isinstance(raw_snapshot, dict) and link_allowed else None

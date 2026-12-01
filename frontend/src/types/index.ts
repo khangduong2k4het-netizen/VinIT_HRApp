@@ -455,6 +455,15 @@ export interface AssessmentDetail {
   langfuse_trace_url?: string | null;
   /** Môi trường Langfuse ghi lại **lúc chấm**, không phải cấu hình hiện tại. */
   langfuse_environment?: string | null;
+  /**
+   * Hồ sơ này được chấm bằng route LLM dự phòng vì route chính lỗi/hết quota.
+   *
+   * Phải hiện cho người đọc: đo trên production, **cùng một CV** chấm bằng model
+   * chính ra độ phủ 0.89, chấm bằng model miễn phí dự phòng ra 0.30. Không có
+   * cờ này thì "CV này yếu" và "model chính đang hết quota" trông giống hệt nhau
+   * và HR kết luận sai về ứng viên.
+   */
+  fallback_used?: boolean;
   summary: string | null;
   assessment_fingerprint?: string | null;
   matching_policy_version?: string | null;

@@ -1432,6 +1432,16 @@ function scoreForOutcome(outcome: string): number | null {
         </Card>
       )}
 
+      {/* Đặt NGOÀI khối card điểm và đứng TRƯỚC cảnh báo độ phủ thấp: khi model
+          chính hết quota và hệ thống lặng lẽ chuyển sang model dự phòng, độ phủ
+          tụt chính là hậu quả — nói "độ phủ thấp" mà không nói vì sao thì người
+          đọc sẽ quy cho ứng viên. */}
+      {assessment?.fallback_used && (
+        <Alert severity="warning" sx={{ mb: 2 }} data-testid="fallback-scoring-alert">
+          {t("Hồ sơ này được chấm bằng model dự phòng vì model chính lỗi hoặc hết quota. Kết quả không so sánh được với hồ sơ chấm bằng model chính — độ phủ và điểm thường thấp hơn, có khi chỉ vì model dự phòng thận trọng hơn chứ không phải ứng viên yếu hơn. Hãy chấm lại khi model chính hoạt động trở lại trước khi dùng kết quả này để loại ứng viên.")}
+        </Alert>
+      )}
+
       {error && (
         <Alert severity="error" sx={{ mb: 3 }} onClose={() => setError(null)}>
           {t(error)}
