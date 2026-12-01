@@ -9,6 +9,74 @@ nhánh đang làm, (3) push lên nhánh đó. Nhánh chung duy nhất của dự
 `freebuff/1434fda45407dc1a68600843` (nhánh `feature/ux-finish-application` đã được
 bỏ; nội dung của nó nằm trọn trong nhánh chung).
 
+## 2026-11-30 (4) — Quy tắc vắng mặt chưa từng chạy; trích dẫn khớp lỏng nói ra; máy tự đổi kết luận thì để lại dấu vết
+
+Bốn việc còn lại của đề xuất sau đợt C. Việc đầu tiên không nằm trong đề xuất — nó
+lộ ra khi viết test cho ba việc kia.
+
+**Vấn đề 1 — quy tắc vắng mặt là code chết trên đường thật.** `absence_check` đọc
+`finding["evidence_strength"]` và coi thiếu là `0.0`, rồi đòi `>= 0.8`. Nhưng finding
+thô của mô hình **không có field đó**: nó chỉ có `confidence` và `confidence_band`.
+`evidence_strength` là thứ `calculate_assessment_scores` tính ra **sau** bước này. Nên
+mọi finding đều bị loại ở cổng "máy có chắc không", và quy tắc chưa từng đổi được kết
+luận nào. Con số 15/21 tiêu chí rơi vào hàng đợi HR vẫn y nguyên sau khi "sửa".
+
+Test cũ không bắt được vì nó gọi thẳng `apply_absence_rule` với finding tự chế **có sẵn**
+`evidence_strength` — đúng hình dạng mà hàm muốn, không phải hình dạng mô hình trả về.
+
+**Sửa 1.** Thang đo được đưa thành `matching_engine.evidence_strength()` (public, cùng
+ngữ nghĩa cũ: dùng `evidence_strength` nếu có, không thì `confidence`, không thì band) và
+`absence_check` gọi nó. Finding thô và finding đã chấm giờ được đo bằng cùng một thước.
+
+**Vấn đề 2 — sửa xong thì đánh trượt oan một ca khác.** Test tích hợp cũ đỏ ngay:
+mô hình khai `STRONG_MATCH` với **trích dẫn bịa**; worker hạ xuống `UNCLEAR`; trước đây
+hồ sơ ra `NEEDS_HR_VERIFICATION`, giờ quy tắc thấy từ khoá không có trong CV nên kết luận
+`NO_MATCH` → `POSSIBLE_MISMATCH`. "Máy chắc" ở đây là **máy chắc sai**: mô hình vừa bịa
+một câu, nên "không thấy từ khoá" không chứng minh được gì về ứng viên.
+
+**Sửa 2.** Worker đánh dấu `evidence_unverifiable` khi hạ một kết luận có trích dẫn không
+tìm thấy trong CV; `absent_criteria` bỏ qua những finding đó. Không đánh dấu thì chính lần
+mô hình bịa là thứ đánh trượt ứng viên.
+
+**Vấn đề 3 — `span_source` được tính rồi bỏ đi.** `processor.py` phân biệt `EXACT` với
+`TOLERANT` từ lâu nhưng chỉ gán vào dict trong bộ nhớ: không cột, không API, không giao
+diện. HR đọc một trích dẫn lệch vài chữ so với CV mà không có cách nào biết vì sao — dù
+hệ thống đã biết chính xác nó khớp lỏng ở đâu.
+
+**Sửa 3.** Migration `00044` thêm `evidence_items.span_source` (`EXACT`/`TOLERANT`, `NULL` =
+không do máy tìm hoặc dòng cũ). `EvidenceItem` schema và API trả về trường này; `EvidenceCard`
+hiện chip "Khớp lỏng — có thể lệch vài chữ so với CV". Tách khỏi `verification_status` vì
+hai câu hỏi khác nhau: "bằng chứng này dùng được không" và "nó khớp chặt tới mức nào" — một
+trích dẫn `TOLERANT` vẫn là `VERIFIED`.
+
+**Vấn đề 4 — `audit_events` không có dòng nào từ worker.** Quy tắc vắng mặt đổi kết luận
+của mô hình mà chỉ ghi log; log bị xoay vòng, còn câu hỏi "vì sao hồ sơ này 0 điểm ở tiêu
+chí đó" vẫn được hỏi vài tháng sau.
+
+**Sửa 4.** Worker ghi `audit_events` với `action_type='ABSENCE_RULE_OVERRIDE'`,
+`object_type='APPLICATION'`, `outcome='SUCCESS'`, metadata gồm `assessment_id`,
+`criteria_version_id`, `policy_version`, `overridden_count` và **danh sách cách viết đã đối
+chiếu**. Nếu quy tắc sai, đó là thứ duy nhất cho biết nó đã tìm gì trong CV.
+
+**Vấn đề 5 — `requires_verification` bắt buộc trong schema nhưng prompt không định nghĩa.**
+Mô hình phải trả field này, không được nói khi nào đặt, nên nó đoán. Hướng dẫn viết lần đầu
+cũng **sai thực tế** và đã sửa lại: với `UNCLEAR`, `matching.py` đặt `requires_verification =
+... or not is_scored` nên field của mô hình bị ghi đè thành `True` — nó chỉ có tác dụng trên
+finding đã có kết luận. Hướng dẫn hiện nói đúng như vậy.
+
+**Kiểm thử.** 1096 pass (1087 → +9). Reverse-check từng bản sửa: bỏ `evidence_strength` dùng
+chung → test finding thô đỏ; bỏ dấu `evidence_unverifiable` → test tích hợp cũ đỏ
+(`POSSIBLE_MISMATCH` thay vì `NEEDS_HR_VERIFICATION`); đặt `span_source` về `None` → test
+tích hợp đỏ (`[None]`); bỏ khối INSERT audit → test đỏ; viết cứng ngưỡng `0.7` → test cấu
+hình đỏ. `ruff` bộ rule của CI sạch; `tsc`, `eslint`, `test:i18n` (6/6) sạch. OpenAPI 141
+path / 101 schema, `span_source` có trong `EvidenceItem`.
+
+**Chưa kiểm.** Chưa chạy trên dữ liệu thật: không có Storage creds và không có LLM, nên
+không chấm lại được 3 CV mới nhất. Con số 15/21 sau bản sửa này **chưa được đo lại** — chỉ
+suy ra từ việc quy tắc giờ chạy được. Chip "Khớp lỏng" mới có test i18n và type, chưa có
+ảnh chụp giao diện. Migration `00044` mới áp trên DB test, **VPS chưa có**: cần chạy
+`00043` + `00044` cùng lúc khi triển khai.
+
 ## 2026-11-30 (3) — Duyệt bộ tiêu chí mới thì tự chấm lại; hiệu chuẩn không bỏ rơi hồ sơ; must-have đo bằng độ phủ
 
 Ba việc cùng gốc: một sự kiện làm dữ liệu cũ đi mà không có đường nào nối tiếp.

@@ -4,6 +4,7 @@ import pytest
 from docx import Document
 
 from app.core.exceptions import FileValidationError
+from app.services.absence_check import apply_absence_rule
 from app.services.document_processor import document_processor
 from app.services.matching import matching_engine
 
@@ -576,3 +577,162 @@ def test_a_thin_must_have_section_does_not_drag_the_whole_status():
     assert status == "MEETS_MANDATORY", (
         "cờ must-have không được đổi matching_status: nếu đổi thì hồ sơ vẫn "
         "không có số thứ hạng và C2 không có tác dụng gì")
+
+
+# ---------------------------------------------------------------------------
+# Mức khớp của trích dẫn phải đi tới người đọc
+#
+# `processor.py` phân biệt EXACT với TOLERANT từ lâu, nhưng giá trị đó chỉ nằm
+# trong một dict rồi biến mất: không cột, không API, không giao diện. HR đọc một
+# câu lệch vài chữ so với CV mà không có cách nào biết — dù hệ thống đã biết.
+# ---------------------------------------------------------------------------
+
+def test_span_source_survives_scoring_so_it_can_be_stored():
+    """`calculate_assessment_scores` dựng lại finding; nó phải giữ span_source.
+
+    Nếu chỉ gán vào dict của worker rồi tính điểm, field sẽ bị bỏ lại ở bước
+    dựng `augmented_findings` và không bao giờ tới được chỗ ghi DB.
+    """
+    criteria = [{"criterion_id": "c1", "category": "MUST_HAVE", "weight_in_group": 100}]
+    findings = [{
+        "criterion_id": "c1", "outcome": "MATCH", "confidence": 0.9,
+        "confidence_band": "HIGH", "evidence": {"verbatim_quote": "Python"},
+        "evidence_span_source": "TOLERANT",
+    }]
+    _score, _coverage, _status, results, _nv = matching_engine.calculate_assessment_scores(
+        criteria, findings)
+    assert results[0].get("evidence_span_source") == "TOLERANT"
+
+
+def test_span_source_is_absent_for_quotes_nobody_verified():
+    """Trích dẫn máy không tìm thấy không được mang nhãn khớp lỏng."""
+    criteria = [{"criterion_id": "c1", "category": "MUST_HAVE", "weight_in_group": 100}]
+    findings = [{
+        "criterion_id": "c1", "outcome": "MATCH", "confidence": 0.9,
+        "confidence_band": "HIGH", "evidence": {"verbatim_quote": ""},
+    }]
+    _score, _coverage, _status, results, _nv = matching_engine.calculate_assessment_scores(
+        criteria, findings)
+    assert results[0].get("evidence_span_source") is None
+
+
+def test_absence_rule_works_on_raw_llm_findings():
+    """Quy tắc vắng mặt phải chạy được trên finding THÔ của mô hình.
+
+    Finding thô chỉ có `confidence` và `confidence_band` — `evidence_strength`
+    là thứ bộ chấm điểm tính ra sau đó. Bản trước đọc thẳng
+    `finding["evidence_strength"]` và coi thiếu là 0.0, nên trên đường thật
+    MỌI finding đều bị loại và quy tắc chưa từng chạy. Test này dùng đúng hình
+    dạng mô hình trả về, nên nó đỏ nếu ai đó đọc lại field nội bộ.
+    """
+    specs = {"k8": {"criterion_id": "k8", "kind": "SKILL",
+                    "terms": [{"label": "kubernetes", "variants": ["k8s", "kubernetes"]}]}}
+    findings = [{"criterion_id": "k8", "outcome": "UNCLEAR", "confidence": 0.9,
+                 "confidence_band": "HIGH", "reasoning": "Không thấy Kubernetes"}]
+    assert "evidence_strength" not in findings[0], "phải là finding thô"
+
+    _updated, changed = apply_absence_rule(
+        findings, specs,
+        "Developed backend systems for five years. Built automated testing pipelines.")
+    assert [item["criterion_id"] for item in changed] == ["k8"]
+
+
+def test_absence_rule_still_defers_when_model_is_unsure():
+    """Mô hình nói "tôi không chắc" (band MEDIUM) thì vẫn để HR quyết."""
+    specs = {"k8": {"criterion_id": "k8", "kind": "SKILL",
+                    "terms": [{"label": "kubernetes", "variants": ["k8s", "kubernetes"]}]}}
+    findings = [{"criterion_id": "k8", "outcome": "UNCLEAR", "confidence": 0.9,
+                 "confidence_band": "MEDIUM", "reasoning": "Không rõ"}]
+    _updated, changed = apply_absence_rule(
+        findings, specs, "Developed backend systems for five years and shipped features.")
+    assert changed == []
+
+
+def test_requires_verification_overrides_a_confident_match():
+    """`requires_verification` phải hạ một MATCH tự tin xuống UNCLEAR.
+
+    Đây là hành vi mà hướng dẫn trong prompt hứa với mô hình. Nếu bộ chấm điểm
+    đổi cách xử lý, câu hướng dẫn kia thành lời nói dối và mô hình sẽ đặt cờ
+    theo một tác dụng không tồn tại.
+    """
+    criteria = [{"criterion_id": "c1", "category": "MUST_HAVE", "weight_in_group": 100}]
+    findings = [{
+        "criterion_id": "c1", "outcome": "MATCH", "confidence": 0.95,
+        "confidence_band": "HIGH", "requires_verification": True,
+        "evidence": {"verbatim_quote": "Python"},
+    }]
+    _s, _c, _st, results, _nv = matching_engine.calculate_assessment_scores(criteria, findings)
+    assert results[0]["outcome"] == "UNCLEAR"
+    assert results[0]["requires_verification"] is True
+
+
+def test_requires_verification_false_lets_a_confident_match_stand():
+    """Cùng finding nhưng không đặt cờ thì kết luận của mô hình được giữ."""
+    criteria = [{"criterion_id": "c1", "category": "MUST_HAVE", "weight_in_group": 100}]
+    findings = [{
+        "criterion_id": "c1", "outcome": "MATCH", "confidence": 0.95,
+        "confidence_band": "HIGH", "requires_verification": False,
+        "evidence": {"verbatim_quote": "Python"},
+    }]
+    _s, _c, _st, results, _nv = matching_engine.calculate_assessment_scores(criteria, findings)
+    assert results[0]["outcome"] == "MATCH"
+    assert results[0]["requires_verification"] is False
+
+
+def test_mandatory_gate_follows_the_configured_threshold(monkeypatch):
+    """Cổng "đủ tiêu chí bắt buộc" phải đọc cấu hình, không phải số 0.7 viết cứng.
+
+    Một ngưỡng nằm cứng trong code thì đổi nó phải sửa code — trong khi trên
+    VPS người vận hành chỉ có biến môi trường. Test này đặt hai ngưỡng khác
+    nhau trên **cùng một hồ sơ** và đòi cờ đổi theo; nó đỏ nếu ai đó thay
+    `settings.MIN_MANDATORY_COVERAGE` bằng hằng số.
+    """
+    from app.core.config import settings
+
+    criteria = [
+        # Nhóm bắt buộc: một tiêu chí rõ, một chưa rõ ⇒ độ phủ 0.5.
+        {"criterion_id": "m1", "category": "MUST_HAVE", "weight_in_group": 50},
+        {"criterion_id": "m2", "category": "MUST_HAVE", "weight_in_group": 50},
+        {"criterion_id": "n1", "category": "NICE_TO_HAVE", "weight_in_group": 100},
+    ]
+    findings = [
+        {"criterion_id": "m1", "outcome": "MATCH", "confidence": 0.9,
+         "confidence_band": "HIGH", "evidence": {"verbatim_quote": "Python"}},
+        # Không có bằng chứng ⇒ UNCLEAR, và UNCLEAR không "phủ" tiêu chí.
+        {"criterion_id": "m2", "outcome": "UNCLEAR", "confidence": 0.9,
+         "confidence_band": "HIGH", "evidence": {"verbatim_quote": ""}},
+        {"criterion_id": "n1", "outcome": "MATCH", "confidence": 0.9,
+         "confidence_band": "HIGH", "evidence": {"verbatim_quote": "SQL"}},
+    ]
+
+    # 0.5 đo được, ngưỡng 0.4 ⇒ không có việc cho HR.
+    monkeypatch.setattr(settings, "MIN_MANDATORY_COVERAGE", 0.4)
+    diag_low: dict = {}
+    matching_engine.calculate_assessment_scores(criteria, findings, diagnostics=diag_low)
+    assert diag_low["mandatory_coverage"] == 0.5
+    assert diag_low["needs_mandatory_review"] is False
+
+    # Cùng hồ sơ, ngưỡng 0.6 ⇒ vượt ngưỡng, phải bật cờ.
+    monkeypatch.setattr(settings, "MIN_MANDATORY_COVERAGE", 0.6)
+    diag_high: dict = {}
+    matching_engine.calculate_assessment_scores(criteria, findings, diagnostics=diag_high)
+    assert diag_high["mandatory_coverage"] == 0.5
+    assert diag_high["needs_mandatory_review"] is True
+
+
+def test_absence_rule_leaves_a_fabricated_quote_to_a_human():
+    """Mô hình khẳng định có bằng chứng rồi trích câu không có trong CV.
+
+    Đó là dấu hiệu mô hình bịa, không phải "CV không nhắc tới tiêu chí". Quy
+    tắc vắng mặt chỉ kiểm tra từ khoá có trong CV hay không; nếu nó kết luận ở
+    đây thì chính lần mô hình bịa lại là thứ đánh trượt ứng viên. Ca này phải
+    để HR đọc.
+    """
+    specs = {"k8": {"criterion_id": "k8", "kind": "SKILL",
+                    "terms": [{"label": "kubernetes", "variants": ["k8s", "kubernetes"]}]}}
+    findings = [{"criterion_id": "k8", "outcome": "UNCLEAR", "confidence": 0.9,
+                 "confidence_band": "HIGH", "reasoning": "Có kinh nghiệm",
+                 "evidence_unverifiable": True}]
+    _updated, changed = apply_absence_rule(
+        findings, specs, "Developed backend systems for five years and shipped features.")
+    assert changed == []

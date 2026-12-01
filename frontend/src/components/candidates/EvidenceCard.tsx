@@ -183,6 +183,11 @@ export default function EvidenceCard({ result, criterion, isPdf, hasCv, selected
     : confirmed
       ? (isPdf && page ? t("Trang {0} · Đã xác minh", page) : t("Đoạn trích đã xác minh"))
       : t("Chưa đối chiếu");
+  // Trích dẫn khớp **lỏng**: máy bỏ dấu câu hoặc nối các mảnh rời rồi mới thấy
+  // khớp, nên câu hiển thị có thể lệch vài chữ so với CV. Không nói ra thì HR
+  // đọc một câu không giống CV và mất tin vào cả bảng điểm — trong khi hệ thống
+  // đã biết lý do từ lúc chấm.
+  const looseMatch = confirmed && citation?.span_source === 'TOLERANT';
   const citationColor = failed ? '#B42318' : confirmed ? '#0A2B57' : '#667085';
 
   return (
@@ -279,6 +284,17 @@ export default function EvidenceCard({ result, criterion, isPdf, hasCv, selected
                 size="small"
                 sx={{ backgroundColor: citationColor, color: 'white', fontWeight: 700, fontSize: 10, height: 20 }}
               />
+              {looseMatch && (
+                // Nói rõ là khớp lỏng, thay vì để HR tự phát hiện câu trích dẫn
+                // không giống CV từng chữ. Đây là thông tin máy đã có sẵn.
+                <Chip
+                  data-testid="citation-span-TOLERANT"
+                  label={t("Khớp lỏng — có thể lệch vài chữ so với CV")}
+                  size="small"
+                  variant="outlined"
+                  sx={{ fontSize: 10, height: 20, color: '#B54708', borderColor: '#F79009' }}
+                />
+              )}
               {canJump && (
                 <Typography variant="caption" sx={{ fontSize: 11, color: '#475467' }}>
                   {cvNotLoaded ? t("Bấm để mở trang {0} trong CV", page || '') : t("Bấm để xem trong CV")}

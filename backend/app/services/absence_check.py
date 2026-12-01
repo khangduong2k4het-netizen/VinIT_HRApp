@@ -27,8 +27,9 @@ Một tiêu chí chỉ bị đổi thành NO_MATCH khi thoả **tất cả**:
 
 1. CV trích xuất được, văn bản đủ dài (ngưỡng của ``extraction_quality``) — nếu
    máy không đọc được CV thì "không thấy" chẳng nói lên điều gì.
-2. Mô hình kết luận UNCLEAR **và** tỏ ra chắc chắn (band HIGH, hoặc
-   evidence_strength >= 0.8). Mô hình nói "tôi không chắc" thì vẫn để HR.
+2. Mô hình kết luận UNCLEAR **và** tỏ ra chắc chắn (band HIGH **và** độ mạnh
+   bằng chứng >= 0.8, đo bằng cùng thang mà bộ chấm điểm dùng). Mô hình nói
+   "tôi không chắc" thì vẫn để HR.
 3. Không một biến thể từ khoá nào của tiêu chí xuất hiện trong **toàn bộ** CV.
    Đây là bước quan trọng nhất: nó bắt được trường hợp mô hình bỏ sót bằng chứng
    nằm ngoài các chunk nó được đưa, và trường hợp từ khoá không đủ đại diện.
@@ -42,6 +43,7 @@ from typing import Any
 
 from app.services.deterministic_matching import normalize_text
 from app.services.extraction_quality import MIN_MEANINGFUL_CHARS
+from app.services.matching import matching_engine
 
 #: Loại tiêu chí mà "vắng mặt" là một kết luận hợp lệ.
 #:
@@ -118,6 +120,13 @@ def absent_criteria(
         criterion_id = str(finding.get("criterion_id") or "")
         if criterion_id in resolved:
             continue
+        if finding.get("evidence_unverifiable"):
+            # Mô hình khẳng định có bằng chứng nhưng trích dẫn không tìm thấy
+            # trong CV. Đây không phải "CV không nhắc tới": đây là lần mô hình
+            # bịa một câu, nên "không thấy từ khoá" không chứng minh được gì.
+            # Kết luận thay cho mô hình ở đây là đánh trượt ứng viên bằng đúng
+            # cái sai của mô hình — để HR đọc là việc đúng.
+            continue
         spec = specs.get(criterion_id)
         if not spec:
             continue
@@ -125,10 +134,18 @@ def absent_criteria(
             continue
 
         band = str(finding.get("confidence_band") or "").strip().upper()
-        try:
-            strength = float(finding.get("evidence_strength") or 0.0)
-        except (TypeError, ValueError):
-            strength = 0.0
+        # Đo bằng ĐÚNG thang của bộ chấm điểm, không đọc thẳng
+        # `finding["evidence_strength"]`.
+        #
+        # Bản trước đọc thẳng field đó và coi thiếu là 0.0. Nhưng finding thô
+        # của mô hình KHÔNG có field này — nó chỉ có `confidence` và
+        # `confidence_band`; `evidence_strength` là thứ `calculate_assessment_scores`
+        # tính ra SAU bước này. Hệ quả: mọi finding đều được coi là "không đủ
+        # mạnh", quy tắc vắng mặt không bao giờ chạy trên đường thật, và
+        # 15/21 tiêu chí vẫn rơi vào hàng đợi HR như trước khi sửa. Test cũ
+        # không bắt được vì nó gọi thẳng hàm này với finding tự chế có sẵn
+        # `evidence_strength`.
+        strength = matching_engine.evidence_strength(finding)
         if band not in _CONFIDENT_BANDS or strength < _CONFIDENT_STRENGTH:
             # Phải CHẮC CẢ HAI: band HIGH **và** strength >= 0.8.
             #

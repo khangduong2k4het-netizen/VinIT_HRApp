@@ -330,6 +330,8 @@ export interface EvidenceItem {
   verbatim_quote: string;
   page_number: number | null;
   verification_status: string | null;
+  /** Mức khớp của trích dẫn với CV. `null` = không do máy tìm, hoặc dòng cũ. */
+  span_source?: 'EXACT' | 'TOLERANT' | null;
 }
 
 export interface HrCriterionReview {

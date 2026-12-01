@@ -98,6 +98,14 @@ class EvidenceItem(BaseSchema):
     verbatim_quote: str
     page_number: int | None = None
     verification_status: str | None = None
+    #: Mức khớp của trích dẫn với CV: `EXACT` (nguyên văn) hoặc `TOLERANT`
+    #: (khớp sau khi bỏ dấu câu / nối các mảnh rời). `None` = không do máy tìm
+    #: (HR dán vào) hoặc dòng cũ chưa đo.
+    #:
+    #: Tách khỏi `verification_status` vì hai câu hỏi khác nhau: "bằng chứng này
+    #: có dùng được không" và "nó khớp chặt tới mức nào". Một trích dẫn TOLERANT
+    #: vẫn là VERIFIED — máy đã đối chiếu và thấy khớp, chỉ là khớp lỏng hơn.
+    span_source: str | None = None
 
 
 class HrCriterionReviewOut(BaseSchema):

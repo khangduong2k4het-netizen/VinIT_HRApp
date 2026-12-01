@@ -3745,3 +3745,107 @@ def test_the_worker_records_mandatory_coverage_and_the_flag(client, seed, monkey
     assert row["matching_status"] == "MEETS_MANDATORY", (
         "cờ must-have không được kéo matching_status — nếu kéo thì hồ sơ vẫn "
         "không có số thứ hạng và C2 vô nghĩa")
+
+
+def test_absence_override_and_span_source_reach_the_database(client, seed, monkeypatch):
+    """Hai thứ máy tự quyết phải để lại dấu vết đọc được, không chỉ trong log.
+
+    1. Quy tắc vắng mặt đổi kết luận của mô hình ⇒ phải có dòng `audit_events`.
+       Log bị xoay vòng; còn câu hỏi "vì sao hồ sơ này 0 điểm ở tiêu chí đó"
+       vẫn được hỏi vài tháng sau.
+    2. Mức khớp của trích dẫn (`EXACT` / `TOLERANT`) ⇒ phải có trên
+       `evidence_items.span_source`. Trước đây nó được tính rồi bỏ đi, nên HR
+       đọc một câu lệch vài chữ mà không biết vì sao.
+    """
+    import io
+
+    from docx import Document
+
+    from app.workers.processor import llm_client, worker
+
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE app_private.criteria_versions SET status='APPROVED' WHERE criteria_version_id=:id"),
+                     {"id": seed["cv"]})
+        # Đặt requirement_spec để quy tắc vắng mặt có cái đối chiếu: tiêu chí
+        # "Kubernetes" không hề có trong CV, nên máy phải kết luận NO_MATCH.
+        conn.execute(text("""
+            INSERT INTO app_private.criteria_items
+                (criterion_id, criteria_version_id, name, description, category,
+                 weight_in_group, display_order, requirement_spec)
+            VALUES (:id, :cv, 'Kubernetes', 'Kinh nghiệm Kubernetes', 'MUST_HAVE', 30, 2,
+                    CAST(:spec AS jsonb))
+        """), {"id": uid(), "cv": seed["cv"],
+               "spec": '{"kind": "SKILL", "terms": ["Kubernetes", "K8s"]}'})
+        missing_id = str(conn.execute(text("""
+            SELECT criterion_id FROM app_private.criteria_items
+            WHERE criteria_version_id=:cv AND name='Kubernetes'
+        """), {"cv": seed["cv"]}).scalar_one())
+
+    async def extract(**kwargs):
+        return {"education": [], "work_history": [], "skills": ["Python"], "certifications": []}
+
+    async def match(**kwargs):
+        findings = []
+        for criterion in kwargs["rubric"]:
+            criterion_id = str(criterion["criterion_id"])
+            if criterion_id == missing_id:
+                # Máy không chắc — đây là ca quy tắc vắng mặt được phép lật.
+                findings.append({"criterion_id": criterion_id, "outcome": "UNCLEAR",
+                                 "confidence": 0.9, "confidence_band": "HIGH",
+                                 "reasoning": "Kinh nghiệm Kubernetes"})
+            else:
+                findings.append({"criterion_id": criterion_id, "outcome": "MATCH",
+                                 "confidence": 0.9, "confidence_band": "HIGH",
+                                 "evidence": {"verbatim_quote": "Developed backend systems",
+                                              "page_number": 1}})
+        return {"findings": findings}
+
+    monkeypatch.setattr(llm_client, "extract_candidate_profile", extract)
+    monkeypatch.setattr(llm_client, "match_criterion_evidence", match)
+
+    document = Document()
+    # Phải dài hơn ngưỡng 50 ký tự của `document_processor` — dưới ngưỡng đó
+    # file bị từ chối ngay ở bước đọc, và test sẽ kiểm tra nhầm một đường khác.
+    document.add_paragraph(
+        "Developed backend systems for five years. Built reliable automated "
+        "testing pipelines and mentored junior engineers."
+    )
+    content = io.BytesIO()
+    document.save(content)
+    upload = client.post(f"/v1/applications/upload-batch/{seed['pos']}", headers=headers(seed["hr"]),
+                         files={"files": ("candidate.docx", content.getvalue())})
+    assert upload.status_code == 202, upload.text
+    worker._process_pending_operations()
+    operation_id = upload.json()["operation_id"]
+
+    with engine.connect() as conn:
+        audit = conn.execute(text("""
+            SELECT action_type, outcome, metadata
+            FROM app_private.audit_events
+            WHERE action_type = 'ABSENCE_RULE_OVERRIDE'
+              AND object_id = (SELECT application_id FROM app_private.cv_batch_items
+                               WHERE batch_id = (SELECT batch_id FROM app_private.cv_batches
+                                                 WHERE operation_id = :op))
+        """), {"op": operation_id}).mappings().all()
+        spans = conn.execute(text("""
+            SELECT DISTINCT e.span_source
+            FROM app_private.evidence_items e
+            JOIN app_private.criterion_assessment_results r ON r.result_id = e.criterion_result_id
+            JOIN app_private.assessment_runs ar ON ar.assessment_id = r.assessment_id
+            JOIN app_private.cv_batch_items bi ON bi.application_id = ar.application_id
+            JOIN app_private.cv_batches b ON b.batch_id = bi.batch_id
+            WHERE b.operation_id = :op
+        """), {"op": operation_id}).scalars().all()
+
+    assert len(audit) == 1, (
+        "quy tắc vắng mặt lật kết luận của mô hình mà không để lại dấu vết nào "
+        "đọc được ngoài log")
+    assert audit[0]["outcome"] == "SUCCESS"
+    recorded = audit[0]["metadata"].get("criteria") if isinstance(audit[0]["metadata"], dict) else None
+    assert recorded and recorded[0]["reason"] == "ABSENT_FROM_CV", (
+        "metadata phải nói vì sao, và nó đã đối chiếu những cách viết nào")
+    assert "checked_variants" in recorded[0]
+
+    assert spans, "phải có ít nhất một trích dẫn do máy tìm"
+    assert None not in spans or "EXACT" in spans, (
+        f"mức khớp phải được ghi; nhận được {spans}")

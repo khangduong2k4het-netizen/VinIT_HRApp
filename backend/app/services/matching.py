@@ -65,8 +65,14 @@ class MatchingEngine:
         return canonical
 
     @classmethod
-    def _evidence_strength(cls, finding: dict[str, Any]) -> float:
-        """Best available evidence strength without a hard confidence cliff."""
+    def evidence_strength(cls, finding: dict[str, Any]) -> float:
+        """Độ mạnh bằng chứng, đo trên **cùng một thang** cho mọi nơi dùng.
+
+        Finding thô của mô hình chỉ có `confidence` / `confidence_band`;
+        `evidence_strength` là thứ bộ chấm điểm suy ra. Ai cần đánh giá "máy
+        chắc tới đâu" — kể cả quy tắc vắng mặt — phải gọi hàm này thay vì đọc
+        thẳng field, nếu không sẽ đọc ra 0.0 với mọi finding thô.
+        """
         if "evidence_strength" in finding:
             try:
                 strength = float(finding.get("evidence_strength"))
@@ -161,7 +167,7 @@ class MatchingEngine:
 
             finding = next(item for item in findings if item["criterion_id"] == crit_id)
             outcome = finding["outcome"]
-            evidence_strength = self._evidence_strength(finding)
+            evidence_strength = self.evidence_strength(finding)
             confidence = evidence_strength
             confidence_band = str(finding.get("confidence_band") or "LOW").strip().upper()
             if confidence_band not in {"HIGH", "MEDIUM", "LOW"}:

@@ -954,6 +954,17 @@ EVALUATION RULES:
    concrete things count as evidence. Judge only against evidence present in the
    CV; never invent evidence the description suggests might exist.
 7. Return JSON with candidate_identifier, rubric_version, and findings (one entry per criterion). Each finding must have criterion_id, outcome, confidence (number 0 to 1), confidence_band (HIGH, MEDIUM, or LOW), reasoning, and evidence: {verbatim_quote, page_number, chunk_id}. Use an empty quote, null page and null chunk_id for UNCLEAR when no evidence exists.
+8. `requires_verification` is a safety valve, not a hedge. Setting it to `true`
+   on a finding means: "I reached this conclusion, but it must not stand without
+   a human reading the CV." The scoring step then treats that criterion as
+   UNCLEAR. Use it when your match rests on a quote you are not sure applies
+   (a passing mention, a related-but-different technology, a date that is
+   ambiguous), and when a NO_MATCH rests on an absence you cannot prove.
+   Set it to `false` whenever the quote plainly settles the criterion.
+   It has no effect on findings whose outcome is already UNCLEAR — those always
+   go to a human — so never set it as a comment on your own uncertainty there.
+   A rubric where most criteria are `true` is one a recruiter will stop reading,
+   so reserve `true` for the criteria where being wrong would matter.
 """
 
         # Preserve criterion names, which are job requirements rather than a

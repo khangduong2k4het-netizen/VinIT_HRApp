@@ -1627,6 +1627,17 @@ class ProcessingWorker:
                         if not verified and finding.get("outcome") != "UNCLEAR":
                             finding["outcome"] = "UNCLEAR"
                             finding["requires_verification"] = True
+                            # Mô hình KHẲNG ĐỊNH có bằng chứng rồi trích một câu
+                            # không tồn tại trong CV. Đây là triệu chứng mô hình
+                            # bịa, khác hẳn "CV không nhắc tới tiêu chí" — và
+                            # quy tắc vắng mặt phải phân biệt được hai ca này.
+                            #
+                            # Không đánh dấu thì quy tắc chỉ kiểm tra "từ khoá có
+                            # trong CV không", thấy không có, và biến một hồ sơ
+                            # đáng ngờ thành NO_MATCH tự tin: ứng viên bị đánh
+                            # trượt bởi chính lần mô hình bịa. Với ca này việc
+                            # đúng là để HR đọc.
+                            finding["evidence_unverifiable"] = True
                         validated.append(finding)
                     with observability.span(
                         "hra.assessment.scoring",
@@ -1674,6 +1685,29 @@ class ProcessingWorker:
                                 overridden_count=len(absence_overrides),
                                 criterion_ids=[item["criterion_id"] for item in absence_overrides],
                             )
+                            # Máy tự đổi kết luận của mô hình thì phải để lại dấu
+                            # vết truy được, không chỉ một dòng log: log bị xoay
+                            # vòng, còn đây là câu trả lời cho "vì sao hồ sơ này
+                            # bị chấm 0 ở tiêu chí đó" vài tháng sau. Ghi cả danh
+                            # sách cách viết đã đối chiếu — nếu quy tắc sai, đó là
+                            # thứ duy nhất cho biết nó đã tìm gì trong CV.
+                            db.execute(text("""
+                                INSERT INTO app_private.audit_events
+                                    (actor_user_id, action_type, object_type, object_id,
+                                     position_id, outcome, metadata)
+                                VALUES (NULL, 'ABSENCE_RULE_OVERRIDE', 'APPLICATION', :application_id,
+                                        :position_id, 'SUCCESS', CAST(:metadata AS jsonb))
+                            """), {
+                                "application_id": str(application_id),
+                                "position_id": str(position_id),
+                                "metadata": json.dumps({
+                                    "assessment_id": str(assessment_id),
+                                    "criteria_version_id": str(criteria_version_id),
+                                    "policy_version": matching_engine.POLICY_VERSION,
+                                    "overridden_count": len(absence_overrides),
+                                    "criteria": absence_overrides,
+                                }, ensure_ascii=False, default=str),
+                            })
                         scoring_diagnostics: dict = {}
                         score, coverage, match_status, results, needs_verification = matching_engine.calculate_assessment_scores(
                             criteria_items, validated, group_weights=group_weights,
@@ -1793,13 +1827,17 @@ class ProcessingWorker:
                             db.execute(text("""
                                 INSERT INTO app_private.evidence_items
                                     (criterion_result_id, source_document_id, verbatim_quote, page_number,
-                                     position_in_text, verification_status)
+                                     position_in_text, verification_status, span_source)
                                 VALUES (:result_id, :document_id, :quote, :page_number, :position_in_text,
-                                        :verification_status)
+                                        :verification_status, :span_source)
                             """), {"result_id": result_id, "document_id": document_id,
                                     "quote": evidence["verbatim_quote"], "page_number": evidence.get("page_number"),
                                     "position_in_text": evidence.get("position_in_text"),
-                                    "verification_status": evidence_status_for(result)})
+                                    "verification_status": evidence_status_for(result),
+                                    # Mức khớp của trích dẫn. Trước đây giá trị này
+                                    # được tính rồi bỏ đi, nên HR đọc một câu lệch
+                                    # vài chữ mà không có cách nào biết vì sao.
+                                    "span_source": result.get("evidence_span_source")})
                     # Review của HR phải sống qua lần chấm lại. Nếu không, HR vừa
                     # xác nhận xong, máy chấm lại (CV mới, rubric mới) và hồ sơ
                     # quay về hàng "cần xác minh" cho đúng việc vừa trả lời.

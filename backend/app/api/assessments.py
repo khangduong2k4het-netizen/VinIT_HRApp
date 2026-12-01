@@ -144,7 +144,8 @@ async def get_assessment(assessment_id: UUID, current_user: dict = Depends(get_c
         for result in results:
             item = dict(result)
             item["evidence"] = [dict(e) for e in db.execute(text("""
-                SELECT evidence_id, verbatim_quote, page_number, verification_status FROM app_private.evidence_items
+                SELECT evidence_id, verbatim_quote, page_number, verification_status, span_source
+                FROM app_private.evidence_items
                 WHERE criterion_result_id = :id ORDER BY created_at
             """), {"id": str(item["result_id"])}).mappings().all()]
             item["hr_reviews"] = [dict(row) for row in db.execute(text("""
