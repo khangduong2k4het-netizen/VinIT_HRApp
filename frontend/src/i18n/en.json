@@ -2158,5 +2158,12 @@
   "mẫu nhỏ, chưa đủ {0}": "small sample, need {0}",
   "Chưa có tiêu chí nào được HR xem trong khoảng này.": "No criteria reviewed by HR in this period.",
   "Chi phí": "Cost",
-  "{0}/{1} lần gọi chưa có giá": "{0}/{1} calls have no price configured"
+  "{0}/{1} lần gọi chưa có giá": "{0}/{1} calls have no price configured",
+  "Xếp hạng sàng lọc, bộ lọc theo bằng chứng và thao tác shortlist nằm ở trang danh sách ứng viên.": "Screening ranking, evidence filters and shortlist actions live on the applicant list page.",
+  "Vị trí này chưa có hồ sơ nào. Tải CV lên để bắt đầu chấm điểm.": "This position has no applications yet. Upload CVs to start scoring.",
+  "Đi tới tiếp nhận CV": "Go to CV intake",
+  "Đang bóc tách văn bản cho {0} hồ sơ. Hồ sơ mới sẽ xuất hiện trong danh sách ứng viên khi xử lý xong.": "Extracting text for {0} applications. New applications appear in the applicant list once processing finishes.",
+  "Chỉ HR Recruiter mới tải CV lên vị trí này.": "Only an HR Recruiter can upload CVs to this position.",
+  "Mở rộng menu": "Expand menu",
+  "Thu gọn menu": "Collapse menu"
 }

@@ -433,7 +433,10 @@ def build_workflow(
         next_action = {
             "code": "UPLOAD_CV",
             "blocked_reason_code": None,
-            "target": _target(position_id, f"/positions/{position_id}", "tab=applications&intake=1"),
+            # Trỏ thẳng tab Tiếp nhận CV. Trước đây là `tab=applications&intake=1`:
+            # mở tab danh sách rồi cuộn xuống khung kéo-thả nằm trong đó, nên nhãn
+            # tab "Danh sách ứng viên" trỏ vào một chỗ nhận tệp.
+            "target": _target(position_id, f"/positions/{position_id}", "tab=intake"),
         }
         current_step = "CV_INTAKE"
     elif operation_active or processing:

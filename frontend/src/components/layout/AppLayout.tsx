@@ -6,7 +6,7 @@ import * as React from 'react';
 import { Alert, Box, Button, CircularProgress } from '@mui/material';
 import { useRouter, usePathname } from 'next/navigation';
 import { useState, useEffect, useRef } from 'react';
-import Sidebar from './Sidebar';
+import Sidebar, { SIDEBAR_COLLAPSED_KEY } from './Sidebar';
 import Header, { APPBAR_HEIGHT } from './Header';
 import { dashboardApi } from '@/lib/api';
 import { getCurrentUser } from '@/lib/meCache';
@@ -28,6 +28,19 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<{ display_name?: string; email?: string } | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
+  // Thu gọn menu trái. Đọc từ localStorage trong effect chứ không ở giá trị
+  // khởi tạo: `useState` chạy cả khi render phía server, và đọc localStorage ở
+  // đó làm HTML server khác HTML client ngay lần đầu — React cảnh báo hydration
+  // và menu nhảy từ rộng sang hẹp sau khi tải xong.
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  React.useEffect(() => {
+    try {
+      if (localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1') setSidebarCollapsed(true);
+    } catch {
+      // Chế độ riêng tư chặn localStorage. Mặc định mở là lựa chọn an toàn:
+      // thu gọn mà không lưu được thì người dùng vẫn bấm mở lại được.
+    }
+  }, []);
   const [attempt, setAttempt] = useState(0);
   // Số việc đang chờ cho badge trên header. Lấy từ work-queue sẵn có, không thêm
   // endpoint; trang dashboard tự tải dữ liệu của nó nên không cần badge ở đó.
@@ -131,8 +144,14 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       >
         {t("Tới nội dung chính")}
       </Box>
-      <Sidebar mobileOpen={mobileOpen} onClose={() => setMobileOpen(false)} isAdmin={systemRoles.includes('ADMIN')} canAccessRubrics={canAccessRubrics} />
-      <Header onOpenMenu={() => setMobileOpen(true)} profile={profile} workCount={workCount} />
+      <Sidebar mobileOpen={mobileOpen} onClose={() => setMobileOpen(false)} isAdmin={systemRoles.includes('ADMIN')} canAccessRubrics={canAccessRubrics}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={() => setSidebarCollapsed(value => {
+          const next = !value;
+          try { localStorage.setItem(SIDEBAR_COLLAPSED_KEY, next ? '1' : '0'); } catch { /* xem trên */ }
+          return next;
+        })} />
+      <Header onOpenMenu={() => setMobileOpen(true)} profile={profile} workCount={workCount} sidebarCollapsed={sidebarCollapsed} />
       {/* tabIndex={-1} lets the skip link move focus here; it stays out of the
           normal tab order so it is not an extra stop. */}
       <Box component="main" id="main-content" tabIndex={-1} sx={{ flexGrow: 1, minWidth: 0, backgroundColor: '#F8FAFC', minHeight: '100vh', '&:focus': { outline: 'none' } }}>

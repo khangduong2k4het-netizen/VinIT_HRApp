@@ -107,7 +107,11 @@ function formatPercent(value: number): string {
   return String(Math.round(value * 100) / 100);
 }
 
-const TAB_SLUGS = ['criteria', 'applications', 'shortlist', 'jd'] as const;
+// Thứ tự tab là một phần của giao ước URL (`?tab=<slug>`): chèn vào giữa sẽ
+// làm mọi liên kết đã chia sẻ trỏ sai tab. Tab mới thêm vào **cuối**.
+const TAB_SLUGS = ['criteria', 'applications', 'shortlist', 'jd', 'intake'] as const;
+/** Vị trí tab Tiếp nhận CV, suy ra từ TAB_SLUGS để không thành bản sao thứ hai. */
+const INTAKE_TAB_INDEX = TAB_SLUGS.indexOf('intake');
 
 /**
  * Ghi tab đang xem vào URL (`?tab=...`).
@@ -327,12 +331,19 @@ export default function PositionDetailPage() {
   useEffect(() => {
     const search = new URLSearchParams(window.location.search);
     const tab = search.get('tab');
-    const tabIndex = { criteria: 0, applications: 1, shortlist: 2, jd: 3 }[tab || ''];
-    if (tabIndex != null) setActiveTab(tabIndex);
+    const tabIndex = TAB_SLUGS.indexOf((tab || '') as typeof TAB_SLUGS[number]);
+    const resolvedTabIndex = tabIndex >= 0 ? tabIndex : null;
+    // `intake=1` là tham số của thời kỳ khung nhận CV còn nằm trong tab danh sách.
+    // Liên kết đã chia sẻ (và thông báo trong hộp thư) vẫn mang dạng
+    // `?tab=applications&intake=1`. Nó phải mở tab Tiếp nhận CV, không phải tab
+    // danh sách — nếu không, người bấm link cũ rơi vào một trang không có chỗ tải
+    // tệp và tưởng tính năng đã bị bỏ.
     if (search.get('intake') === '1') {
+      setActiveTab(INTAKE_TAB_INDEX);
       const timer = window.setTimeout(() => document.getElementById('cv-intake')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 350);
       return () => window.clearTimeout(timer);
     }
+    if (resolvedTabIndex != null) setActiveTab(resolvedTabIndex);
   }, []);
 
   const isOperationRunning = !!operationStatus && !['COMPLETED', 'FAILED'].includes(operationStatus.status);
@@ -619,9 +630,12 @@ export default function PositionDetailPage() {
     setUploadError(validateIntakeFiles(next).batchError);
   };
 
+  // Nhận CV là tab riêng (index 4). Trước đây hàm này mở tab danh sách rồi cuộn
+  // xuống khung kéo-thả nằm trong đó — chính là chỗ làm người dùng tưởng tab
+  // "Danh sách ứng viên" là nơi tiếp nhận CV.
   const scrollToIntake = useCallback(() => {
-    setActiveTab(1);
-    writeTabToUrl(1);
+    setActiveTab(INTAKE_TAB_INDEX);
+    writeTabToUrl(INTAKE_TAB_INDEX);
     window.setTimeout(() => document.getElementById('cv-intake')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
   }, []);
 
@@ -653,7 +667,8 @@ export default function PositionDetailPage() {
       return;
     }
     const search = new URLSearchParams(action.target.search || '');
-    const tabIndex = { criteria: 0, applications: 1, shortlist: 2, jd: 3 }[search.get('tab') || ''];
+    const found = TAB_SLUGS.indexOf((search.get('tab') || '') as typeof TAB_SLUGS[number]);
+    const tabIndex = found >= 0 ? found : null;
     if (tabIndex != null) { setActiveTab(tabIndex); writeTabToUrl(tabIndex); }
     if (search.get('intake') === '1') scrollToIntake();
   };
@@ -861,6 +876,7 @@ export default function PositionDetailPage() {
           <Tab label={appCounts ? `${t("Shortlist đã chia sẻ")} (${appCounts.shortlisted})` : t("Shortlist đã chia sẻ")} />
           {/* Không ghép số phiên bản vào nhãn: ở màn 1280px nó làm tab cuối bị cắt chữ. */}
           <Tab label={t("Mô tả công việc (JD)")} />
+          <Tab label={t("Tiếp nhận CV")} />
         </Tabs>
       </Box>
 
@@ -1109,39 +1125,49 @@ export default function PositionDetailPage() {
         )}
       </TabPanel>
 
-      {/* Tab 2: Applications — tiếp nhận CV trước, số liệu gộp một dòng, một lối sang trang xếp hạng */}
+      {/* Tab 2: Danh sách ứng viên.
+          Trước đây tab này mở đầu bằng khung tiếp nhận CV, nên nhãn "Danh sách ứng
+          viên" trỏ vào một chỗ kéo-thả tệp. Nay tab này chỉ nói về *hồ sơ đang có*:
+          số liệu và một lối sang danh sách thật. Việc nhận CV nằm ở tab riêng. */}
       <TabPanel value={activeTab} index={1}>
         {isHR ? (
-          <>
-            <CVIntakePanel
-              files={selectedFiles}
-              onFiles={handleFilesSelected}
-              onRemove={handleRemoveFile}
-              onUpload={handleUpload}
-              uploading={uploading}
-              uploadProgress={uploadProgress}
-              disabled={!canUpload}
-              error={uploadError}
-            />
-            <Card variant="outlined">
-              <CardContent sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2, flexWrap: 'wrap', py: 2, '&:last-child': { pb: 2 } }}>
-                <Box sx={{ display: 'flex', gap: { xs: 2, sm: 3 }, flexWrap: 'wrap' }}>
-                  {[
-                    { label: t("Tổng hồ sơ"), value: appCounts?.total, color: '#0A2B57' },
-                    { label: t("Đang xử lý CV"), value: appCounts?.processing, color: (appCounts?.processing || 0) > 0 ? '#B54708' : '#667085' },
-                    { label: t("Cần HR xem lại"), value: appCounts?.needs_review, color: (appCounts?.needs_review || 0) > 0 ? '#C72127' : '#667085' },
-                    { label: t("Đã shortlist"), value: appCounts?.shortlisted, color: '#067647' },
-                  ].map(item => (
-                    <Box key={item.label}>
-                      <Typography variant="caption" color="text.secondary">{item.label}</Typography>
-                      <Typography variant="h4" sx={{ fontSize: 20, fontWeight: 700, color: item.color }}>{item.value ?? '—'}</Typography>
-                    </Box>
-                  ))}
-                </Box>
-                <Button component={Link} href={`/positions/${positionId}/applicants`} variant="contained" color="secondary">{t('Mở trang xếp hạng')}</Button>
-              </CardContent>
-            </Card>
-          </>
+          <Card variant="outlined">
+            <CardContent sx={{ py: 2.5, '&:last-child': { pb: 2.5 } }}>
+              <Box sx={{ display: 'flex', gap: { xs: 2, sm: 3 }, flexWrap: 'wrap', mb: 2 }}>
+                {[
+                  { label: t("Tổng hồ sơ"), value: appCounts?.total, color: '#0A2B57' },
+                  { label: t("Đang xử lý CV"), value: appCounts?.processing, color: (appCounts?.processing || 0) > 0 ? '#B54708' : '#667085' },
+                  { label: t("Cần HR xem lại"), value: appCounts?.needs_review, color: (appCounts?.needs_review || 0) > 0 ? '#C72127' : '#667085' },
+                  { label: t("Đã shortlist"), value: appCounts?.shortlisted, color: '#067647' },
+                ].map(item => (
+                  <Box key={item.label}>
+                    <Typography variant="caption" color="text.secondary">{item.label}</Typography>
+                    <Typography variant="h4" sx={{ fontSize: 20, fontWeight: 700, color: item.color }}>{item.value ?? '—'}</Typography>
+                  </Box>
+                ))}
+              </Box>
+              {appCounts?.total ? (
+                <>
+                  <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+                    {t("Xếp hạng sàng lọc, bộ lọc theo bằng chứng và thao tác shortlist nằm ở trang danh sách ứng viên.")}
+                  </Typography>
+                  <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                    <Button component={Link} href={`/positions/${positionId}/applicants`} variant="contained" color="secondary">{t("Mở danh sách ứng viên")}</Button>
+                    <Button component={Link} href={`/positions/${positionId}/applicants`} variant="outlined">{t("Xem xếp hạng")}</Button>
+                  </Box>
+                </>
+              ) : (
+                /* Chưa có hồ sơ nào: mời sang tab tiếp nhận thay vì dẫn tới một
+                   danh sách rỗng. Đây là câu trả lời cho "Ứng viên đâu?" */
+                <>
+                  <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+                    {t("Vị trí này chưa có hồ sơ nào. Tải CV lên để bắt đầu chấm điểm.")}
+                  </Typography>
+                  <Button variant="contained" color="secondary" startIcon={<UploadFileIcon />} onClick={() => goToTab(4)}>{t("Đi tới tiếp nhận CV")}</Button>
+                </>
+              )}
+            </CardContent>
+          </Card>
         ) : (
           <Card><CardContent sx={{ textAlign: 'center', py: 6 }}>
             <Typography variant="body1" color="text.secondary" sx={{ mb: 2 }}>{t("Bạn chỉ xem được hồ sơ đã được HR chia sẻ qua shortlist.")}</Typography>
@@ -1187,6 +1213,47 @@ export default function PositionDetailPage() {
             <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{selectedJd?.content_text}</Typography>
           </> : <Typography color="text.secondary">{t("Chưa có mô tả công việc.")}</Typography>}
         </CardContent></Card>
+      </TabPanel>
+
+      {/* Tab 5: Tiếp nhận CV.
+          Tách khỏi tab danh sách vì đây là một việc khác, không phải một phần của
+          danh sách: nhận tệp vào hệ thống, so với xem hồ sơ đã có. `id="cv-intake"`
+          được giữ nguyên để liên kết cũ (`?tab=applications&intake=1`) vẫn cuộn
+          đúng chỗ, và `scrollToIntake` nay chuyển sang tab này. */}
+      <TabPanel value={activeTab} index={4}>
+        {isHR ? (
+          <Box id="cv-intake">
+            <CVIntakePanel
+              files={selectedFiles}
+              onFiles={handleFilesSelected}
+              onRemove={handleRemoveFile}
+              onUpload={handleUpload}
+              uploading={uploading}
+              uploadProgress={uploadProgress}
+              disabled={!canUpload}
+              error={uploadError}
+            />
+            {!canUpload && (
+              <Alert severity="info" sx={{ mt: 1.5 }}>
+                {t("Cần duyệt bộ tiêu chí cho JD hiện tại và mở vị trí trước khi nhận CV.")}
+              </Alert>
+            )}
+            {(appCounts?.processing || 0) > 0 && (
+              <Alert severity="warning" sx={{ mt: 1.5 }}>
+                {t("Đang bóc tách văn bản cho {0} hồ sơ. Hồ sơ mới sẽ xuất hiện trong danh sách ứng viên khi xử lý xong.", appCounts?.processing as number)}
+              </Alert>
+            )}
+            <Box sx={{ mt: 2 }}>
+              <Button component={Link} href={`/positions/${positionId}/applicants`} variant="outlined">
+                {t("Mở danh sách ứng viên")}{appCounts?.total ? ` (${appCounts.total})` : ''}
+              </Button>
+            </Box>
+          </Box>
+        ) : (
+          <Card><CardContent sx={{ textAlign: 'center', py: 6 }}>
+            <Typography variant="body1" color="text.secondary">{t("Chỉ HR Recruiter mới tải CV lên vị trí này.")}</Typography>
+          </CardContent></Card>
+        )}
       </TabPanel>
 
       <Dialog open={jdDialogOpen} onClose={() => { if (!savingJd && (!jdDirty || window.confirm(t('Nội dung JD chưa lưu sẽ bị mất. Tiếp tục?')))) setJdDialogOpen(false); }} maxWidth="md" fullWidth>

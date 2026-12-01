@@ -9,6 +9,73 @@ nhánh đang làm, (3) push lên nhánh đó. Nhánh chung duy nhất của dự
 `freebuff/1434fda45407dc1a68600843` (nhánh `feature/ux-finish-application` đã được
 bỏ; nội dung của nó nằm trọn trong nhánh chung).
 
+## 2026-12-01 (6) — Tách tab Tiếp nhận CV, gọn menu, thu gọn được thanh trái
+
+Ba yêu cầu giao diện, cùng một lượt vì đều đụng khung điều hướng.
+
+### 1. Tab "Danh sách ứng viên" không còn là chỗ tiếp nhận CV
+
+Tab số 2 của trang Position mở đầu bằng `CVIntakePanel` — khung kéo-thả tệp — rồi
+mới tới bốn ô số liệu và một nút sang trang xếp hạng. Nhãn tab nói "Danh sách ứng
+viên" nhưng thứ đầu tiên nhìn thấy là chỗ nhận tệp, còn **danh sách thật** nằm ở
+`/positions/[id]/applicants` (một trang riêng 1793 dòng có bộ lọc, chọn nhiều,
+shortlist). Hai chỗ khác nhau, một cái tên.
+
+**Không nhúng danh sách vào tab.** Chép bảng đó vào trang Position là tạo hai bản
+sao của cùng một nghiệp vụ, và chúng lệch nhau ngay lần sửa đầu tiên — đúng loại
+lỗi mà dự án này đã gặp với ngưỡng phủ (0.7 viết ở hai nơi).
+
+**Thay đổi:**
+- Tab 2 chỉ nói về hồ sơ **đang có**: bốn ô số liệu + nút "Mở danh sách ứng viên".
+  Chưa có hồ sơ nào thì mời sang tab tiếp nhận (trước đây dẫn tới danh sách rỗng).
+- Tab 5 mới — "Tiếp nhận CV" — chứa `CVIntakePanel`, cảnh báo khi chưa đủ điều
+  kiện nhận, cảnh báo số hồ sơ đang bóc tách, và lối sang danh sách.
+- `scrollToIntake` (nút "Nhận CV" ở đầu trang) mở tab 5.
+- `TAB_SLUGS` thêm `intake` **ở cuối** chứ không chèn vào giữa: index là một phần
+  của giao ước URL, chèn giữa làm mọi liên kết đã chia sẻ trỏ sai tab. Ánh xạ
+  ngược đổi từ object viết tay sang `TAB_SLUGS.indexOf` để không thành bản sao.
+- Backend `next_action` cho `UPLOAD_CV` đổi từ `tab=applications&intake=1` sang
+  `tab=intake`.
+- Liên kết cũ `?tab=applications&intake=1` **vẫn chạy**: tham số `intake=1` nay
+  mở tab 5. Không sửa thì link đã chia sẻ rơi vào trang không có chỗ tải tệp.
+
+### 2. Bỏ hai mục demo khỏi menu
+
+Bỏ `Email offline (demo)` → `/email-demo` và `Talent Pool (demo)` →
+`/talent-pool-demo`. Giữ `Talent Pool` (`/talent-pool`) và `Gmail thử nghiệm`
+(`/gmail-test`) — cái sau là công cụ **thật** (gọi Gmail API, có nhánh spam/mã
+độc/tiếp nhận), không phải mock.
+
+**Chưa xoá file** của hai trang demo. Chúng không còn lối vào nào từ giao diện,
+nhưng xoá trang là việc riêng và cần biết có ai đang mở bằng URL trực tiếp;
+quyết định đó để người dùng chốt.
+
+### 3. Thanh menu trái thu gọn được
+
+Nút mũi tên ở đáy menu (cạnh phần bản quyền) chuyển giữa đủ chữ (260px) và rail
+icon (72px). Trạng thái nhớ qua `localStorage` (`hra_sidebar_collapsed`).
+
+Ba chi tiết đáng ghi lại:
+- **Drawer mobile không thu gọn.** Nó che nội dung nên không có lý do tiết kiệm
+  chỗ; dùng chung một cờ cho hai drawer là cách để menu điện thoại mất nhãn.
+- **Nhãn nhóm đổi thành đường kẻ** khi ở rail. Chữ "Công việc tuyển dụng" ở 72px
+  bị cắt thành dấu chấm lửng vô nghĩa; đường kẻ giữ nhịp phân nhóm mà không giả
+  vờ có chữ.
+- **`Header` phải co theo.** Nó đặt `width: calc(100% - DRAWER_WIDTH)`, nên nếu
+  chỉ thu hẹp Drawer thì header rộng ra khỏi màn hình. Nay Header nhận
+  `sidebarCollapsed` và tính lại cả `width` lẫn `ml`.
+
+Đọc `localStorage` trong `useEffect` chứ không ở giá trị khởi tạo `useState`: chạy
+ở đó sẽ làm HTML server khác HTML client ngay lần đầu (hydration mismatch) và menu
+nhảy từ rộng sang hẹp sau khi tải.
+
+**Kiểm thử.** Backend 918 passed / 220 skipped. Frontend `test:unit` 277 passed,
+`test:i18n` 6/6 (thêm 7 khoá mới), `tsc --noEmit` sạch, `eslint` sạch trên bốn
+file đã sửa.
+
+**Chưa kiểm.** Chưa chạy e2e cục bộ (sandbox không có Chromium) — dựa vào job e2e
+của CI. Chưa chụp màn hình để xem rail ở 1280px.
+
 ## 2026-12-01 (5) — Hồ sơ trượt must-have vẫn được xếp hạng
 
 Người dùng chấm lại 3 CV và báo: "vẫn dính HR xác minh cả 3, chưa đảm bảo yếu tố

@@ -11,7 +11,7 @@ import NotificationsActiveIcon from '@mui/icons-material/NotificationsActive';
 import KeyIcon from '@mui/icons-material/Key';
 import LogoutIcon from '@mui/icons-material/Logout';
 import { useRouter } from 'next/navigation';
-import { DRAWER_WIDTH } from './Sidebar';
+import { DRAWER_WIDTH, DRAWER_WIDTH_COLLAPSED } from './Sidebar';
 import NotificationBell from './NotificationBell';
 
 const APPBAR_HEIGHT = 64;
@@ -21,9 +21,11 @@ interface HeaderProps {
   profile?: { display_name?: string; email?: string } | null;
   /** Số việc đang chờ, để việc mới không chỉ hiện khi HR tự mở dashboard. */
   workCount?: number | null;
+  /** Menu trái đang thu gọn: header phải rộng ra đúng phần menu trả lại. */
+  sidebarCollapsed?: boolean;
 }
 
-export default function Header({ onOpenMenu, profile, workCount }: HeaderProps) {
+export default function Header({ onOpenMenu, profile, workCount, sidebarCollapsed = false }: HeaderProps) {
   const { t } = useI18n();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const router = useRouter();
@@ -35,8 +37,11 @@ export default function Header({ onOpenMenu, profile, workCount }: HeaderProps) 
   };
   const name = profile?.display_name || profile?.email || t("Tài khoản");
   return (
-    <AppBar position="fixed" sx={{ height: APPBAR_HEIGHT, width: { xs: '100%', md: `calc(100% - ${DRAWER_WIDTH}px)` },
-      ml: { md: `${DRAWER_WIDTH}px` }, zIndex: theme => theme.zIndex.drawer + 1, backgroundColor: '#0A2B57', boxShadow: '0 1px 3px rgba(0,0,0,.1)' }}>
+    <AppBar position="fixed" sx={{ height: APPBAR_HEIGHT,
+      width: { xs: '100%', md: `calc(100% - ${sidebarCollapsed ? DRAWER_WIDTH_COLLAPSED : DRAWER_WIDTH}px)` },
+      ml: { md: `${sidebarCollapsed ? DRAWER_WIDTH_COLLAPSED : DRAWER_WIDTH}px` },
+      transition: 'width .2s ease, margin-left .2s ease',
+      zIndex: theme => theme.zIndex.drawer + 1, backgroundColor: '#0A2B57', boxShadow: '0 1px 3px rgba(0,0,0,.1)' }}>
       <Toolbar sx={{ minHeight: `${APPBAR_HEIGHT}px !important`, gap: 1.5 }}>
         <IconButton color="inherit" onClick={onOpenMenu} aria-label={t("Mở menu điều hướng")} edge="start" sx={{ display: { xs: 'inline-flex', md: 'none' } }}><MenuIcon /></IconButton>
         <Box sx={{ flexGrow: 1, minWidth: 0 }}>
