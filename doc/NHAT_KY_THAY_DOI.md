@@ -9,6 +9,41 @@ nhánh đang làm, (3) push lên nhánh đó. Nhánh chung duy nhất của dự
 `freebuff/1434fda45407dc1a68600843` (nhánh `feature/ux-finish-application` đã được
 bỏ; nội dung của nó nằm trọn trong nhánh chung).
 
+## 2026-11-30 — Xác minh `trace_id` và `cost_details` bằng SDK Langfuse thật
+
+**Vì sao.** Hai thứ P0 dựa vào đều chỉ được kiểm bằng `FakeSpan` — lớp này tự khai
+`trace_id = "trace-123"` và nhận **mọi** kwarg trong `update()`. Nếu SDK thật đặt tên khác (ví dụ
+`get_current_trace_id`, hay khoá `cost_details_usd`), code sẽ chạy mà không ghi được gì: trace id
+luôn `None` và `totalCost` luôn rỗng, không test nào đỏ.
+
+**Cách kiểm.** Thêm test dùng đúng SDK 4.18.0 với `InMemorySpanExporter` của OpenTelemetry (không
+mạng), rồi đọc **span đã export** thay vì object trả về:
+
+- span `hra.assessment` thật trả `.trace_id` là 32 ký tự hex, **bằng đúng** `context.trace_id` của
+  span export, và vẫn đọc được **sau khi** khối `with` đóng — worker đọc nó đúng ở chỗ đó;
+- generation nằm cùng trace với span assessment;
+- `generation.update(cost_details=...)` đi vào thuộc tính `langfuse.observation.cost_details` đúng số
+  ta tính (2 USD/1M vào, 4 USD/1M ra, 1000/500 token ⇒ 0,002 + 0,002 = 0,004), `usage_details` vào
+  `langfuse.observation.usage_details`.
+
+**Kết quả.** Tên API trong code **đúng**, không phải sửa gì: `LangfuseSpan` có property `trace_id`
+(không có `get_current_trace_id`), và SDK nhận `cost_details` dạng dict rồi serialize thành JSON.
+
+**Một cạm bẫy phát hiện khi viết test.** OpenTelemetry chỉ cho đặt global `TracerProvider` **một lần**
+trong tiến trình. Test đầu tiên dựng provider riêng chạy được, test thứ hai cũng dựng provider riêng
+thì **không nhận được span nào** (`KeyError: 'hra.assessment'`) — lỗi im lặng đúng kiểu fake span che
+mất. Đã gom hai test SDK thật về chung một fixture `real_sdk` (scope module) và `exporter.clear()` ở
+đầu mỗi test.
+
+**Kiểm ngược.** 2/2 đỏ: đổi chỗ đọc trace id sang chỉ `get_current_trace_id` ⇒ test đỏ; cho wrapper
+nuốt `cost_details` trong `Observation.update` ⇒ test đỏ.
+
+**Đã chạy.** `test_langfuse_observability.py`: 15 passed; toàn bộ backend: xem kết quả ở commit. Ruff
+sạch.
+
+**Chưa kiểm.** Chưa có project Langfuse thật: test chứng minh span mang đúng thuộc tính mà Langfuse
+đọc, nhưng chưa thấy `totalCost` hiện trên UI thật.
+
 ## 2026-11-30 — Dọn lại phần đọc Langfuse sau khi rà P0
 
 **Vì sao.** Rà lại P0 (reader, endpoint, tab "Chất lượng AI", test) với con mắt mới: phần logic đúng
