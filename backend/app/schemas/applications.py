@@ -1,5 +1,4 @@
-from pydantic import BaseModel, Field
-from datetime import datetime
+from pydantic import Field
 from typing import Optional, List
 from uuid import UUID
 from enum import Enum
@@ -91,6 +90,7 @@ class EvidenceItem(BaseSchema):
 
 
 class CriterionResult(BaseSchema):
+    result_id: Optional[UUID] = None
     criterion_id: UUID
     criterion_name: str
     category: str

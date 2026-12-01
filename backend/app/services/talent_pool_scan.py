@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from collections import Counter
 from datetime import datetime
 from typing import Callable, Optional
@@ -27,7 +28,7 @@ from app.services.deterministic_matching import deterministic_matcher
 from app.services.identity_matching import normalize_email, normalize_phone
 from app.services.matching import matching_engine
 from app.services.redaction import redact_text
-from app.services.talent_pool import eligible_pool, pool_expiry
+from app.services.talent_pool import eligible_pool, pool_block_message, pool_expiry
 
 DECISIONS = ("CONTACT", "SKIP", "LATER")
 QUOTE_LIMIT = 300
@@ -385,6 +386,12 @@ def record_decision(db, *, scan_id: str, application_id: str, decision: str, use
     return bool(done)
 
 
+_NOT_A_NAME_WORDS = {
+    "cv", "resume", "curriculum", "vitae", "vinuni", "vinuniversity", "engineer", "developer", "analyst",
+    "designer", "scientist", "intern", "senior", "junior", "fresher", "position", "application",
+}
+
+
 def usable_candidate_name(display_name: str | None, cv_filename: str | None) -> str | None:
     """A person's name for a greeting, or None.
 
@@ -397,6 +404,11 @@ def usable_candidate_name(display_name: str | None, cv_filename: str | None) -> 
         return None
     lowered = name.lower()
     if lowered.endswith((".pdf", ".docx", ".doc", ".jpg", ".jpeg", ".png")) or "_" in name:
+        return None
+    # Words that belong to a CV file name or a job title, not to a person.
+    if re.search(r"\d", name) or re.search(r"\s[-–—]\s", name):
+        return None
+    if _NOT_A_NAME_WORDS & set(re.findall(r"[a-zà-ỹ]+", lowered)):
         return None
     if cv_filename:
         stem = os.path.splitext(os.path.basename(cv_filename))[0].strip().lower()
@@ -413,7 +425,7 @@ def reveal_contact(db, *, scan_id: str, application_id: str) -> dict:
     if application_id not in still:
         db.execute(text("DELETE FROM app_private.talent_pool_scan_results WHERE scan_id = :s AND application_id = :a"),
                    {"s": scan_id, "a": application_id})
-        raise ScanError("Hồ sơ không còn trong Talent Pool", 409)
+        raise ScanError(pool_block_message(db, application_id), 409)
     row = db.execute(text("""
         SELECT r.hr_decision, s.status AS scan_status,
                tp.title AS target_title, tp.position_code AS target_code,
