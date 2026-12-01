@@ -522,51 +522,25 @@ def test_keeping_the_old_behaviour_is_one_setting():
         "người dùng cấu hình, không phải của lần nâng cấp này")
 
 
-def test_possible_mismatch_is_ranked_but_after_every_clean_application():
-    """Hồ sơ trượt must-have vẫn có hạng, nhưng luôn nằm sau hồ sơ sạch.
+def test_possible_mismatch_never_gets_a_rank_number():
+    """Máy đã kết luận trượt must-have thì không được nằm trên bảng xếp hạng.
 
-    Luật cũ bỏ hẳn hồ sơ này khỏi bảng. Lý do khi đó: điểm thường 0 nên nó nằm
-    cuối danh sách, đúng chỗ không ai xem. Nhưng khi **cả một đợt** đều trượt
-    một tiêu chí (đo được: 3 CV liên tiếp, mỗi CV trượt một tiêu chí khác
-    nhau), không hồ sơ nào có hạng và bảng xếp hạng **trống hoàn toàn**.
-
-    Nay sự bảo vệ là nhãn chứ không phải sự vắng mặt: dòng vẫn mang
-    ``has_mismatch`` để giao diện hiện "Có dấu hiệu miss-match".
+    Điểm của hồ sơ này thường 0, nên nếu có hạng nó nằm cuối danh sách — đúng
+    chỗ không ai quay lại xem, và một lần loại oan ở đó không có cơ chế nào
+    phát hiện.
     """
     apps = [
-        {"application_id": "mismatch", "latest_assessment": {
-            "evidence_coverage": 1.0, "matching_status": "POSSIBLE_MISMATCH", "matching_score": 0}},
         {"application_id": "ok", "latest_assessment": {
             "evidence_coverage": 1.0, "matching_status": "MEETS_MANDATORY", "matching_score": 90}},
+        {"application_id": "mismatch", "latest_assessment": {
+            "evidence_coverage": 1.0, "matching_status": "POSSIBLE_MISMATCH", "matching_score": 0}},
     ]
     ranked = {item["application_id"]: item
               for item in matching_engine.rank_applications(apps, [])}
 
-    assert ranked["ok"]["rank_number"] == 1, "hồ sơ sạch luôn đứng trước"
-    assert ranked["mismatch"]["rank_number"] == 2, "vẫn có hạng, không bị xoá khỏi bảng"
-    assert ranked["mismatch"]["has_mismatch"] is True, "nhãn là thứ bảo vệ, không phải sự vắng mặt"
-
-
-def test_a_whole_batch_of_mismatches_still_produces_a_ranking():
-    """Đúng ca đã xảy ra: cả đợt trượt must-have ⇒ bảng xếp hạng từng trống.
-
-    Ba hồ sơ, độ phủ đều trên ngưỡng, mỗi hồ sơ trượt một must-have khác nhau.
-    Trước đây ``rank_number`` là None cho cả ba, nên người dùng thấy một vị trí
-    có ứng viên mà không có thứ hạng nào.
-    """
-    apps = [
-        {"application_id": "andrei", "latest_assessment": {
-            "evidence_coverage": 0.89, "matching_status": "POSSIBLE_MISMATCH", "matching_score": 15.6}},
-        {"application_id": "claire", "latest_assessment": {
-            "evidence_coverage": 0.92, "matching_status": "POSSIBLE_MISMATCH", "matching_score": 15.1}},
-        {"application_id": "billy", "latest_assessment": {
-            "evidence_coverage": 0.92, "matching_status": "POSSIBLE_MISMATCH", "matching_score": 0.0}},
-    ]
-    ranked = matching_engine.rank_applications(apps, [])
-
-    assert [item["rank_number"] for item in ranked] == [1, 2, 3], (
-        "không hồ sơ nào được phép rơi khỏi bảng chỉ vì trượt must-have")
-    assert all(item["has_mismatch"] for item in ranked), "cả ba vẫn mang nhãn lệch"
+    assert ranked["mismatch"]["rank_number"] is None
+    assert ranked["ok"]["rank_number"] == 1, "hồ sơ đủ điều kiện vẫn phải có hạng, không bị đẩy số"
+    assert ranked["mismatch"]["has_mismatch"] is True
 
 
 def test_an_unassessed_application_still_gets_no_rank():

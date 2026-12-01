@@ -198,3 +198,82 @@ def test_human_resolved_does_not_block_other_criteria():
     outcomes = {f["criterion_id"]: f["outcome"] for f in updated}
     assert outcomes["c1"] == "UNCLEAR", "HR đã quyết -> giữ"
     assert outcomes["c2"] == "NO_MATCH", "HR chưa quyết -> áp quy tắc"
+
+
+# ---------------------------------------------------------------------------
+# Lý do nói ngược lại kết luận
+#
+# Đo trên production (2026-12-01, hồ sơ Andrei Popescu, chấm bằng route dự phòng
+# `deepseek-v4.1-flash:free` sau 9 lần 402):
+#
+#   SQL     → reasoning: "The CV explicitly shows SQL work and relational
+#             database expertise" ... outcome = UNCLEAR
+#   Testing → reasoning: "Unit testing is explicitly evidenced" ... outcome = UNCLEAR
+#
+# UNCLEAR bị loại khỏi cả tử số lẫn mẫu số, nên một tiêu chí thật ra ĐẠT lại làm
+# điểm và độ phủ cùng tụt (coverage 0.89 → 0.30 trên cùng CV).
+# ---------------------------------------------------------------------------
+def _contradicting(cid="c1", reasoning="The CV explicitly shows Python work.", quote=""):
+    return {
+        "criterion_id": cid, "outcome": "UNCLEAR", "confidence_band": "HIGH",
+        "confidence": 0.9, "score": None, "reasoning": reasoning,
+        "evidence": {"verbatim_quote": quote, "page_number": None},
+        "requires_verification": True,
+    }
+
+
+def test_reasoning_that_claims_evidence_is_flagged_not_silently_scored():
+    """Không tự cho điểm — chỉ gắn cờ để tiêu chí được chấm lại.
+
+    Máy không có trích dẫn nguyên văn để biện hộ cho một kết luận "đạt", và tự
+    sinh trích dẫn là đúng thứ mà `evidence_items` sinh ra để chặn.
+    """
+    specs = {"c1": _spec("SKILL", "Python")}
+    updated, changed = apply_absence_rule([_contradicting()], specs, CV)
+
+    assert updated[0]["outcome"] == "UNCLEAR", "không tự nâng thành MATCH"
+    assert updated[0]["score"] is None, "không cấp điểm chưa chứng minh được"
+    assert updated[0]["requires_retry"] is True, "phải được chấm lại"
+    assert updated[0]["contradictory_reasoning"]["reason"] == "REASONING_CONTRADICTS_UNCLEAR"
+    assert changed and changed[0]["criterion_id"] == "c1"
+
+
+def test_claim_of_evidence_without_the_keyword_in_cv_is_not_flagged():
+    """Lời mô hình tự nó không đủ để sửa lời mô hình.
+
+    Nếu từ khoá KHÔNG có trong CV thì câu "explicitly shows" là bịa, và UNCLEAR
+    mới là kết luận an toàn — không đánh dấu, không chấm lại.
+    """
+    specs = {"c1": _spec("SKILL", "Kubernetes")}
+    updated, changed = apply_absence_rule([_contradicting()], specs, CV)
+    assert "requires_retry" not in updated[0]
+    # Không có từ khoá → rơi vào luật vắng mặt: NO_MATCH, không phải chấm lại.
+    assert updated[0]["outcome"] == "NO_MATCH"
+
+
+def test_negated_reasoning_is_never_treated_as_evidence_present():
+    """"no evidence that the CV explicitly shows X" chứa cả hai loại cụm từ."""
+    from app.services.absence_check import reasoning_claims_evidence_present
+
+    assert reasoning_claims_evidence_present("The CV explicitly shows SQL work.")
+    assert not reasoning_claims_evidence_present(
+        "There is no evidence that the CV explicitly shows SQL work.")
+    assert not reasoning_claims_evidence_present("No mention of Docker is found.")
+    assert not reasoning_claims_evidence_present("")
+
+
+def test_a_human_verdict_is_never_flagged_for_retry():
+    """Người đã kết luận thì máy không được xếp lại việc."""
+    specs = {"c1": _spec("SKILL", "Python")}
+    updated, changed = apply_absence_rule(
+        [_contradicting()], specs, CV, human_resolved={"c1"})
+    assert "requires_retry" not in updated[0]
+    assert changed == []
+
+
+def test_model_doubting_itself_is_not_flagged():
+    """Lý do nói "không chắc" thì không phải mâu thuẫn — không chấm lại vô ích."""
+    specs = {"c1": _spec("SKILL", "Python")}
+    finding = _contradicting(reasoning="Evidence is ambiguous and unclear.")
+    updated, _ = apply_absence_rule([finding], specs, CV)
+    assert "requires_retry" not in updated[0]

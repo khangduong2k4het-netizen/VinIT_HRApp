@@ -258,10 +258,24 @@ class MatchingEngine:
         if mandatory_applicable_weight > 0 and mandatory_coverage < settings.MIN_MANDATORY_COVERAGE:
             needs_mandatory_review = True
 
-        # Determine matching status
+        # Determine matching status.
+        #
+        # THỨ TỰ QUAN TRỌNG: trượt must-have được xét TRƯỚC độ phủ.
+        #
+        # Bản trước là `has_mandatory_mismatch and not needs_verification`, tức là
+        # một kết luận chắc chắn ("CV không đáp ứng tiêu chí bắt buộc X, có trích
+        # dẫn") bị một sự thiếu chắc chắn ("còn tiêu chí khác chưa đọc ra") che
+        # lấp. Đo trên production: Andrei cov 0.30 / 3 NO_MATCH mang nhãn "cần HR
+        # xác minh" — như thể chưa biết gì, trong khi đã biết nó trượt ba tiêu
+        # chí bắt buộc.
+        #
+        # Hai câu hỏi này độc lập nhau và phải trả lời riêng:
+        #   "Hồ sơ có trượt tiêu chí bắt buộc không?"  → matching_status
+        #   "Đã đọc đủ bằng chứng chưa?"              → needs_verification
+        # Gộp chúng làm một là cách để câu trả lời thứ nhất biến mất.
         if not criteria or total_applicable_weight == 0:
             matching_status = "NOT_ASSESSED"
-        elif has_mandatory_mismatch and not needs_verification:
+        elif has_mandatory_mismatch:
             matching_status = "POSSIBLE_MISMATCH"
         elif needs_verification:
             matching_status = "NEEDS_HR_VERIFICATION"
@@ -627,6 +641,19 @@ class MatchingEngine:
             rank_num = current_rank if (
                 coverage >= settings.MIN_EVIDENCE_COVERAGE
                 and status != "NOT_ASSESSED"
+                # `POSSIBLE_MISMATCH` không có số thứ hạng. Máy đã kết luận hồ
+                # sơ này trượt một tiêu chí bắt buộc; cho nó một thứ hạng là
+                # đặt nó lên bảng cạnh những hồ sơ đã đáp ứng, và vì điểm của
+                # nó thường 0, nó nằm cuối danh sách — đúng chỗ không ai quay
+                # lại xem. Một lần loại oan ở đó không có cơ chế nào phát hiện.
+                #
+                # Hệ quả của luật trên: một hồ sơ trượt must-have mà độ phủ
+                # THẤP vẫn mang nhãn `POSSIBLE_MISMATCH` (chứ không bị nhãn "cần
+                # xác minh" che mất). Nó không có số thứ hạng vì hai lý do độc
+                # lập, cả hai đều đúng: độ phủ dưới ngưỡng, và đã trượt bắt buộc.
+                # Nhãn nói đúng điều đã biết; việc không có hạng nói đúng điều
+                # chưa đủ căn cứ để xếp. Hai câu trả lời khác nhau, không mâu thuẫn.
+                and status != "POSSIBLE_MISMATCH"
             ) else None
 
             result.append({

@@ -89,6 +89,118 @@ def _spec_variants(spec: dict[str, Any]) -> list[str]:
     return variants
 
 
+#: Cụm từ trong `reasoning` nói rằng mô hình ĐÃ TÌM THẤY bằng chứng.
+#:
+#: Vì sao cần danh sách này: đo trên production, một lần chấm bằng model dự
+#: phòng cho ra những dòng tự mâu thuẫn —
+#:
+#:   SQL      → "The CV **explicitly shows SQL work** and relational database
+#:              expertise" ... outcome = UNCLEAR
+#:   Testing  → "Unit testing is **explicitly evidenced**" ... outcome = UNCLEAR
+#:
+#: Lý do khẳng định có bằng chứng, kết luận lại là "chưa rõ". Đây không phải
+#: chuyện mô hình thận trọng — đây là nó điền sai trường, và hậu quả nặng:
+#: UNCLEAR bị loại khỏi cả tử số lẫn mẫu số, nên một tiêu chí thật ra ĐẠT lại
+#: làm điểm và độ phủ cùng tụt.
+_EVIDENCE_PRESENT_CUES = (
+    "explicitly shows", "explicitly evidences", "explicitly evidenced",
+    "explicitly states", "explicitly mentions", "explicitly lists",
+    "is listed as a skill", "are listed as skills", "is clearly evidenced",
+    "the cv shows", "the cv describes", "the cv demonstrates",
+    "demonstrates experience", "explicitly demonstrates", "clearly demonstrates",
+    "is evidenced", "are evidenced", "is documented", "are documented",
+)
+
+#: Cụm từ nói rằng bằng chứng KHÔNG có. Dùng để không "cứu" một câu đã nói rõ
+#: là thiếu: "there is no evidence that the CV explicitly shows X" chứa cả hai
+#: loại cụm, và cái sau (phủ định) phải thắng.
+_EVIDENCE_ABSENT_CUES = (
+    "no mention", "no evidence", "not mentioned", "is absent", "are absent",
+    "does not mention", "do not mention", "does not appear", "nowhere",
+    "no explicit mention", "lacks", "lacking", "without any",
+)
+
+
+def reasoning_claims_evidence_present(reasoning: str) -> bool:
+    """Lý do này có nói rằng mô hình ĐÃ thấy bằng chứng không.
+
+    Hàm thuần, tách khỏi luật chấm điểm để test được mà không cần dựng cả một
+    finding. Trả ``False`` khi câu chứa dấu hiệu phủ định — thà bỏ sót một ca
+    còn hơn "cứu" một tiêu chí mà mô hình đã nói rõ là thiếu.
+    """
+    text = normalize_text(str(reasoning or ""))
+    if not text:
+        return False
+    if any(cue in text for cue in _EVIDENCE_ABSENT_CUES):
+        return False
+    return any(cue in text for cue in _EVIDENCE_PRESENT_CUES)
+
+
+def contradictory_unclear(
+    findings: Iterable[dict[str, Any]],
+    cv_text: str,
+    human_resolved: Iterable[str] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Finding ``UNCLEAR`` mà lý do nói ngược lại, và từ khoá có thật trong CV.
+
+    Hai điều kiện phải cùng đúng:
+
+    1. ``reasoning`` khẳng định đã thấy bằng chứng (xem
+       ``_EVIDENCE_PRESENT_CUES``), outcome lại là ``UNCLEAR``.
+    2. Từ khoá của tiêu chí **có** trong toàn văn CV.
+
+    Điều kiện 2 là thứ biến phép đoán thành phép đo: lời mô hình nói không đủ
+    để sửa lời mô hình. Nếu từ khoá không có trong CV thì câu "explicitly shows"
+    là mô hình bịa, và lúc đó ``UNCLEAR`` mới là kết luận an toàn.
+
+    Không bao giờ đụng vào tiêu chí một NGƯỜI đã kết luận.
+    """
+    return _contradictions(findings, cv_text, human_resolved)
+
+
+def _contradictions(
+    findings: Iterable[dict[str, Any]],
+    cv_text: str,
+    human_resolved: Iterable[str] | None,
+    requirement_specs: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Phần dùng chung; ``requirement_specs`` tuỳ chọn để không đổi chữ ký cũ."""
+    resolved = {str(item) for item in (human_resolved or ())}
+    normalized_cv = f" {normalize_text(cv_text or '')} "
+    if len(normalized_cv.strip()) < MIN_MEANINGFUL_CHARS:
+        return {}
+    specs = requirement_specs or {}
+    found: dict[str, dict[str, Any]] = {}
+    for finding in findings:
+        if str(finding.get("outcome") or "").strip().upper() != "UNCLEAR":
+            continue
+        criterion_id = str(finding.get("criterion_id") or "")
+        if not criterion_id or criterion_id in resolved:
+            continue
+        if finding.get("evidence_unverifiable"):
+            continue
+        if not reasoning_claims_evidence_present(finding.get("reasoning") or ""):
+            continue
+        spec = specs.get(criterion_id)
+        if spec is not None:
+            variants = _spec_variants(spec)
+            if not variants:
+                continue
+            confirmed = any(_appears_in(normalized_cv, variant) for variant in variants)
+        else:
+            # Không có spec: vẫn kiểm được nếu chính lý do có trích dẫn nguyên văn
+            # nằm trong CV. Không có trích dẫn thì không kết luận.
+            quote = str((finding.get("evidence") or {}).get("verbatim_quote") or "").strip()
+            confirmed = bool(quote) and _appears_in(normalized_cv, normalize_text(quote))
+        if not confirmed:
+            continue
+        found[criterion_id] = {
+            "reason": "REASONING_CONTRADICTS_UNCLEAR",
+            "reasoning": str(finding.get("reasoning") or "")[:300],
+        }
+    return found
+
+
 def _appears_in(text: str, variant: str) -> bool:
     return f" {variant} " in f" {text} "
 
@@ -115,7 +227,27 @@ def absent_criteria(
 
     decided: dict[str, dict[str, Any]] = {}
     for finding in findings:
-        if str(finding.get("outcome") or "").strip().upper() != "UNCLEAR":
+        outcome = str(finding.get("outcome") or "").strip().upper()
+        # Xét CẢ hai nhãn "chưa quyết được": UNCLEAR (mô hình không đọc ra) và
+        # NO_MATCH (mô hình tự kết luận trượt).
+        #
+        # Vì sao phải có NO_MATCH trong danh sách này
+        # ------------------------------------------
+        # Đường chính đã chặn ca xấu nhất ở tầng trên: `processor.py` biến một
+        # NO_MATCH có trích dẫn KHÔNG tìm thấy trong CV thành UNCLEAR +
+        # `evidence_unverifiable` (nên nó rơi vào nhánh `continue` bên dưới).
+        # Nhưng còn một khe: mô hình trả NO_MATCH với **trích dẫn rỗng** và lý do
+        # "không thấy X trong CV". Ca đó không có gì để xác minh nên lọt qua mọi
+        # bước kiểm, và nó đi thẳng vào điểm 0 — trong khi toàn văn CV có thể
+        # KHÔNG hề nhắc tới tiêu chí, đúng thứ mà hàm này đo được một cách khách
+        # quan.
+        #
+        # Ở đây ta không *tin* lời mô hình; ta đối chiếu toàn văn CV bằng từ khoá
+        # và chỉ kết luận khi không một cách viết nào xuất hiện. Với NO_MATCH sẵn
+        # có, kết quả gần như luôn trùng (giữ nguyên) — nhưng khi lệch, đó đúng
+        # là lúc cần biết: mô hình nói "không có" mà từ khoá có trong CV, hoặc
+        # mô hình bỏ sót một tiêu chí mà CV cũng không nhắc tới.
+        if outcome not in {"UNCLEAR", "NO_MATCH"}:
             continue
         criterion_id = str(finding.get("criterion_id") or "")
         if criterion_id in resolved:
@@ -184,17 +316,47 @@ def apply_absence_rule(
     mỗi lần máy tự đổi kết luận của mô hình phải để lại dấu vết.
     """
     absent = absent_criteria(findings, requirement_specs, cv_text, human_resolved)
-    if not absent:
+    contradictory = _contradictions(findings, cv_text, human_resolved, requirement_specs)
+    if not absent and not contradictory:
         return findings, []
 
     updated: list[dict[str, Any]] = []
     changed: list[dict[str, Any]] = []
     for finding in findings:
         criterion_id = str(finding.get("criterion_id") or "")
+
+        # Tự mâu thuẫn: lý do nói "đã thấy bằng chứng", outcome lại UNCLEAR.
+        #
+        # KHÔNG đổi outcome thành MATCH. Máy không có trích dẫn nguyên văn để
+        # biện hộ cho một kết luận "đạt", và tự sinh trích dẫn là đúng thứ mà
+        # cả hệ thống `evidence_items` sinh ra để chặn.
+        #
+        # Thay vào đó: giữ UNCLEAR (không cấp điểm nó chưa chứng minh được),
+        # nhưng gắn `contradictory_reasoning` để tầng trên biết tiêu chí này
+        # đáng được chấm lại thay vì đẩy sang HR đọc bằng mắt. Đây là khác biệt
+        # giữa "máy không biết" và "máy nói nó biết rồi tự phủ định" — lần chấm
+        # lại có giá trị với cái thứ hai, còn HR đọc lại thì không.
+        if criterion_id in contradictory and criterion_id not in absent:
+            note = contradictory[criterion_id]
+            updated.append({
+                **finding,
+                "contradictory_reasoning": note,
+                "requires_retry": True,
+                "reasoning": (
+                    f"{str(finding.get('reasoning') or '').strip()} "
+                    "[Lý do khẳng định đã thấy bằng chứng nhưng kết luận là "
+                    "UNCLEAR; từ khoá của tiêu chí có trong toàn văn CV. "
+                    "Tiêu chí này cần được chấm lại.]"
+                ).strip(),
+            })
+            changed.append({"criterion_id": criterion_id, **note})
+            continue
+
         if criterion_id not in absent:
             updated.append(finding)
             continue
         note = absent[criterion_id]
+        already_no_match = str(finding.get("outcome") or "").strip().upper() == "NO_MATCH"
         replacement = {
             **finding,
             "outcome": "NO_MATCH",
@@ -209,5 +371,10 @@ def apply_absence_rule(
             "absence_override": note,
         }
         updated.append(replacement)
-        changed.append({"criterion_id": criterion_id, **note})
+        # Chỉ ghi vào `changed` (và do đó vào audit `ABSENCE_RULE_OVERRIDE`) khi
+        # ta THẬT SỰ đổi kết luận của mô hình. Một NO_MATCH được đối chiếu rồi
+        # xác nhận vẫn là NO_MATCH không phải là "máy tự đổi ý" — ghi nó như một
+        # lần ghi đè làm nhiễu đúng thứ dấu vết mà audit này sinh ra để giữ.
+        if not already_no_match:
+            changed.append({"criterion_id": criterion_id, **note})
     return updated, changed
