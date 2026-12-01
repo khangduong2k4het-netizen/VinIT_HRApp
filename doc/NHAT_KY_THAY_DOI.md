@@ -9,6 +9,84 @@ nhánh đang làm, (3) push lên nhánh đó. Nhánh chung duy nhất của dự
 `freebuff/1434fda45407dc1a68600843` (nhánh `feature/ux-finish-application` đã được
 bỏ; nội dung của nó nằm trọn trong nhánh chung).
 
+## 2026-11-30 (3) — Duyệt bộ tiêu chí mới thì tự chấm lại; hiệu chuẩn không bỏ rơi hồ sơ; must-have đo bằng độ phủ
+
+Ba việc cùng gốc: một sự kiện làm dữ liệu cũ đi mà không có đường nào nối tiếp.
+
+**Vấn đề 1 — duyệt rubric xong bảng xếp hạng biến mất.** Mọi truy vấn xếp hạng ghim vào
+rubric `APPROVED` **mới nhất**. Duyệt bộ mới xong thì các dòng `ranking_items` của bộ cũ (giờ là
+`SUPERSEDED`) không còn hiện ra: danh sách trống, không thông báo, không lượt chấm lại. Upload CV
+thì đã tự chấm và tự xếp hạng từ lâu (`_process_cv_batch` → `_run_assessments` →
+`_generate_ranking`), nên đường duyệt rubric là chỗ duy nhất còn hở.
+
+**Sửa 1.** `rerun_queue.queue_rerun_for_rubric` xếp một operation `ASSESSMENT` với khoá chống
+trùng `rerubric:{criteria_version_id}` (cột `operations.idempotency_key` đã `UNIQUE`). Chỉ cần
+một operation vì `_run_assessments` tự gọi `_generate_ranking` khi chấm xong. Response
+`POST /criteria/{id}/approve` mang thêm `rerun_operation_id` để giao diện nói "đang chấm lại"
+thay vì hiện bảng rỗng.
+
+Hai lỗi tự gây ra trong lúc làm, cả hai đều **làm hỏng đường đang chạy tốt** — test bắt được
+chứ không phải đọc code:
+
+- Guard `409` chống "đổi rubric giữa lúc đang chấm" khớp **mọi** operation `PENDING`, nên lượt
+  chấm lại vừa xếp ở lần duyệt trước chặn luôn lần duyệt sau: tự khoá mình.
+- Guard `409` của upload cũng khớp mọi `PENDING`, nên vừa duyệt rubric xong là **không tải được
+  CV** nữa — trong khi upload *chính là* lượt chấm lại. Nay upload **xoá** lượt chấm lại đang
+  chờ thay vì bị chặn. Xoá chứ không đánh dấu: `COMPLETED` mà không làm gì là nói dối rằng
+  rubric đã được chấm lại; `FAILED` thì sinh cảnh báo cho một sự kiện bình thường.
+
+**Vấn đề 2 — một verdict loại cả hồ sơ khỏi hàng đợi hiệu chuẩn.** `skip_ids` lấy mọi hồ sơ
+có **bất kỳ** verdict nào. HR sửa 1 trong 12 tiêu chí là hồ sơ biến khỏi danh sách, nên 11 tiêu
+chí còn lại — đúng những chỗ máy có thể đã sai — không bao giờ được ai nhìn lại.
+
+**Sửa 2.** `fully_reviewed_application_ids` chỉ loại hồ sơ khi HR đã quyết **hết** tiêu chí
+(đếm `criterion_id` khác nhau trên lần chấm mới nhất). Hồ sơ chưa chấm không bao giờ tính là đã
+xong: không biết có bao nhiêu tiêu chí thì không thể nói đã quyết hết.
+
+**Vấn đề 3 — luật đếm thay cho phép đo.** `matching.py` có `elif must_have: needs_verification
+= True`: còn **bất kỳ** tiêu chí bắt buộc nào `UNCLEAR` là cả hồ sơ không có số thứ hạng. Đo trên
+dữ liệu thật của một vị trí (must-have 30/30/25/15, nhóm 70%): một hồ sơ có 3/4 must-have rõ,
+coverage toàn bộ 0.82, coverage must-have 0.75, vẫn không được xếp hạng vì một tiêu chí nặng
+25% chưa rõ. Trong khi hồ sơ coverage 0.64 chịu đúng cách xử lý đó.
+
+**Sửa 3 (bốn quyết định của người dùng).**
+
+- Điều kiện đổi thành `mandatory_coverage < settings.MIN_MANDATORY_COVERAGE`. Mặc định **0.7**,
+  bằng ngưỡng chung — mức chặt nhất mà vẫn đo được; hạ xuống là quyết định cấu hình.
+- Hai cờ tách rời: `needs_verification` (coverage chung mỏng) và `needs_mandatory_review` (phần
+  bắt buộc chưa đủ rõ). Cờ must-have **không** đổi `matching_status` — nếu đổi thì hồ sơ vẫn
+  không có số thứ hạng và cả thay đổi này vô nghĩa. Có test riêng khoá đúng ranh giới đó.
+- `POSSIBLE_MISMATCH` **không** được gán `rank_number`: máy đã kết luận hồ sơ trượt một tiêu chí
+  bắt buộc, điểm thường 0, nên nếu có hạng nó nằm cuối danh sách — đúng chỗ không ai quay lại
+  xem, và một lần loại oan ở đó không có cơ chế nào phát hiện.
+- Migration `00043` thêm `assessment_runs.mandatory_coverage` và `needs_mandatory_review`. Không
+  suy lại được về sau: `evidence_coverage` trộn cả nice-to-have, còn `weight_in_group` là số
+  **hiện tại** của rubric trong khi điểm đã lưu tính bằng trọng số lúc chấm — sửa trọng số sau đó
+  thì phép tính lại nói về một lần chấm chưa từng xảy ra. Cột để `NULL` cho dòng cũ: "chưa đo"
+  khác "đo được 0".
+
+Hai đại lượng mới đi ra qua tham số `diagnostics` (từ khoá, mặc định `None`) chứ không qua bộ giá
+trị trả về: bộ đó có hơn ba mươi chỗ unpack, và đổi chữ ký của một hàm thuần để lấy thêm một số
+là đổi vì lý do không liên quan.
+
+**Kiểm ngược (đã chạy, mỗi lần đỏ đúng chỗ rồi khôi phục).** Gỡ lời gọi xếp hàng ⇒ 5 đỏ; gỡ
+phần nới guard duyệt ⇒ 1 đỏ; quay luật hiệu chuẩn về "một verdict là đủ" ⇒ 2 đỏ; quay luật đếm
+must-have ⇒ 1 đỏ; cho `POSSIBLE_MISMATCH` có hạng ⇒ 1 đỏ; gộp cờ must-have vào `matching_status`
+⇒ 2 đỏ (unit + tích hợp); gỡ ghi cột ở worker ⇒ 1 đỏ.
+
+**Đã chạy.** `pytest backend/tests -q` với `TEST_DATABASE_URL`: **1087 passed**. `pytest
+backend/tests` không DB (đúng lệnh CI): 878 passed, 209 skipped. Ruff nhóm CI
+(`F,B023,PLR0124,PLW0602`): sạch. OpenAPI: 101 schema / 141 path. CI 4/4 xanh.
+
+**Chưa kiểm.** Chưa chấm lại 3 CV thật trên production (cần worker + LLM); con số before/after
+trong báo cáo là tính từ dữ liệu **đã chấm**, không phải chấm lại. Chưa đặt `MIN_MANDATORY_COVERAGE`
+khác 0.7 nên chưa có ca thật nào đi qua nhánh nới ngưỡng.
+
+**Một chi tiết dễ mò lại.** Test tích hợp phải chọn trọng số **40%** cho tiêu chí không trả lời.
+Đó là khoảng duy nhất tách được hai cổng: coverage chung 0.72 (qua) và must-have 0.60 (trượt).
+Với 30% thì must-have ra đúng 0.70 — bằng ngưỡng, không dưới; với 45% thì coverage chung tụt còn
+0.68 và cả hai cổng cùng chặn, test đỏ ở chỗ không nói được gì.
+
 ## 2026-11-30 — Xếp hạng cập nhật tại chỗ, không sinh ảnh chụp mới mỗi cú bấm
 
 **Vấn đề.** Bản trước cho `/review` và `/verdict` gọi `refresh_ranking`, và hàm đó **luôn**
