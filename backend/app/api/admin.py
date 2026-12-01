@@ -48,6 +48,7 @@ from app.services.bge_routes import (
 )
 from app.services.embedding import EmbeddingError
 from app.services.langfuse_observability import get_observability_status
+from app.services.langfuse_reader import read_summary as read_langfuse_summary
 from app.services.llm_client import LLMError, llm_client
 from app.services.ltr import LTRError, LTRModel, artifact_sha256
 from app.services.ltr_managed import approved_model, current_selection
@@ -549,6 +550,23 @@ async def get_active_ai_config(current_user: dict = Depends(require_admin_role))
 async def get_langfuse_health(current_user: dict = Depends(require_admin_role)):
     """Safe Langfuse configuration state; never returns keys or host."""
     return get_observability_status()
+
+
+@router.get("/ai-observability/summary")
+def get_ai_observability_summary(
+    days: int = Query(7, ge=1, le=90),
+    current_user: dict = Depends(require_admin_role),
+):
+    """Số tổng hợp chất lượng AI đọc từ Langfuse Metrics API v2.
+
+    Cố ý là ``def`` chứ không phải ``async def``: phần đọc là HTTP đồng bộ tới
+    3 giây mỗi truy vấn, nên FastAPI phải chạy nó trong threadpool. Để ``async def``
+    gọi thẳng hàm này sẽ chặn event loop của cả API trong lúc chờ Langfuse.
+
+    Chỉ đọc; không ghi lên Langfuse, không trả khoá/host, không chứa nội dung CV/JD.
+    Langfuse tắt hoặc lỗi thì trả ``available=false`` kèm lý do thay vì làm hỏng tab.
+    """
+    return read_langfuse_summary(days)
 
 
 @router.get("/ai/auxiliary-drafts")

@@ -451,6 +451,8 @@ export interface AssessmentDetail {
   evidence_coverage: number | null;
   /** Ngưỡng độ phủ đang áp dụng, do API trả về — không hard-code ở đây. */
   coverage_threshold?: number | null;
+  /** Liên kết tới trace Langfuse của lần chấm; chỉ có khi môi trường đã cấu hình. */
+  langfuse_trace_url?: string | null;
   summary: string | null;
   assessment_fingerprint?: string | null;
   matching_policy_version?: string | null;

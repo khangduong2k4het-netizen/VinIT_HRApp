@@ -253,6 +253,10 @@ class AssessmentRun(BaseSchema, TimestampMixin):
     #: Ngưỡng độ phủ đang áp dụng, để giao diện không viết lại 0.7. Đổi biến môi
     #: trường là màn hình đổi theo, không cần sửa frontend.
     coverage_threshold: float | None = None
+    #: Liên kết tới trace của lần chấm trong Langfuse, chỉ trả cho người có quyền
+    #: vận hành hồ sơ và chỉ khi host + project id đã cấu hình. Không phải dữ
+    #: liệu nghiệp vụ và không chứa nội dung CV.
+    langfuse_trace_url: str | None = None
 
 
 class ApplicationStatusUpdate(BaseSchema):

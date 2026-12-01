@@ -78,12 +78,22 @@ def _resolved_host() -> str:
     return (getattr(settings, "LANGFUSE_BASE_URL", None) or getattr(settings, "LANGFUSE_HOST", None) or "").strip()
 
 
+def resolved_base_url() -> str:
+    """Host Langfuse đã cấu hình (BASE_URL ưu tiên hơn HOST), không kèm khoá."""
+    return _resolved_host()
+
+
 def _sample_rate() -> float:
     try:
         value = float(getattr(settings, "LANGFUSE_SAMPLE_RATE", 1.0))
     except (TypeError, ValueError):
         return 0.0
     return value if 0 <= value <= 1 else 0.0
+
+
+def sample_rate() -> float:
+    """Tỷ lệ lấy mẫu đã cấu hình; dashboard phải nói rõ số liệu có phải toàn bộ hay không."""
+    return _sample_rate()
 
 
 def observability_enabled() -> bool:

@@ -37,6 +37,7 @@ from app.services.hr_verdicts import (
     verdict_direction,
     verdict_problem,
 )
+from app.services.langfuse_reader import trace_url as langfuse_trace_url
 from app.services.ranking_publish import refresh_ranking
 
 router = APIRouter()
@@ -130,10 +131,17 @@ async def get_assessment(assessment_id: UUID, current_user: dict = Depends(get_c
         """), {"user_id": current_user["user_id"], "assessment_id": str(assessment_id)}).first():
             raise HTTPException(status_code=403, detail="Bạn không có quyền xem đánh giá này")
         assessment = dict(row)
+        operations_access = is_system_admin(current_user["user_id"])
+        raw_snapshot = assessment.get("provider_model_snapshot")
         assessment["coverage_threshold"] = settings.MIN_EVIDENCE_COVERAGE
+        # Nút "mở trace" chỉ cho người vận hành hồ sơ: trace id không phải dữ liệu
+        # nghiệp vụ, và người chỉ xem tóm tắt qua shortlist không cần nó.
+        assessment["langfuse_trace_url"] = langfuse_trace_url(
+            raw_snapshot.get("langfuse_trace_id") if isinstance(raw_snapshot, dict) else None
+        ) if access["can_update_status"] or operations_access else None
         assessment["provider_model_snapshot"] = sanitize_provider_snapshot(
-            assessment.get("provider_model_snapshot"),
-            operations_access=is_system_admin(current_user["user_id"]),
+            raw_snapshot,
+            operations_access=operations_access,
         )
         results = db.execute(text("""
             SELECT r.*, c.name AS criterion_name, c.category, r.requires_hr_verification AS requires_verification

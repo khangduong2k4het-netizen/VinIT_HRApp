@@ -285,6 +285,8 @@ export const adminApi = {
   getLtrSelection: () => apiClient.get('/admin/ai/ltr/selection'),
   selectLtr: (data: { mode: 'OFF' | 'SHADOW' | 'ACTIVE'; draft_config_id?: string; model_version?: string; reason: string; shadow_approved?: boolean; active_approved?: boolean }) => apiClient.post('/admin/ai/ltr/selection', data),
   getWorkerHealth: () => apiClient.get('/admin/worker/health'),
+  // Số tổng hợp chất lượng AI đọc từ Langfuse (chỉ đọc, Admin-only).
+  getAiObservabilitySummary: (params: { days: number }) => apiClient.get('/admin/ai-observability/summary', { params }),
   getAiOptions: () => apiClient.get('/admin/ai/options'),
 };
 

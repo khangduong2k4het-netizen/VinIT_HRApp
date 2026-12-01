@@ -172,6 +172,9 @@ class Settings(BaseSettings):
     LANGFUSE_RELEASE: str | None = None
     LANGFUSE_SAMPLE_RATE: float = 1.0
     LANGFUSE_CAPTURE_CONTENT: bool = False
+    #: ID project trong URL Langfuse (``/project/<id>/traces/<trace>``). Không có
+    #: thì nút "mở trace" ẩn — thà không có nút còn hơn một liên kết sai.
+    LANGFUSE_PROJECT_ID: str | None = None
 
     # Retention
     RETENTION_MONTHS: int = 12

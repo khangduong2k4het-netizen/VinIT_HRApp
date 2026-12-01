@@ -72,6 +72,29 @@ def reset_observability(monkeypatch):
     observability.reset_observability_client()
 
 
+@pytest.fixture(scope="module")
+def real_sdk():
+    """Một client Langfuse thật + in-memory exporter dùng chung cho cả module.
+
+    OpenTelemetry chỉ cho đặt global TracerProvider **một lần** trong tiến trình.
+    Dựng provider riêng trong từng test thì test thứ hai không nhận được span nào
+    (đã xảy ra: span rơi vào provider của lần trước), nên chia sẻ đúng một client
+    và `exporter.clear()` ở đầu mỗi test.
+    """
+    from langfuse import Langfuse
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+        InMemorySpanExporter,
+    )
+
+    exporter = InMemorySpanExporter()
+    client = Langfuse(public_key="pk-lf-offline-test", secret_key="sk-lf-offline-test",
+                      base_url="https://example.invalid", tracer_provider=TracerProvider(),
+                      span_exporter=exporter, flush_at=1)
+    yield client, exporter
+    client.shutdown()
+
+
 def test_disabled_observability_is_noop():
     from app.services import langfuse_observability as observability
 
@@ -264,19 +287,11 @@ def test_model_output_and_usage_do_not_export_arbitrary_provider_text():
     assert usage == {'input': 5, 'output': 2}
 
 
-def test_real_sdk_in_memory_traces_are_nested_and_do_not_capture_exception():
+def test_real_sdk_in_memory_traces_are_nested_and_do_not_capture_exception(real_sdk):
     # No network: a private in-memory OpenTelemetry exporter replaces OTLP.
-    from langfuse import Langfuse
-    from opentelemetry.sdk.trace import TracerProvider
-    from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
-        InMemorySpanExporter,
-    )
-
     from app.services import langfuse_observability as obs
-    exporter = InMemorySpanExporter()
-    client = Langfuse(public_key='pk-lf-offline-test', secret_key='sk-lf-offline-test',
-                      base_url='https://example.invalid', tracer_provider=TracerProvider(),
-                      span_exporter=exporter, flush_at=1)
+    client, exporter = real_sdk
+    exporter.clear()
     obs.reset_observability_client(client)
     secret = 'synthetic confidential CV and secret'
     try:
@@ -309,7 +324,6 @@ def test_real_sdk_in_memory_traces_are_nested_and_do_not_capture_exception():
         assert secret not in str(child.attributes) and secret not in str(child.events) and secret not in str(child.status.description)
         assert not any(event.name == 'exception' for event in child.events)
     finally:
-        client.shutdown()
         obs.reset_observability_client(None)
 
 
@@ -348,3 +362,125 @@ async def test_invalid_llm_json_still_traces_safe_provider_usage(monkeypatch):
             assert any(update.get('level') == 'ERROR' for update in ctx.span.updates)
     finally:
         runtime_context.reset(token)
+
+
+@pytest.mark.asyncio
+async def test_generation_reports_cost_details_from_pinned_prices(monkeypatch):
+    """Langfuse không tự tính được tiền cho model nội bộ — gửi cost_details của ta.
+
+    Giá là giá Admin đã ghim trên route, không phải bảng giá của Langfuse. Nếu
+    không gửi, `totalCost` trong Langfuse rỗng dù ta đã biết chính xác chi phí.
+    """
+    import httpx
+
+    import app.services.llm_client as llm
+    from app.services import langfuse_observability as obs
+    from app.services.ai_config import runtime_context
+    from app.services.llm_client import LLMClient
+
+    class HttpClient:
+        def __init__(self, **kwargs): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return False
+        async def post(self, url, **kwargs):
+            return httpx.Response(200, request=httpx.Request('POST', url), json={
+                'model': 'synthetic',
+                'usage': {'prompt_tokens': 1000, 'completion_tokens': 500},
+                'choices': [{'message': {'content': '{"ok": true}'}}],
+            })
+
+    fake = FakeClient()
+    obs.reset_observability_client(fake)
+    monkeypatch.setattr(llm.httpx, 'AsyncClient', HttpClient)
+    monkeypatch.setattr(llm, 'record_attempt', lambda *args, **kwargs: None)
+    token = runtime_context.set({
+        'provider': 'compatible', 'model_name': 'synthetic',
+        'api_base': 'http://127.0.0.1:11434/v1', 'temperature_default': 0,
+        'input_price_per_million_usd': 2.0, 'output_price_per_million_usd': 4.0,
+    })
+    try:
+        assert await LLMClient()._call_llm('system', 'synthetic') == {'ok': True}
+        update = next(item for ctx in fake.contexts for item in ctx.span.updates if 'cost_details' in item)
+        # 1000 × 2/1e6 + 500 × 4/1e6 = 0.002 + 0.002
+        assert update['cost_details']['input'] == pytest.approx(0.002)
+        assert update['cost_details']['output'] == pytest.approx(0.002)
+        assert update['cost_details']['total'] == pytest.approx(0.004)
+    finally:
+        runtime_context.reset(token)
+        obs.reset_observability_client(None)
+
+
+def test_real_sdk_exposes_span_trace_id_and_stores_cost_details(real_sdk):
+    """Hai thứ fake span che mất: tên API `trace_id` và `cost_details` có thật sự được ghi.
+
+    `FakeSpan` nhận mọi kwarg và tự khai `trace_id = "trace-123"`, nên nó không
+    chứng minh được gì về SDK thật. Ở đây dùng đúng SDK 4.x với in-memory exporter
+    (không mạng) và kiểm trên span đã export:
+
+    * span thật trả `trace_id` 32 ký tự hex, đúng bằng trace id của chính span, và
+      vẫn đọc được sau khi context đóng — worker đọc nó ở chỗ đó;
+    * `update(cost_details=...)` đi vào thuộc tính `langfuse.observation.cost_details`
+      của span, đúng số tiền ta tính (đây là thứ Langfuse dùng cho `totalCost`).
+    """
+    import re
+
+    from app.services import langfuse_observability as obs
+    from app.services.llm_client import _observability_cost_details
+
+    client, exporter = real_sdk
+    exporter.clear()
+    obs.reset_observability_client(client)
+    runtime = {"input_price_per_million_usd": 2.0, "output_price_per_million_usd": 4.0}
+    provider_payload = {"usage": {"prompt_tokens": 1000, "completion_tokens": 500}}
+    try:
+        with obs.span("hra.assessment") as assessment:
+            with obs.generation("hra.llm.criterion_matching", model="synthetic-model") as generation:
+                generation.update(
+                    usage_details={"input": 1000, "output": 500},
+                    cost_details=_observability_cost_details(runtime, provider_payload) or None,
+                )
+            trace_id = assessment.trace_id
+        assert trace_id, "span assessment thật phải trả trace_id, nếu không worker không ghi được gì"
+        assert re.fullmatch(r"[0-9a-f]{32}", str(trace_id)), trace_id
+        # Worker đọc trace id sau khi khối `with` đã đóng span.
+        assert assessment.trace_id == trace_id
+
+        client.flush()
+        spans = {span.name: span for span in exporter.get_finished_spans()}
+        assessment_span = spans["hra.assessment"]
+        generation_span = spans["hra.llm.criterion_matching"]
+        assert trace_id == format(assessment_span.context.trace_id, "032x")
+        assert generation_span.context.trace_id == assessment_span.context.trace_id
+
+        cost = json.loads(generation_span.attributes["langfuse.observation.cost_details"])
+        assert cost["input"] == pytest.approx(0.002)
+        assert cost["output"] == pytest.approx(0.002)
+        assert cost["total"] == pytest.approx(0.004)
+        usage = json.loads(generation_span.attributes["langfuse.observation.usage_details"])
+        assert usage == {"input": 1000, "output": 500}
+    finally:
+        obs.reset_observability_client(None)
+
+
+def test_trace_url_is_exactly_the_sdk_trace_url(real_sdk, monkeypatch):
+    """Liên kết hồ sơ phải trùng URL do chính SDK dựng, để không lệch project.
+
+    SDK 4.18.0 dựng ``{base}/project/{project_id}/traces/{trace_id}`` và **không**
+    đưa environment vào URL (trace đã mang environment của nó; UI chỉ đọc thêm
+    ``timestamp``/``peek``/``view``). Vì vậy kiểm bằng chính `get_trace_url` của
+    SDK là cách chắc nhất: nếu ai thêm segment lạ (ví dụ ``?environment=``), test
+    này đỏ. Không gọi mạng: `_project_id` được gán sẵn như SDK đã resolve.
+    """
+    from app.core.config import settings
+    from app.services import langfuse_reader
+
+    client, _ = real_sdk
+    client._project_id = "project-1"
+    monkeypatch.setattr(settings, "LANGFUSE_BASE_URL", client._base_url)
+    monkeypatch.setattr(settings, "LANGFUSE_HOST", None)
+    monkeypatch.setattr(settings, "LANGFUSE_PROJECT_ID", "project-1")
+    # Environment khác nhau không được làm đổi URL: nó là thuộc tính của trace.
+    monkeypatch.setattr(settings, "LANGFUSE_ENVIRONMENT", "staging")
+
+    trace_id = "0123456789abcdef0123456789abcdef"
+    assert langfuse_reader.trace_url(trace_id) == client.get_trace_url(trace_id=trace_id)

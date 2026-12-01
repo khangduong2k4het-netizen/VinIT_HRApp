@@ -1776,6 +1776,16 @@ class ProcessingWorker:
                             name="evidence_verified_rate",
                             value=(verified_count / len(results) if results else 0.0),
                             data_type="NUMERIC", metadata=score_metadata)
+                    # Trace ID để sau này đi từ một hồ sơ sang đúng trace mà không
+                    # phải dò metadata. `provider_model_snapshot` đã là JSONB nên
+                    # không cần migration; chưa bật observability thì không có gì
+                    # để ghi và cũng không ghi khoá rỗng.
+                    trace_id = (
+                        assessment_observation.trace_id
+                        if assessment_observation is not None else None
+                    )
+                    if trace_id:
+                        provider_snapshot["langfuse_trace_id"] = str(trace_id)
                     # Ghi kèm độ phủ của riêng nhóm bắt buộc và cờ "còn câu hỏi
                     # bắt buộc". Không suy ra lại được về sau: `weight_in_group`
                     # là số hiện tại của rubric, còn điểm đã lưu tính bằng trọng

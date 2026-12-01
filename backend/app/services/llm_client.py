@@ -6,6 +6,7 @@ import socket
 import time
 from collections import Counter
 from collections.abc import Callable
+from decimal import Decimal
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
@@ -25,7 +26,7 @@ from app.services.ai_config import (
     runtime_context,
     validate_runtime,
 )
-from app.services.llm_usage import record_attempt
+from app.services.llm_usage import record_attempt, usage_estimate
 from app.services.redaction import (
     redact_contacts_only,
     redact_payload,
@@ -74,6 +75,28 @@ def _safe_observability_usage(data: Any) -> dict[str, int]:
         if destination not in result and type(value) is int and 0 <= value <= 1_000_000_000:
             result[destination] = value
     return result
+
+
+def _observability_cost_details(runtime: dict[str, Any], data: Any) -> dict[str, float]:
+    """Chi phí của riêng lượt gọi này, theo đúng giá Admin đã ghim cho route.
+
+    Langfuse chỉ tự tính tiền khi tên model khớp bảng giá của project; model nội bộ
+    hay model riêng của nhà cung cấp thường không khớp nên ``totalCost`` để trống.
+    Gửi ``cost_details`` giữ chỗ đó bằng con số ta đã tính, và **không** gửi gì khi
+    thiếu token hoặc thiếu giá — 0 đồng không phải "chưa biết", và một con số sai
+    còn tệ hơn không có số.
+    """
+    values = usage_estimate(runtime, data)
+    total = values["estimated_cost_usd"]
+    inputs, outputs = values["input_tokens"], values["output_tokens"]
+    input_price, output_price = values["input_price_per_million_usd"], values["output_price_per_million_usd"]
+    if total is None or inputs is None or outputs is None or input_price is None or output_price is None:
+        return {}
+    return {
+        "input": float(Decimal(inputs) * input_price / Decimal(1_000_000)),
+        "output": float(Decimal(outputs) * output_price / Decimal(1_000_000)),
+        "total": float(total),
+    }
 
 
 def _safe_outcome(value: Any, allowed: frozenset[str]) -> str:
@@ -611,7 +634,10 @@ class LLMClient:
                     usage_details = _usage_details(data)
                     # Usage belongs to the HTTP attempt even if the generated JSON
                     # is invalid; never export arbitrary provider-supplied keys.
-                    generation.update(usage_details=_safe_observability_usage(data) or None)
+                    generation.update(
+                        usage_details=_safe_observability_usage(data) or None,
+                        cost_details=_observability_cost_details(runtime, data) or None,
+                    )
                     if metadata_out is not None:
                         metadata_out.update({
                             "provider_returned_model": data.get("model"),

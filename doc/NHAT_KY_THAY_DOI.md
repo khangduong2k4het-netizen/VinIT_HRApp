@@ -169,6 +169,233 @@ khác 0.7 nên chưa có ca thật nào đi qua nhánh nới ngưỡng.
 Với 30% thì must-have ra đúng 0.70 — bằng ngưỡng, không dưới; với 45% thì coverage chung tụt còn
 0.68 và cả hai cổng cùng chặn, test đỏ ở chỗ không nói được gì.
 
+## 2026-11-30 — Đối chiếu nút "Mở trace" với URL của chính SDK
+
+**Hiện trạng.** Nút đã có từ commit `8fd271f`: hai endpoint trả hồ sơ đọc `langfuse_trace_id` trong
+`provider_model_snapshot` rồi trả `langfuse_trace_url`; trang hồ sơ hiện nút cạnh nhãn kết luận, mở tab
+mới. Thiếu trace id, thiếu host hoặc thiếu `LANGFUSE_PROJECT_ID` thì `trace_url()` trả `None` và nút
+không được render — đã có test unit + tích hợp cho cả ba trường hợp.
+
+**Kiểm thêm lần này.** Thay vì tự tin vào chuỗi URL mình ghép, test mới so sánh **từng ký tự** với
+`Langfuse.get_trace_url()` của chính SDK 4.18.0 (không gọi mạng: gán sẵn `_project_id` như SDK đã
+resolve). Hai bên khớp nhau, nên đường dẫn project trong nút là đúng theo quy ước của hãng.
+
+**Environment không nằm trong URL.** Đã đọc mã nguồn SDK (`_client/client.py`: URL chỉ có
+`/project/{project_id}/traces/{trace_id}`) và trang chi tiết trace của Langfuse
+(`web/src/pages/project/[projectId]/traces/[traceId].tsx` chỉ đọc thêm `timestamp`). Environment là
+thuộc tính của chính trace và là bộ lọc toàn UI, không phải segment của deep link. Vì vậy không thêm
+`?environment=`: nó không được đọc ở trang trace và chỉ làm link trông như đã lọc trong khi không lọc.
+Trace id đã là duy nhất trong project nên link vẫn mở đúng bản ghi thuộc môi trường đã phát ra nó
+(environment hiện trên trang trace). Test cũng khoá điều này: đặt `LANGFUSE_ENVIRONMENT=staging` rồi
+so với SDK, URL không đổi.
+
+**Kiểm ngược.** Thêm `?environment=<env>` vào `trace_url()` ⇒ test đối chiếu SDK đỏ (đã thử, đã khôi phục).
+
+**Đã chạy.** `test_langfuse_observability.py` + `test_ai_observability.py`: 25 passed; ruff sạch.
+
+**Chưa làm.** Tab Admin "Chất lượng AI" chỉ có số tổng hợp theo bước/ngày, không có dòng nào gắn với
+một `assessment_run`, nên không có chỗ đặt nút mở trace ở đó; muốn có thì phải thêm một màn danh sách
+assessment cho Admin (ngoài phạm vi yêu cầu này). Cũng chưa xem nút trên trình duyệt.
+
+## 2026-11-30 — Xác minh `trace_id` và `cost_details` bằng SDK Langfuse thật
+
+**Vì sao.** Hai thứ P0 dựa vào đều chỉ được kiểm bằng `FakeSpan` — lớp này tự khai
+`trace_id = "trace-123"` và nhận **mọi** kwarg trong `update()`. Nếu SDK thật đặt tên khác (ví dụ
+`get_current_trace_id`, hay khoá `cost_details_usd`), code sẽ chạy mà không ghi được gì: trace id
+luôn `None` và `totalCost` luôn rỗng, không test nào đỏ.
+
+**Cách kiểm.** Thêm test dùng đúng SDK 4.18.0 với `InMemorySpanExporter` của OpenTelemetry (không
+mạng), rồi đọc **span đã export** thay vì object trả về:
+
+- span `hra.assessment` thật trả `.trace_id` là 32 ký tự hex, **bằng đúng** `context.trace_id` của
+  span export, và vẫn đọc được **sau khi** khối `with` đóng — worker đọc nó đúng ở chỗ đó;
+- generation nằm cùng trace với span assessment;
+- `generation.update(cost_details=...)` đi vào thuộc tính `langfuse.observation.cost_details` đúng số
+  ta tính (2 USD/1M vào, 4 USD/1M ra, 1000/500 token ⇒ 0,002 + 0,002 = 0,004), `usage_details` vào
+  `langfuse.observation.usage_details`.
+
+**Kết quả.** Tên API trong code **đúng**, không phải sửa gì: `LangfuseSpan` có property `trace_id`
+(không có `get_current_trace_id`), và SDK nhận `cost_details` dạng dict rồi serialize thành JSON.
+
+**Một cạm bẫy phát hiện khi viết test.** OpenTelemetry chỉ cho đặt global `TracerProvider` **một lần**
+trong tiến trình. Test đầu tiên dựng provider riêng chạy được, test thứ hai cũng dựng provider riêng
+thì **không nhận được span nào** (`KeyError: 'hra.assessment'`) — lỗi im lặng đúng kiểu fake span che
+mất. Đã gom hai test SDK thật về chung một fixture `real_sdk` (scope module) và `exporter.clear()` ở
+đầu mỗi test.
+
+**Kiểm ngược.** 2/2 đỏ: đổi chỗ đọc trace id sang chỉ `get_current_trace_id` ⇒ test đỏ; cho wrapper
+nuốt `cost_details` trong `Observation.update` ⇒ test đỏ.
+
+**Đã chạy.** `test_langfuse_observability.py`: 15 passed; toàn bộ backend: xem kết quả ở commit. Ruff
+sạch.
+
+**Chưa kiểm.** Chưa có project Langfuse thật: test chứng minh span mang đúng thuộc tính mà Langfuse
+đọc, nhưng chưa thấy `totalCost` hiện trên UI thật.
+
+## 2026-11-30 — Dọn lại phần đọc Langfuse sau khi rà P0
+
+**Vì sao.** Rà lại P0 (reader, endpoint, tab "Chất lượng AI", test) với con mắt mới: phần logic đúng
+nhưng có vài chỗ thừa và một chỗ kiểm tra trùng.
+
+**Đã sửa (chỉ trong `langfuse_reader.py`, hành vi không đổi).**
+
+- Bỏ hàm `_base_url()` — nó chỉ gọi lại `observability.resolved_base_url()`; hai chỗ dùng nay gọi
+  thẳng, bớt một tầng gián tiếp khi đọc.
+- `_post_query` đổi tên `_query_rows`: hàm này gửi **GET**. Tên cũ khiến người sửa sau tưởng là POST.
+- `_queries`: `_environment()` được gọi hai lần trong cùng một biểu thức, nay gọi một lần.
+- Dựng dòng `quality_daily`/`decision_sources_daily` trong **một** vòng lặp: trước đây gom vào hai
+  dict rồi dựng lại từng dòng ở vòng thứ hai chỉ để điền `None` cho khoá thiếu. Nay `setdefault` điền
+  sẵn khoá, và danh sách chỉ là các giá trị đã sắp theo ngày.
+- Bỏ `days = max(1, min(90, int(days)))` trong `read_summary`: endpoint đã khai `Query(7, ge=1, le=90)`
+  và đây là chỗ gọi duy nhất, nên điều kiện đó không bao giờ chạy — kiểm tra trùng chứ không phải
+  phòng thủ.
+- Payload: `_empty_payload` đổi thành `_base_payload` (nó là khung cho cả payload rỗng lẫn đầy đủ),
+  và bỏ hai dòng gán lại `available`/`degraded_reason` vốn đã được suy ra từ `reason`.
+- Tab "Chất lượng AI": ghi rõ `counter` trong effect là bản sao theo lint, không phải ref thứ hai.
+
+**Cân nhắc nhưng không đổi.** (1) Bốn thẻ trong `AiQuality.tsx` lặp cùng một khuôn; gom thành
+component thì gọn hơn nhưng là viết lại ~80 dòng JSX không đổi hành vi — để dành khi thật sự thêm thẻ
+thứ năm. (2) `except Exception` trong `read_summary` là rộng có chủ ý: đọc số liệu sai định dạng cũng
+phải fail-open, không chỉ lỗi mạng.
+
+**Kiểm.** Test hiện có không phải sửa ngoài một tên hàm trong monkeypatch; `test_ai_observability.py`
++ `test_langfuse_observability.py`: 23 passed. Chạy lại toàn bộ backend và type-check/lint frontend sau
+khi sửa (kết quả ghi ở commit).
+
+## 2026-11-30 — Mở trace Langfuse từ hồ sơ ứng viên
+
+**Vấn đề.** Trace id đã nằm trong `assessment_runs.provider_model_snapshot` từ mục trước, nhưng không
+có đường nào đọc ra: HR chỉ thấy một hồ sơ có điểm, muốn xem lần chấm đó gọi model gì, tốn bao nhiêu,
+chậm ở đâu thì phải mở Langfuse rồi dò bằng metadata. Trace id đã có sẵn, thiếu đúng một liên kết.
+
+**Sửa.** `langfuse_reader.trace_url(trace_id)` dựng `{host}/project/{project_id}/traces/{trace_id}` từ
+`LANGFUSE_PROJECT_ID` (biến môi trường mới, không bắt buộc). Hai endpoint trả hồ sơ —
+`GET /v1/assessments/{id}` và `GET /v1/applications/{id}` — đọc trace id từ snapshot **gốc, trước khi
+rút gọn**, rồi gắn `langfuse_trace_url` vào `AssessmentRun`. Trang hồ sơ hiện nút "Mở trace trong
+Langfuse" cạnh nhãn kết luận, mở tab mới với `rel="noopener noreferrer"`.
+
+**Ai thấy liên kết.** Chỉ người vận hành hồ sơ: `caps["update_status"]` (HR của vị trí) hoặc system
+admin. Người chỉ xem qua shortlist không nhận được — trace là công cụ chẩn đoán, không phải bằng
+chứng của kết luận. `provider_model_snapshot` vẫn bị `sanitize_provider_snapshot` rút gọn như cũ, nên
+liên kết **không** kéo theo base URL, config id hay khoá nào.
+
+**Thiếu cấu hình thì không có nút.** Thiếu `LANGFUSE_PROJECT_ID` hoặc host, `trace_url` trả `None` và
+giao diện ẩn nút — thà không có nút còn hơn một liên kết dẫn tới trang 404. Base URL có `/` cuối vẫn
+đúng, và cả project id lẫn trace id đều được `quote` trước khi ghép.
+
+**Kiểm.** Hai test mới: một unit cho `trace_url` (đủ dữ kiện ⇒ đúng URL, có `/` cuối; thiếu project
+id, thiếu host, thiếu trace id ⇒ `None`), và một test tích hợp ghi thẳng một assessment `COMPLETED`
+có `langfuse_trace_id` rồi gọi thật hai endpoint: HR thấy đúng URL, snapshot vẫn rút gọn (không có
+`langfuse_trace_id`, không có `runtime`). Kiểm ngược: bỏ dòng gắn `langfuse_trace_url` ở endpoint hồ
+sơ ⇒ test tích hợp đỏ; bỏ điều kiện project id trong `trace_url` ⇒ test unit đỏ. Phần **ghi** trace id
+đã có test từ mục trước, không lặp lại.
+
+**Đã chạy.** `pytest backend/tests -q` với DB trắng cục bộ: **1054 passed, 0 skipped**. Frontend:
+`npm run type-check` và `npm run test:i18n` (6 pass) sạch, eslint trên hai file đổi sạch. Ruff phạm vi
+CI và toàn bộ rule trên file đổi: sạch (có sửa I001 do thêm import).
+
+**Chưa kiểm.** Chưa mở Langfuse thật: URL đúng theo dạng tài liệu Langfuse nhưng chưa bấm thử trên
+project thật, và chưa xem nút này trên trình duyệt. Chưa kiểm trường hợp project id chứa ký tự đặc
+biệt ngoài thực tế (đã `quote`, nhưng chỉ test bằng id thường).
+
+## 2026-11-30 — Endpoint chất lượng AI không còn chặn event loop
+
+**Vấn đề.** `/v1/admin/ai-observability/summary` là `async def` nhưng gọi thẳng
+`langfuse_reader.read_summary`, trong đó có ba lần HTTP đồng bộ nối tiếp với timeout 3 giây mỗi lần.
+Một Langfuse chậm giữ event loop của **cả API** tới ~9 giây — mọi request khác phải chờ theo, dù đây
+chỉ là tab Admin.
+
+**Sửa.** Endpoint đổi thành `def` để FastAPI chạy nó trong threadpool (kèm comment giải thích, tránh
+ai đó "sửa" lại thành `async def`). Ba truy vấn độc lập chạy song song bằng `ThreadPoolExecutor`
+trên cùng một `httpx.Client` (client này thread-safe), nên trần chờ là **3 giây**, không phải 9.
+Cache 60 giây, timeout 3 giây, `trust_env=False` và fail-open giữ nguyên — lỗi của một truy vấn vẫn
+được `read_summary` bắt và trả `available=false`.
+
+**Kiểm.** Hai test mới: một test dùng `threading.Barrier(3)` để chứng minh ba truy vấn thật sự chạy
+đồng thời (tuần tự thì barrier không đủ người ⇒ đỏ; không phụ thuộc tốc độ máy), và một test khẳng
+định endpoint **không** phải coroutine (tức là được FastAPI đưa vào threadpool). Kiểm ngược: đổi lại
+thành gọi tuần tự ⇒ test song song đỏ; đổi `def` thành `async def` ⇒ test threadpool đỏ.
+
+**Đã chạy.** `pytest backend/tests -q` với DB trắng cục bộ: **1052 passed, 0 skipped**; sau đó chạy lại
+riêng module vừa sửa (8 passed) sau khi gộp `with` cho ruff. Ruff phạm vi CI và toàn bộ rule trên file
+đổi: sạch.
+
+**Chưa kiểm.** Không có Langfuse thật nên độ trễ đo trên stub, không phải trên mạng thật; chưa thử tải
+nhiều Admin mở tab cùng lúc để đo số thread tiêu thụ.
+
+## 2026-11-30 — Trace ID trong snapshot và cost_details cho Langfuse
+
+**Vì sao.** Hai khoảng trống đã ghi ở bản nghiên cứu: (1) `trace_id` không được lưu ở đâu nên không
+thể đi từ một hồ sơ sang đúng trace, chỉ dò được bằng metadata; (2) chỉ gửi `usage_details`, nên
+Langfuse chỉ tính được tiền khi tên model khớp bảng giá của project — model nội bộ thường không khớp
+và `totalCost` để trống dù ta đã biết chi phí.
+
+**Đã làm.** Không migration: khi assessment chuyển `COMPLETED`, worker ghi
+`provider_snapshot["langfuse_trace_id"]` (lấy từ span `hra.assessment`) vào cột JSONB
+`assessment_runs.provider_model_snapshot` đã có. Chưa bật observability thì `trace_id` là `None` và
+**không** ghi khoá rỗng — "không có trace" khác với "trace rỗng".
+
+`llm_client._observability_cost_details` tính chi phí của riêng lượt gọi từ token provider trả về và
+**giá Admin đã ghim trên route** (`input/output_price_per_million_usd`), rồi gửi kèm generation qua
+`cost_details` (`input`/`output`/`total`). Thiếu token hoặc thiếu giá thì không gửi: 0 đồng không phải
+"chưa biết", và một con số sai còn tệ hơn không có số. Đây là số của ta, không phải bảng giá của
+Langfuse, nên hai bên không lệch nhau khi model không nằm trong catalog của Langfuse.
+
+**Kiểm.** Hai test mới: một test gọi `_call_llm` thật với HTTP giả và runtime có giá (1000 token vào ×
+2 USD/1M + 500 token ra × 4 USD/1M = 0,004 USD) rồi kiểm `cost_details` trong update của generation;
+một test tích hợp chạy pipeline thật (upload DOCX + worker, LLM được stub) với observability client giả
+và kiểm `provider_model_snapshot->>'langfuse_trace_id'`, đồng thời kiểm `snapshot["runtime"]` vẫn còn
+nguyên. Kiểm ngược: bỏ dòng ghi trace id ⇒ test tích hợp đỏ; bỏ `cost_details=` ⇒ test chi phí đỏ.
+
+**Đã chạy.** `pytest backend/tests -q` với DB trắng cục bộ: **1050 passed, 0 skipped**. Ruff phạm vi CI
+(`F,B023,PLR0124,PLW0602`) và toàn bộ rule trên các file đổi: sạch. Sửa luôn một import `pytest` thừa
+trong `test_ranking_publish.py` mà ruff phạm vi CI đã bắt (F401).
+
+**Chưa kiểm.** Chưa có project Langfuse thật nên chưa xác minh Langfuse hiển thị đúng `costDetails`/
+`totalCost` từ payload này; trace id mới chỉ được lưu, **chưa** có nút "mở trace" ở giao diện.
+
+## 2026-11-30 — Tab "Chất lượng AI": đọc Langfuse, không phụ thuộc Langfuse
+
+**Vì sao.** Tích hợp Langfuse đã gửi trace/score từ lâu nhưng chỉ xem được trong UI Langfuse; không ai
+mở UI đó trong lúc tuyển dụng. Trong app, tab "Vận hành LLM" chỉ có số HTTP attempt và chi phí ước tính
+từ PostgreSQL — nó không trả lời được câu hỏi chất lượng: bước nào chậm, lỗi ở đâu, độ phủ/tiêu chí
+chưa rõ ra sao, bao nhiêu tiêu chí phải nhờ LLM. Đó đúng là phần dữ liệu Langfuse có mà DB nghiệp vụ
+không có.
+
+**Đã làm.** `backend/app/services/langfuse_reader.py` đọc **Metrics API v2**
+(`GET /api/public/v2/metrics`, Basic auth) bằng `httpx` trực tiếp để có timeout cứng **3 giây**; cache
+trong tiến trình **60 giây** theo số ngày (kể cả kết quả lỗi, để Langfuse đang chết không bị gọi mỗi
+giây); `trust_env=False` để proxy môi trường không tự đổi đích dữ liệu. Ba truy vấn dựng bốn widget:
+
+- `latency_by_step` — observations, `p95 latency` + `count` theo tên span `hra.*`;
+- `errors_by_step` — observations, `count` với `level = ERROR`;
+- `quality_daily` — scores-numeric, `avg value` của `evidence_coverage`/`unclear_criterion_count`
+  theo `timestampDay`;
+- `decision_sources_daily` — cùng truy vấn score, `rule_decided_count`/`llm_decided_count`.
+
+Endpoint `GET /v1/admin/ai-observability/summary?days=7|30|90` (Admin-only) trả payload có
+`available`, `degraded_reason` (`disabled`/`not_configured`/`unavailable`), `environment`, `sample_rate`,
+`generated_at`, `widgets`, `totals`. **Không** trả khoá, host hay nội dung CV/JD. Langfuse tắt, thiếu khoá,
+5xx hay timeout đều trả `available=false` với HTTP 200 — trang Admin mở được dù Langfuse sập.
+
+FE: tab **"Chất lượng AI"** trong Admin → Vận hành LLM (`frontend/src/app/admin/AiQuality.tsx`),
+hiển thị đúng trạng thái chưa bật/chưa cấu hình/không phản hồi thay vì bảng rỗng gây hiểu nhầm.
+
+**Kiểm.** Thêm `backend/tests/test_ai_observability.py` (6 test) dùng **HTTP stub** đóng vai Langfuse:
+chưa bật thì không gọi mạng; thiếu khoá ⇒ `not_configured`; đã cấu hình ⇒ 4 widget + đúng 3 truy vấn +
+Basic auth; 500 ⇒ `unavailable` mà endpoint vẫn 200; cache 60 giây ⇒ hai lần đọc chỉ một lần gọi;
+timeout đúng 3.0 và `trust_env=False`. Kiểm ngược: bỏ cache, bỏ fail-open, bỏ truy vấn score, bỏ timeout
+— mỗi lần đều đỏ đúng test tương ứng rồi khôi phục.
+
+**Đã chạy.** `pytest backend/tests -q` với DB trắng cục bộ: **1048 passed, 0 skipped**. FE:
+`npm run type-check` sạch, `npm run test:i18n` 6 pass, eslint trên các file đổi sạch. Ruff (phạm vi CI +
+toàn bộ rule trên file mới) sạch.
+
+**Chưa kiểm.** Không có project Langfuse thật trong workspace nên chưa xác minh số liệu/độ trễ/quyền đọc
+thật; tab chưa được xem trong trình duyệt. Metrics API v2 chỉ có trên self-host Langfuse v4+ — nếu triển
+khai self-host v3 thì phải chuyển sang metrics v1.
+
+
 ## 2026-11-30 — Xếp hạng cập nhật tại chỗ, không sinh ảnh chụp mới mỗi cú bấm
 
 **Vấn đề.** Bản trước cho `/review` và `/verdict` gọi `refresh_ranking`, và hàm đó **luôn**
