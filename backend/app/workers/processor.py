@@ -1786,6 +1786,14 @@ class ProcessingWorker:
                     )
                     if trace_id:
                         provider_snapshot["langfuse_trace_id"] = str(trace_id)
+                        # Môi trường THỰC TẾ lúc phát ra trace, ghi ngay cạnh id.
+                        #
+                        # Suy lại từ cấu hình sau này là sai: đổi
+                        # LANGFUSE_ENVIRONMENT thì mọi trace cũ vẫn mang nhãn cũ
+                        # trong Langfuse, còn cấu hình đã mới — nhãn hiển thị sẽ
+                        # nói sai về đúng cái người ta đang chẩn đoán. Ghi lại
+                        # là cách duy nhất còn đúng sau khi cấu hình đổi.
+                        provider_snapshot["langfuse_environment"] = observability.environment()
                     # Ghi kèm độ phủ của riêng nhóm bắt buộc và cờ "còn câu hỏi
                     # bắt buộc". Không suy ra lại được về sau: `weight_in_group`
                     # là số hiện tại của rubric, còn điểm đã lưu tính bằng trọng

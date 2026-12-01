@@ -9,6 +9,62 @@ nhánh đang làm, (3) push lên nhánh đó. Nhánh chung duy nhất của dự
 `freebuff/1434fda45407dc1a68600843` (nhánh `feature/ux-finish-application` đã được
 bỏ; nội dung của nó nằm trọn trong nhánh chung).
 
+## 2026-12-01 (2) — Danh sách assessment cho Admin; nhãn môi trường ghi lúc chấm; và ba đề xuất không đúng thực tế
+
+Rà 8 đề xuất Langfuse còn lại. Làm 2, bác 3 vì **kiểm tra dữ kiện cho thấy chúng không đúng**, giữ 3 ở dạng ghi nhận.
+
+**Đã làm — danh sách assessment gần đây (`GET /v1/admin/ai-observability/assessments`).**
+Tab "Chất lượng AI" chỉ có số tổng hợp, nên p95 xấu mà Admin không có đường tới trace cụ
+thể. Endpoint đọc PostgreSQL, **chỉ liên kết lấy từ snapshot**: trang này phải mở được khi
+Langfuse chết, vì đó chính là lúc cần chẩn đoán nhất. Bảng trong tab nằm **ngoài** khối
+`data?.available` đúng vì lý do đó, mỗi dòng có nút "Mở trace" tái dùng `trace_url()` và
+chỉ hiện khi có id. Không trả tên ứng viên hay nội dung CV — chỉ id, thời điểm, model,
+điểm, cờ.
+
+**Đã làm — nhãn môi trường ghi lúc chấm.** `langfuse_environment` được worker ghi vào
+`provider_model_snapshot` cạnh `langfuse_trace_id`, và API trả **giá trị đã ghi** thay vì
+suy từ cấu hình hiện tại. Đổi `LANGFUSE_ENVIRONMENT` sau đó không làm nhãn của trace cũ
+đổi theo — nếu suy lại thì nhãn sẽ nói sai về đúng thứ người ta đang chẩn đoán, và sai im
+lặng vì cả hai giá trị đều là chuỗi hợp lệ. Nhân tiện gom biểu thức environment (trước đó
+viết lại ở **hai** chỗ trong `langfuse_observability.py`) thành một hàm `environment()`.
+
+**Bác — "xoá trace id khi purge/retention".** Đề xuất nói `langfuse_trace_id` "nằm vĩnh
+viễn trong snapshot kể cả sau khi purge". Không đúng: cả `test_data_purge` (scope CV) và
+`retention` đều `DELETE FROM app_private.assessment_runs`, và trace id nằm trong cột của
+chính bảng đó — nó bị xoá cùng. Không có trace mồ côi để dọn. Việc duy nhất còn lại là
+xoá trace **phía Langfuse**, mà API xoá trace là tuỳ chọn của deployment và cần quyết định
+riêng; không làm khi chưa có yêu cầu.
+
+**Bác — "khoá hành vi trace id thuộc đúng lần chấm khi chấm lại/copy review".** Kiểm
+`assessment_recompute` và `copy_latest_reviews_to_results`: không đường nào chép
+`provider_model_snapshot`. Chấm lại tạo run mới, `provider_snapshot` dựng từ đầu, nên
+trace id không thể bị mang sang. Rủi ro đề xuất mô tả không tồn tại trong mã hiện tại.
+Giữ lại ở đây làm ghi nhận: nếu sau này có ai thêm đường "chép snapshot", đây là thứ phải
+kiểm.
+
+**Hoãn có lý do — chi phí mỗi lần chấm trên hồ sơ (#7).** Đề xuất đúng: `llm_usage_attempts`
+**không có** cột nào liên kết tới assessment hay operation (đã đọc schema thật). Cần
+migration + truyền ngữ cảnh qua `ContextVar` + đổi `record_attempt`. Rẻ hơn đề xuất mô tả
+(chỉ một chỗ gọi `record_attempt`), nhưng vẫn là thay đổi schema — để thành việc riêng.
+
+**Hoãn có lý do — fallback Metrics API v1 (#6).** `doc/LANGFUSE_IMPLEMENTATION_PLAN.md`
+ghi SDK dòng v4 chọn "để tương thích với self-host v3.63+" và LF-4 ưu tiên self-host. Nếu
+đúng vậy thì Metrics API v2 không tồn tại trên deployment đích và tab sẽ luôn
+`available=false`. Đây là việc thật, nhưng phải biết chắc đích là v3 trước khi viết —
+nếu không thì thành code chết.
+
+**Không làm — #4 (dải bất thường), #5 (chất lượng theo model/prompt).** Cả hai đều hợp lý
+nhưng là tính năng mới, không phải phần còn thiếu của tích hợp hiện có. #5 đường (b) đáng
+làm nhất vì không phụ thuộc Langfuse, nhưng cần chốt "tốt hơn" đo bằng gì — và hiện chưa
+có golden set.
+
+**Kiểm thử.** 1117 pass (+4). Reverse-check: đổi endpoint sang suy environment từ cấu hình
+⇒ test tích hợp đỏ đúng assertion về nhãn. ruff bộ CI, tsc, eslint, i18n 6/6 sạch.
+Endpoint mới: OpenAPI 143 path.
+
+**Chưa kiểm.** Bảng mới chưa xem trong trình duyệt. Chưa có project Langfuse thật nên nhãn
+môi trường mới chỉ được kiểm bằng dữ liệu dựng trong test.
+
 ## 2026-12-01 — Rà soát Langfuse: một lỗi thật, và một "bản sửa" của tôi hoá ra là lỗi
 
 Rà soát phần freebuff vừa hợp nhất, rồi rà lại chính bản sửa của mình. Kết quả:

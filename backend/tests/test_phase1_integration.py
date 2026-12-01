@@ -3949,3 +3949,83 @@ def test_application_detail_returns_langfuse_trace_link_for_hr(client, seed, mon
     single = client.get(f"/v1/assessments/{assessment}", headers=headers(seed["hr"]))
     assert single.status_code == 200, single.text
     assert single.json()["langfuse_trace_url"].endswith(f"/traces/{trace_id}")
+
+
+def test_admin_recent_assessments_list_feeds_the_trace_button(client, seed, monkeypatch):
+    """Tab "Chất lượng AI" phải có đường từ một con số xấu tới đúng trace.
+
+    Số tổng hợp một mình không đủ: p95 xấu mà không có dòng nào để bấm thì Admin
+    phải mở Langfuse và dò metadata. Endpoint này đọc PostgreSQL (chỉ liên kết
+    lấy từ snapshot), nên nó phải dùng được cả khi Langfuse đang chết — đúng lúc
+    cần chẩn đoán nhất.
+    """
+    from app.core.config import settings
+    from app.services import langfuse_observability as observability
+
+    # `seed` không có tài khoản ADMIN (nó dựng HR/HIRING_MANAGER). Endpoint này
+    # là công cụ chẩn đoán nên chỉ ADMIN đọc được — tạo đúng vai trò đó.
+    admin_id = uid()
+    with engine.begin() as conn:
+        conn.execute(text("INSERT INTO auth.users(id,email) VALUES (:id,:email)"),
+                     {"id": admin_id, "email": f"{admin_id}@example.org"})
+        conn.execute(text("INSERT INTO app_private.user_profiles(user_id,display_name) VALUES (:id,'ADMIN')"),
+                     {"id": admin_id})
+        conn.execute(text("INSERT INTO app_private.user_role_assignments(user_id,role_code) VALUES (:id,'ADMIN')"),
+                     {"id": admin_id})
+
+    # Dựng sẵn một assessment đã xong với snapshot có trace id + môi trường.
+    with engine.begin() as conn:
+        document = str(conn.execute(text("""
+            INSERT INTO app_private.application_documents
+                (document_id, application_id, document_type, bucket, storage_path,
+                 original_filename, mime_type, size_bytes, file_processing_status)
+            VALUES (:id, :app, 'CV', 'local',
+                    :path, 'cv.docx',
+                    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                    1024, 'COMPLETED')
+            RETURNING document_id
+        """), {"id": uid(), "app": seed["app"], "path": f"{uid()}/cv.docx"}).scalar_one())
+        profile = str(conn.execute(text("""
+            INSERT INTO app_private.profile_versions
+                (profile_version_id, application_id, source_document_id, version_number, status)
+            VALUES (:id, :app, :doc, 1, 'COMPLETED') RETURNING profile_version_id
+        """), {"id": uid(), "app": seed["app"], "doc": document}).scalar_one())
+        assessment_id = str(conn.execute(text("""
+            INSERT INTO app_private.assessment_runs
+                (assessment_id, position_id, application_id, jd_version_id, criteria_version_id,
+                 profile_version_id, status, matching_status, matching_score, evidence_coverage,
+                 completed_at, provider_model_snapshot)
+            VALUES (:id, :pos, :app, (SELECT jd_version_id FROM app_private.criteria_versions
+                                      WHERE criteria_version_id = :cv),
+                    :cv, :profile, 'COMPLETED', 'MEETS_MANDATORY', 82.5, 0.9, NOW(),
+                    CAST(:snap AS jsonb))
+            RETURNING assessment_id
+        """), {"id": uid(), "pos": seed["pos"], "app": seed["app"], "cv": seed["cv"],
+               "profile": profile,
+               "snap": '{"actual_model": "model-x", "langfuse_trace_id": "trace-abc",'
+                       ' "langfuse_environment": "staging"}'}).scalar_one())
+
+    monkeypatch.setattr(settings, "LANGFUSE_PROJECT_ID", "proj-1")
+    monkeypatch.setattr(observability, "resolved_base_url", lambda: "https://langfuse.example")
+
+    response = client.get("/v1/admin/ai-observability/assessments?days=7", headers=headers(admin_id))
+    assert response.status_code == 200, response.text
+    items = response.json()["items"]
+    row = next(item for item in items if item["assessment_id"] == assessment_id)
+    assert row["trace_url"] == "https://langfuse.example/project/proj-1/traces/trace-abc"
+    assert row["environment"] == "staging", (
+        "nhãn môi trường phải đọc từ snapshot của lần chấm, không suy từ cấu hình")
+    assert row["matching_score"] == 82.5
+    assert row["position_title"] is not None
+
+    # Đổi cấu hình sau khi chấm: nhãn của lần chấm CŨ không được đổi theo.
+    monkeypatch.setattr(settings, "LANGFUSE_ENVIRONMENT", "production")
+    again = client.get("/v1/admin/ai-observability/assessments?days=7", headers=headers(admin_id))
+    row_again = next(i for i in again.json()["items"] if i["assessment_id"] == assessment_id)
+    assert row_again["environment"] == "staging"
+
+
+def test_admin_recent_assessments_requires_admin(client, seed):
+    """Danh sách này là công cụ chẩn đoán, không phải dữ liệu cho mọi vai trò."""
+    assert client.get("/v1/admin/ai-observability/assessments",
+                      headers=headers(seed["hr"])).status_code == 403

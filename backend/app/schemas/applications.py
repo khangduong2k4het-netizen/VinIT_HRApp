@@ -257,6 +257,11 @@ class AssessmentRun(BaseSchema, TimestampMixin):
     #: vận hành hồ sơ và chỉ khi host + project id đã cấu hình. Không phải dữ
     #: liệu nghiệp vụ và không chứa nội dung CV.
     langfuse_trace_url: str | None = None
+    #: Môi trường Langfuse **tại lúc chấm**, đọc từ snapshot của chính lần chấm
+    #: đó. Không suy từ cấu hình hiện tại: đổi cấu hình thì trace cũ vẫn mang
+    #: nhãn cũ, nên nhãn suy lại sẽ nói sai về đúng thứ đang được chẩn đoán.
+    #: `None` = lần chấm trước khi có trường này, hoặc observability đang tắt.
+    langfuse_environment: str | None = None
 
 
 class ApplicationStatusUpdate(BaseSchema):

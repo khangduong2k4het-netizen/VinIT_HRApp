@@ -1253,6 +1253,14 @@ function scoreForOutcome(outcome: string): number | null {
                     {t("Mở trace trong Langfuse")}
                   </Button>
                 )}
+                {/* Nhãn môi trường đọc từ chính lần chấm đó. Đổi cấu hình sau này
+                    không làm nhãn cũ đổi theo — nhãn phải nói về trace đang mở,
+                    không phải về cấu hình hiện tại. */}
+                {assessment.langfuse_trace_url && assessment.langfuse_environment && (
+                  <Typography variant="caption" sx={{ color: '#667085', alignSelf: 'center' }}>
+                    {t("môi trường: {0}", assessment.langfuse_environment)}
+                  </Typography>
+                )}
               </>
             )}
             {statusLabel && <StatusBadge type={statusLabel.badge} label={t(statusLabel.label)} />}

@@ -453,6 +453,8 @@ export interface AssessmentDetail {
   coverage_threshold?: number | null;
   /** Liên kết tới trace Langfuse của lần chấm; chỉ có khi môi trường đã cấu hình. */
   langfuse_trace_url?: string | null;
+  /** Môi trường Langfuse ghi lại **lúc chấm**, không phải cấu hình hiện tại. */
+  langfuse_environment?: string | null;
   summary: string | null;
   assessment_fingerprint?: string | null;
   matching_policy_version?: string | null;

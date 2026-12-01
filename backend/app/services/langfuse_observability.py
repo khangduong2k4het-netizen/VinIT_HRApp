@@ -96,6 +96,21 @@ def sample_rate() -> float:
     return _sample_rate()
 
 
+def environment() -> str:
+    """Nhãn môi trường được gắn lên trace.
+
+    Một chỗ duy nhất: trước đây biểu thức này được viết lại ở hai nơi (lúc dựng
+    client và lúc dựng metadata). Hai bản sao của cùng một quy ước sẽ lệch nhau
+    đúng vào lúc có người sửa một bên.
+
+    Cũng chính vì giá trị này **suy ra từ cấu hình** nên nó chỉ đúng cho trace
+    phát ra *bây giờ*: đổi LANGFUSE_ENVIRONMENT thì mọi trace cũ vẫn mang nhãn
+    cũ, còn cấu hình thì đã mới. Vì vậy worker còn ghi lại giá trị thực tại lúc
+    chấm vào snapshot (xem `processor.py`), và API trả giá trị đã ghi đó.
+    """
+    return str(getattr(settings, "LANGFUSE_ENVIRONMENT", None) or settings.APP_ENV or "").strip()
+
+
 def observability_enabled() -> bool:
     return bool(getattr(settings, "LANGFUSE_ENABLED", False))
 
@@ -135,7 +150,7 @@ def _create_client() -> Any | None:
         kwargs: dict[str, Any] = {
             "public_key": settings.LANGFUSE_PUBLIC_KEY,
             "secret_key": settings.LANGFUSE_SECRET_KEY,
-            "environment": (getattr(settings, "LANGFUSE_ENVIRONMENT", None) or settings.APP_ENV),
+            "environment": environment(),
             "sample_rate": _sample_rate(),
         }
         host = _resolved_host()
@@ -484,7 +499,7 @@ def get_observability_status() -> dict[str, Any]:
         "sdk_available": _sdk_available(),
         "client_initialized": _client is not _UNSET and _client is not None,
         "client_error_type": _client_error_type,
-        "environment": (getattr(settings, "LANGFUSE_ENVIRONMENT", None) or settings.APP_ENV),
+        "environment": environment(),
         "release_configured": bool((getattr(settings, "LANGFUSE_RELEASE", None) or "").strip()),
         "sample_rate": _sample_rate(),
         "capture_content": capture_content_enabled(),

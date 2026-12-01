@@ -49,6 +49,7 @@ from app.services.bge_routes import (
 from app.services.embedding import EmbeddingError
 from app.services.langfuse_observability import get_observability_status
 from app.services.langfuse_reader import read_summary as read_langfuse_summary
+from app.services.langfuse_reader import trace_url as langfuse_trace_url
 from app.services.llm_client import LLMError, llm_client
 from app.services.ltr import LTRError, LTRModel, artifact_sha256
 from app.services.ltr_managed import approved_model, current_selection
@@ -567,6 +568,65 @@ def get_ai_observability_summary(
     Langfuse tắt hoặc lỗi thì trả ``available=false`` kèm lý do thay vì làm hỏng tab.
     """
     return read_langfuse_summary(days)
+
+
+@router.get("/ai-observability/assessments")
+def list_recent_assessments_for_observability(
+    days: int = Query(7, ge=1, le=90),
+    limit: int = Query(50, ge=1, le=200),
+    current_user: dict = Depends(require_admin_role),
+):
+    """Danh sách assessment gần đây để Admin đi từ một con số xấu tới đúng trace.
+
+    Tab "Chất lượng AI" chỉ có số tổng hợp, nên khi p95 xấu Admin không có đường
+    nào tới trace cụ thể. Đây là đường đó.
+
+    Dữ liệu lấy từ PostgreSQL, **chỉ liên kết** lấy từ snapshot — trang này phải
+    mở được khi Langfuse đang chết, vì đó chính là lúc cần chẩn đoán nhất.
+
+    Không trả nội dung CV, tên ứng viên hay ghi chú HR: chỉ id, thời điểm, model,
+    điểm và cờ. Link trace chỉ có khi host + project id đã cấu hình.
+    """
+    db = SessionLocal()
+    try:
+        db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"))
+        rows = db.execute(text("""
+            SELECT ar.assessment_id, ar.position_id, ar.application_id, ar.completed_at,
+                   ar.matching_status, ar.matching_score, ar.evidence_coverage,
+                   ar.mandatory_coverage, ar.needs_mandatory_review,
+                   ar.provider_model_snapshot,
+                   p.title AS position_title
+            FROM app_private.assessment_runs ar
+            LEFT JOIN app_private.positions p ON p.position_id = ar.position_id
+            WHERE ar.status = 'COMPLETED'
+              AND ar.completed_at >= now() - make_interval(days => :days)
+            ORDER BY ar.completed_at DESC, ar.assessment_id DESC
+            LIMIT :limit
+        """), {"days": days, "limit": limit}).mappings().all()
+    finally:
+        db.close()
+
+    items = []
+    for row in rows:
+        snapshot = row["provider_model_snapshot"] if isinstance(row["provider_model_snapshot"], dict) else {}
+        runtime = snapshot.get("runtime") if isinstance(snapshot.get("runtime"), dict) else {}
+        items.append({
+            "assessment_id": str(row["assessment_id"]),
+            "position_id": str(row["position_id"]),
+            "position_title": row["position_title"],
+            "application_id": str(row["application_id"]),
+            "completed_at": row["completed_at"].isoformat() if row["completed_at"] else None,
+            "model": snapshot.get("actual_model") or runtime.get("model_name"),
+            "matching_status": row["matching_status"],
+            "matching_score": float(row["matching_score"]) if row["matching_score"] is not None else None,
+            "evidence_coverage": float(row["evidence_coverage"]) if row["evidence_coverage"] is not None else None,
+            "mandatory_coverage": float(row["mandatory_coverage"]) if row["mandatory_coverage"] is not None else None,
+            "needs_mandatory_review": bool(row["needs_mandatory_review"]),
+            # Nhãn môi trường đã ghi lúc chấm, không suy từ cấu hình hiện tại.
+            "environment": snapshot.get("langfuse_environment"),
+            "trace_url": langfuse_trace_url(snapshot.get("langfuse_trace_id")),
+        })
+    return {"days": days, "items": items}
 
 
 @router.get("/ai/auxiliary-drafts")

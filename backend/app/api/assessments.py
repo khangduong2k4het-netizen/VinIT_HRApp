@@ -136,9 +136,14 @@ async def get_assessment(assessment_id: UUID, current_user: dict = Depends(get_c
         assessment["coverage_threshold"] = settings.MIN_EVIDENCE_COVERAGE
         # Nút "mở trace" chỉ cho người vận hành hồ sơ: trace id không phải dữ liệu
         # nghiệp vụ, và người chỉ xem tóm tắt qua shortlist không cần nó.
+        link_allowed = access["can_update_status"] or operations_access
         assessment["langfuse_trace_url"] = langfuse_trace_url(
             raw_snapshot.get("langfuse_trace_id") if isinstance(raw_snapshot, dict) else None
-        ) if access["can_update_status"] or operations_access else None
+        ) if link_allowed else None
+        assessment["langfuse_environment"] = (
+            raw_snapshot.get("langfuse_environment")
+            if isinstance(raw_snapshot, dict) and link_allowed else None
+        )
         assessment["provider_model_snapshot"] = sanitize_provider_snapshot(
             raw_snapshot,
             operations_access=operations_access,

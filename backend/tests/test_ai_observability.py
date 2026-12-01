@@ -374,3 +374,34 @@ def test_non_finite_metric_does_not_turn_the_tab_into_a_500(client, monkeypatch,
     assert body["available"] is True
     # Cả hai dòng đều không có số hữu hạn nên không có điểm nào để vẽ.
     assert body["widgets"]["quality_daily"] == []
+
+
+def test_environment_reflects_current_config_so_it_must_be_recorded_at_assessment_time(monkeypatch):
+    """Nhãn môi trường phải là giá trị **lúc chấm**, không phải cấu hình hiện tại.
+
+    Đổi LANGFUSE_ENVIRONMENT sau khi đã chấm thì trace trong Langfuse vẫn mang
+    nhãn cũ. Nếu API suy lại từ cấu hình, nhãn hiển thị sẽ nói sai về đúng cái
+    người ta đang chẩn đoán — và sai theo kiểu im lặng, vì cả hai giá trị đều là
+    chuỗi hợp lệ.
+    """
+    from app.core.config import settings
+    from app.services import langfuse_observability as observability
+
+    monkeypatch.setattr(settings, "LANGFUSE_ENVIRONMENT", "staging")
+    assert observability.environment() == "staging"
+
+    # Worker ghi giá trị này vào snapshot cùng trace id; ở đây chỉ kiểm nguồn.
+    monkeypatch.setattr(settings, "LANGFUSE_ENVIRONMENT", "production")
+    assert observability.environment() == "production", (
+        "hàm phải phản ánh cấu hình hiện tại — chính vì thế worker phải GHI LẠI "
+        "giá trị lúc chấm thay vì đọc lại sau")
+
+
+def test_environment_falls_back_to_app_env(monkeypatch):
+    """Chưa đặt LANGFUSE_ENVIRONMENT thì dùng APP_ENV, đúng như lúc dựng client."""
+    from app.core.config import settings
+    from app.services import langfuse_observability as observability
+
+    monkeypatch.setattr(settings, "LANGFUSE_ENVIRONMENT", None)
+    monkeypatch.setattr(settings, "APP_ENV", "staging")
+    assert observability.environment() == "staging"

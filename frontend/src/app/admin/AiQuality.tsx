@@ -26,10 +26,26 @@ type Summary = {
   totals: { assessments: number; errors: number };
 };
 
+type RecentAssessment = {
+  assessment_id: string;
+  position_title: string | null;
+  application_id: string;
+  completed_at: string | null;
+  model: string | null;
+  matching_status: string | null;
+  matching_score: number | null;
+  evidence_coverage: number | null;
+  mandatory_coverage: number | null;
+  needs_mandatory_review: boolean;
+  environment: string | null;
+  trace_url: string | null;
+};
+
 export default function AiQuality() {
   const { t, dateLocale } = useI18n();
   const [days, setDays] = useState(7);
   const [data, setData] = useState<Summary | null>(null);
+  const [recent, setRecent] = useState<RecentAssessment[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const request = useRef(0);
@@ -40,8 +56,12 @@ export default function AiQuality() {
     try {
       const response = await adminApi.getAiObservabilitySummary({ days });
       if (request.current === id) setData(response.data);
+      // Danh sách lấy từ PostgreSQL nên vẫn phải hiện kể cả khi Langfuse chết —
+      // đó chính là lúc cần đi tới một trace cụ thể để chẩn đoán.
+      const recentResponse = await adminApi.getAiObservabilityAssessments({ days, limit: 50 });
+      if (request.current === id) setRecent(recentResponse.data.items || []);
     } catch {
-      if (request.current === id) { setError(true); setData(null); }
+      if (request.current === id) { setError(true); setData(null); setRecent([]); }
     } finally {
       if (request.current === id) setLoading(false);
     }
@@ -142,5 +162,56 @@ export default function AiQuality() {
         </CardContent></Card></Grid>
       </Grid>
     </>}
+
+    {/* Danh sách này cố ý nằm NGOÀI khối `data?.available`: nó đọc từ PostgreSQL,
+        nên phải dùng được đúng lúc Langfuse không trả số liệu. */}
+    {!loading && !error && (
+      <Card variant="outlined" sx={{ mt: 2 }}><CardContent>
+        <Typography variant="h6">{t("Assessment gần đây")}</Typography>
+        <Typography variant="caption" color="text.secondary">
+          {t("Mỗi dòng là một lần chấm đã xong. Nút mở trace chỉ hiện khi đã cấu hình đủ host và project id của Langfuse — số liệu bên trên đọc từ Langfuse, bảng này đọc từ cơ sở dữ liệu nên vẫn dùng được khi Langfuse lỗi.")}
+        </Typography>
+        <TableContainer sx={{ mt: 1 }}><Table size="small" aria-label={t("Assessment gần đây")}>
+          <TableHead><TableRow>
+            <TableCell>{t("Thời điểm")}</TableCell>
+            <TableCell>{t("Vị trí")}</TableCell>
+            <TableCell>{t("Model")}</TableCell>
+            <TableCell align="right">{t("Điểm")}</TableCell>
+            <TableCell align="right">{t("Độ phủ")}</TableCell>
+            <TableCell>{t("Trạng thái")}</TableCell>
+            <TableCell />
+          </TableRow></TableHead>
+          <TableBody>
+            {recent.map(item => (
+              <TableRow key={item.assessment_id}>
+                <TableCell>{item.completed_at ? new Date(item.completed_at).toLocaleString(dateLocale) : '—'}</TableCell>
+                <TableCell>{item.position_title || '—'}</TableCell>
+                <TableCell>{item.model || '—'}</TableCell>
+                <TableCell align="right">{item.matching_score == null ? '—' : nf(item.matching_score)}</TableCell>
+                <TableCell align="right">{pct(item.evidence_coverage)}</TableCell>
+                <TableCell>
+                  {item.matching_status || '—'}
+                  {item.needs_mandatory_review && ` · ${t("còn câu hỏi bắt buộc")}`}
+                </TableCell>
+                <TableCell align="right">
+                  {item.trace_url
+                    ? <Button size="small" variant="text" component="a" href={item.trace_url}
+                              target="_blank" rel="noopener noreferrer" sx={{ textTransform: 'none' }}>
+                        {t("Mở trace")}
+                      </Button>
+                    : <Typography variant="caption" color="text.disabled">{t("chưa có trace")}</Typography>}
+                  {item.trace_url && item.environment && (
+                    <Typography variant="caption" sx={{ display: 'block', color: '#667085' }}>
+                      {t("môi trường: {0}", item.environment)}
+                    </Typography>
+                  )}
+                </TableCell>
+              </TableRow>
+            ))}
+            {!recent.length && <TableRow><TableCell colSpan={7}>{t("Chưa có assessment nào trong khoảng này.")}</TableCell></TableRow>}
+          </TableBody>
+        </Table></TableContainer>
+      </CardContent></Card>
+    )}
   </Box>;
 }

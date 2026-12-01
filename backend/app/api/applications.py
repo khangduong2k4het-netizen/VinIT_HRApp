@@ -441,9 +441,14 @@ async def get_application(application_id: UUID, current_user: dict = Depends(get
             # Trace id nằm trong snapshot, nhưng snapshot bị rút gọn cho người không
             # phải ADMIN. Liên kết chỉ trả cho người vận hành hồ sơ, và chỉ khi
             # host + project id đã cấu hình; thiếu thì giao diện ẩn nút.
+            link_allowed = caps["update_status"] or operations_access
             latest["langfuse_trace_url"] = langfuse_trace_url(
                 raw_snapshot.get("langfuse_trace_id") if isinstance(raw_snapshot, dict) else None
-            ) if caps["update_status"] or operations_access else None
+            ) if link_allowed else None
+            latest["langfuse_environment"] = (
+                raw_snapshot.get("langfuse_environment")
+                if isinstance(raw_snapshot, dict) and link_allowed else None
+            )
             latest["provider_model_snapshot"] = sanitize_provider_snapshot(
                 raw_snapshot,
                 operations_access=operations_access,

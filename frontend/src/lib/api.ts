@@ -287,6 +287,7 @@ export const adminApi = {
   getWorkerHealth: () => apiClient.get('/admin/worker/health'),
   // Số tổng hợp chất lượng AI đọc từ Langfuse (chỉ đọc, Admin-only).
   getAiObservabilitySummary: (params: { days: number }) => apiClient.get('/admin/ai-observability/summary', { params }),
+  getAiObservabilityAssessments: (params: { days: number; limit?: number }) => apiClient.get('/admin/ai-observability/assessments', { params }),
   getAiOptions: () => apiClient.get('/admin/ai/options'),
 };
 

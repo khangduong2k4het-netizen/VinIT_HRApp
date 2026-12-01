@@ -158,6 +158,7 @@
   "Trích dẫn chưa xác minh": "Unverified quotation",
   "Trang {0} · Đã xác minh": "Page {0} · Verified",
   "Đoạn trích đã xác minh": "Verified quotation",
+  "môi trường: {0}": "environment: {0}",
   "Khớp lỏng — có thể lệch vài chữ so với CV": "Loose match — may differ from the CV by a few words",
   "Không tìm thấy bằng chứng rõ ràng. Vui lòng kiểm tra CV để xác minh.": "No clear evidence was found. Please verify against the CV.",
   "CV gốc": "Original CV",
@@ -2134,5 +2135,13 @@
   "Tiêu chí chưa rõ": "Unclear criteria",
   "Tiêu chí do RULE và do LLM quyết định": "Criteria decided by RULE and by LLM",
   "Trung bình mỗi assessment. LLM fallback tăng nghĩa là rule không phủ được rubric, kèm chi phí và độ trễ.": "Average per assessment. More LLM fallback means the rules do not cover the rubric, with added cost and latency.",
-  "Mở trace trong Langfuse": "Open trace in Langfuse"
+  "Mở trace trong Langfuse": "Open trace in Langfuse",
+  "Assessment gần đây": "Recent assessments",
+  "Mỗi dòng là một lần chấm đã xong. Nút mở trace chỉ hiện khi đã cấu hình đủ host và project id của Langfuse — số liệu bên trên đọc từ Langfuse, bảng này đọc từ cơ sở dữ liệu nên vẫn dùng được khi Langfuse lỗi.": "Each row is one completed assessment. The trace button appears only when Langfuse host and project id are configured — the numbers above come from Langfuse, this table comes from the database and keeps working when Langfuse fails.",
+  "Thời điểm": "When",
+  "Model": "Model",
+  "còn câu hỏi bắt buộc": "open mandatory question",
+  "Mở trace": "Open trace",
+  "chưa có trace": "no trace",
+  "Chưa có assessment nào trong khoảng này.": "No assessments in this range."
 }
