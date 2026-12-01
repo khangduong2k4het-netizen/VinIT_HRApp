@@ -5,14 +5,18 @@ text can contain unlabelled names, addresses or other identifying information;
 a private model and network-level egress controls are still required.
 """
 import re
+import unicodedata
 from typing import Any
+
+from app.services.candidate_name import NAME_LABEL, find_candidate_names, fold
 
 REDACTED = "[REDACTED]"
 
 # Labels are deliberately conservative: discard the entire line rather than
 # accidentally preserving a sensitive value next to another delimiter.
 _LABEL = re.compile(
-    r"(?im)^\s*(?:full\s*name|candidate\s*name|name|họ\s*(?:và\s*)?tên|ho\s*(?:va\s*)?ten|"
+    r"(?im)^\s*(?:full\s*name|candidate\s*name|name|(?:họ\s*(?:và\s*)?)?tên(?:\s*ứng\s*viên)?|"
+    r"(?:ho\s*(?:va\s*)?)?ten(?:\s*ung\s*vien)?|"
     r"email|e-mail|điện\s*thoại|dien\s*thoai|số\s*điện\s*thoại|phone|mobile|tel|"
     r"date\s*of\s*birth|birth\s*date|dob|ngày\s*sinh|ngay\s*sinh|năm\s*sinh|age|tuổi|tuoi|"
     r"gender|sex|giới\s*tính|gioi\s*tinh|marital\s*status|tình\s*trạng\s*hôn\s*nhân|"
@@ -21,9 +25,7 @@ _LABEL = re.compile(
     r"address|residence|địa\s*chỉ|dia\s*chi|current\s*salary|expected\s*salary|salary|lương|"
     r"passport|identity\s*(?:card|number)|national\s*id|cccd|cmnd)\s*[:：-]\s*[^\n]*"
 )
-_NAME_LABEL = re.compile(
-    r"(?im)^\s*(?:full\s*name|candidate\s*name|name|họ\s*(?:và\s*)?tên|ho\s*(?:va\s*)?ten)\s*[:：-]\s*([^\n|,;]+)"
-)
+_NAME_LABEL = NAME_LABEL  # "Họ và tên: X", "Tên: X", "Full name: X"; shared with candidate_name
 _EMAIL = re.compile(r"(?i)(?<![\w.+-])[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+")
 _URL = re.compile(r"(?i)\b(?:https?://|www\.)[^\s<>]+|\b(?:linkedin\.com|github\.com)/[^\s<>]+")
 # Not right after "." or "/": "GPA 3.6/4.0 (2016 - 2020)" is not a phone number.
@@ -82,23 +84,14 @@ def _mask_numbers(text: str) -> str:
         return REDACTED if len(mapped) >= 9 and real >= 0.6 * len(mapped) else value
 
     return _DIGITISH.sub(garbled, text)
-_HEADING_WORDS = {"resume", "curriculum", "vitae", "profile", "engineer", "developer", "manager",
-                  "experience", "education", "skills", "summary", "professional", "software", "candidate",
-                  "hồ", "sơ", "ứng", "viên", "kinh", "nghiệm", "kỹ", "năng"}
+
+
 _SENSITIVE_KEYS = re.compile(
     r"(?i)^(?:name|full_?name|candidate_?name|email|phone|mobile|address|dob|date_?of_?birth|"
     r"birth_?date|age|gender|sex|marital_?status|nationality|citizenship|race|ethnicity|religion|"
     r"disability|medical(?:_.*)?|health(?:_.*)?|photo|passport|national_?id|salary|"
     r"họ_?tên|địa_?chỉ|ngày_?sinh|giới_?tính|quốc_?tịch)$"
 )
-
-
-def _looks_like_name(value: str) -> bool:
-    words = value.strip().split()
-    return (2 <= len(words) <= 5 and len(value.strip()) >= 5
-            and all(word.replace("-", "").replace("'", "").isalpha() for word in words)
-            and not any(word.lower() in _HEADING_WORDS for word in words)
-            and (value == value.upper() or all(word[0].isupper() for word in words)))
 
 
 def redact_text(value: str, *, detect_first_line_name: bool = False) -> str:
@@ -110,16 +103,11 @@ def redact_text(value: str, *, detect_first_line_name: bool = False) -> str:
     if not value:
         return value
     names = [m.group(1).strip() for m in _NAME_LABEL.finditer(value)]
-    # CVs often start with the person's name without a label. Only use a very
-    # narrow heuristic; a real DLP/NER review is needed for stronger coverage.
+    # CVs often show the person's name without a label: at the top (alone, after a
+    # "CURRICULUM VITAE" heading, or next to a job title/phone) or under a signature.
+    # Rule based, not a guarantee; see candidate_name.find_candidate_names.
     if detect_first_line_name:
-        for line in value.splitlines():
-            candidate = line.strip()
-            if not candidate or re.fullmatch(r"--- Page \d+ ---", candidate):
-                continue
-            if _looks_like_name(candidate):
-                names.append(candidate)
-            break
+        names.extend(find_candidate_names(value))
     result = _LABEL.sub(REDACTED, value)
     result = _EMAIL.sub(REDACTED, result)
     result = _EMAIL_LOOSE.sub(REDACTED, result)
@@ -128,9 +116,48 @@ def redact_text(value: str, *, detect_first_line_name: bool = False) -> str:
     result = _ADDRESS.sub(REDACTED, result)
     result = _mask_numbers(result)
     for name in sorted(set(names), key=len, reverse=True):
-        if _looks_like_name(name):
-            result = re.sub(r"(?<!\w)" + re.escape(name) + r"(?!\w)", REDACTED, result, flags=re.IGNORECASE)
+        if _plausible_name(name):
+            result = _replace_name(result, name)
     return result
+
+
+def _plausible_name(value: str) -> bool:
+    """2-5 words of letters. Names come from a label or from find_candidate_names, both already vetted."""
+    words = value.strip().split()
+    return (2 <= len(words) <= 5 and len(value.strip()) >= 5
+            and all(word.replace("-", "").replace("'", "").replace(".", "").isalpha() for word in words))
+
+
+def _replace_name(text: str, name: str) -> str:
+    """Replace every occurrence of ``name``, ignoring case and Vietnamese accents.
+
+    "Trần Văn Hùng", "TRẦN VĂN HÙNG" and "Tran Van Hung" are the same person. The
+    search runs on an accent-free copy and maps matches back to the original
+    characters, so decomposed text (base letter + combining mark) works too.
+    """
+    folded_chars: list[str] = []
+    origin: list[int] = []
+    for index, char in enumerate(text):
+        base = fold(char)
+        for piece in base:
+            folded_chars.append(piece)
+            origin.append(index)
+    folded = "".join(folded_chars)
+    words = fold(name).split()
+    if not words:
+        return text
+    pattern = re.compile(r"(?<![a-z0-9])" + r"\s+".join(re.escape(w) for w in words) + r"(?![a-z0-9])")
+    spans = []
+    for match in pattern.finditer(folded):
+        start = origin[match.start()]
+        end = origin[match.end() - 1] + 1
+        # Keep a combining accent that belongs to the last letter inside the span.
+        while end < len(text) and unicodedata.category(text[end]) == "Mn":
+            end += 1
+        spans.append((start, end))
+    for start, end in reversed(spans):
+        text = text[:start] + REDACTED + text[end:]
+    return text
 
 
 def redact_payload(value: Any) -> Any:
