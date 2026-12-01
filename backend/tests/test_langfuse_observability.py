@@ -460,3 +460,27 @@ def test_real_sdk_exposes_span_trace_id_and_stores_cost_details(real_sdk):
         assert usage == {"input": 1000, "output": 500}
     finally:
         obs.reset_observability_client(None)
+
+
+def test_trace_url_is_exactly_the_sdk_trace_url(real_sdk, monkeypatch):
+    """Liên kết hồ sơ phải trùng URL do chính SDK dựng, để không lệch project.
+
+    SDK 4.18.0 dựng ``{base}/project/{project_id}/traces/{trace_id}`` và **không**
+    đưa environment vào URL (trace đã mang environment của nó; UI chỉ đọc thêm
+    ``timestamp``/``peek``/``view``). Vì vậy kiểm bằng chính `get_trace_url` của
+    SDK là cách chắc nhất: nếu ai thêm segment lạ (ví dụ ``?environment=``), test
+    này đỏ. Không gọi mạng: `_project_id` được gán sẵn như SDK đã resolve.
+    """
+    from app.core.config import settings
+    from app.services import langfuse_reader
+
+    client, _ = real_sdk
+    client._project_id = "project-1"
+    monkeypatch.setattr(settings, "LANGFUSE_BASE_URL", client._base_url)
+    monkeypatch.setattr(settings, "LANGFUSE_HOST", None)
+    monkeypatch.setattr(settings, "LANGFUSE_PROJECT_ID", "project-1")
+    # Environment khác nhau không được làm đổi URL: nó là thuộc tính của trace.
+    monkeypatch.setattr(settings, "LANGFUSE_ENVIRONMENT", "staging")
+
+    trace_id = "0123456789abcdef0123456789abcdef"
+    assert langfuse_reader.trace_url(trace_id) == client.get_trace_url(trace_id=trace_id)

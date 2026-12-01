@@ -9,6 +9,34 @@ nhánh đang làm, (3) push lên nhánh đó. Nhánh chung duy nhất của dự
 `freebuff/1434fda45407dc1a68600843` (nhánh `feature/ux-finish-application` đã được
 bỏ; nội dung của nó nằm trọn trong nhánh chung).
 
+## 2026-11-30 — Đối chiếu nút "Mở trace" với URL của chính SDK
+
+**Hiện trạng.** Nút đã có từ commit `8fd271f`: hai endpoint trả hồ sơ đọc `langfuse_trace_id` trong
+`provider_model_snapshot` rồi trả `langfuse_trace_url`; trang hồ sơ hiện nút cạnh nhãn kết luận, mở tab
+mới. Thiếu trace id, thiếu host hoặc thiếu `LANGFUSE_PROJECT_ID` thì `trace_url()` trả `None` và nút
+không được render — đã có test unit + tích hợp cho cả ba trường hợp.
+
+**Kiểm thêm lần này.** Thay vì tự tin vào chuỗi URL mình ghép, test mới so sánh **từng ký tự** với
+`Langfuse.get_trace_url()` của chính SDK 4.18.0 (không gọi mạng: gán sẵn `_project_id` như SDK đã
+resolve). Hai bên khớp nhau, nên đường dẫn project trong nút là đúng theo quy ước của hãng.
+
+**Environment không nằm trong URL.** Đã đọc mã nguồn SDK (`_client/client.py`: URL chỉ có
+`/project/{project_id}/traces/{trace_id}`) và trang chi tiết trace của Langfuse
+(`web/src/pages/project/[projectId]/traces/[traceId].tsx` chỉ đọc thêm `timestamp`). Environment là
+thuộc tính của chính trace và là bộ lọc toàn UI, không phải segment của deep link. Vì vậy không thêm
+`?environment=`: nó không được đọc ở trang trace và chỉ làm link trông như đã lọc trong khi không lọc.
+Trace id đã là duy nhất trong project nên link vẫn mở đúng bản ghi thuộc môi trường đã phát ra nó
+(environment hiện trên trang trace). Test cũng khoá điều này: đặt `LANGFUSE_ENVIRONMENT=staging` rồi
+so với SDK, URL không đổi.
+
+**Kiểm ngược.** Thêm `?environment=<env>` vào `trace_url()` ⇒ test đối chiếu SDK đỏ (đã thử, đã khôi phục).
+
+**Đã chạy.** `test_langfuse_observability.py` + `test_ai_observability.py`: 25 passed; ruff sạch.
+
+**Chưa làm.** Tab Admin "Chất lượng AI" chỉ có số tổng hợp theo bước/ngày, không có dòng nào gắn với
+một `assessment_run`, nên không có chỗ đặt nút mở trace ở đó; muốn có thì phải thêm một màn danh sách
+assessment cho Admin (ngoài phạm vi yêu cầu này). Cũng chưa xem nút trên trình duyệt.
+
 ## 2026-11-30 — Xác minh `trace_id` và `cost_details` bằng SDK Langfuse thật
 
 **Vì sao.** Hai thứ P0 dựa vào đều chỉ được kiểm bằng `FakeSpan` — lớp này tự khai
