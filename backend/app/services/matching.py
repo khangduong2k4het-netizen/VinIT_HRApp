@@ -598,7 +598,25 @@ class MatchingEngine:
 
         sorted_items = sorted(applications_with_assessments, key=sort_key)
 
-        # Assign rank numbers only to applications with enough evidence
+        # Assign rank numbers to every application with enough evidence.
+        #
+        # `POSSIBLE_MISMATCH` **có** số thứ hạng, nhưng chỉ sau khi mọi hồ sơ
+        # khác đã nhận hạng — `status_order` ở trên đã đặt nó cuối (hạng 2, chỉ
+        # trên `NOT_ASSESSED`). Trước đây nó bị bỏ hẳn khỏi bảng, và lý do khi
+        # đó đúng theo cách nhìn của một hồ sơ đơn lẻ: hồ sơ trượt must-have mà
+        # có hạng thì nằm cuối danh sách, đúng chỗ không ai quay lại xem.
+        #
+        # Nhưng cách nhìn đó bỏ sót điều đo được trên dữ liệu thật: khi **cả
+        # một đợt** đều trượt một tiêu chí — ba CV liên tiếp, mỗi CV một tiêu
+        # chí khác nhau — thì không hồ sơ nào có hạng, và bảng xếp hạng trống
+        # hoàn toàn. Người dùng thấy một vị trí có ứng viên mà không có thứ
+        # hạng nào, không biết ai hơn ai, và không có cách nào biết là do luật
+        # này. Đó không phải "hồ sơ yếu nằm cuối bảng"; đó là một bảng rỗng.
+        #
+        # Cái bảo vệ chống "loại oan nằm cuối không ai thấy" nay là **nhãn**,
+        # không phải sự vắng mặt: `has_mismatch` đi kèm từng dòng và giao diện
+        # hiện "Có dấu hiệu miss-match". Một dòng có nhãn đỏ ở cuối bảng là thứ
+        # người ta nhìn thấy; một dòng bị xoá khỏi bảng thì không.
         result = []
         current_rank = 1
         for item in sorted_items:
@@ -609,12 +627,6 @@ class MatchingEngine:
             rank_num = current_rank if (
                 coverage >= settings.MIN_EVIDENCE_COVERAGE
                 and status != "NOT_ASSESSED"
-                # `POSSIBLE_MISMATCH` không có số thứ hạng. Máy đã kết luận hồ
-                # sơ này trượt một tiêu chí bắt buộc; cho nó một thứ hạng là
-                # đặt nó lên bảng cạnh những hồ sơ đã đáp ứng, và vì điểm của
-                # nó thường 0, nó nằm cuối danh sách — đúng chỗ không ai quay
-                # lại xem. Một lần loại oan ở đó không có cơ chế nào phát hiện.
-                and status != "POSSIBLE_MISMATCH"
             ) else None
 
             result.append({

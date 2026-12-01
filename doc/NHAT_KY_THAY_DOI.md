@@ -9,6 +9,55 @@ nhánh đang làm, (3) push lên nhánh đó. Nhánh chung duy nhất của dự
 `freebuff/1434fda45407dc1a68600843` (nhánh `feature/ux-finish-application` đã được
 bỏ; nội dung của nó nằm trọn trong nhánh chung).
 
+## 2026-12-01 (5) — Hồ sơ trượt must-have vẫn được xếp hạng
+
+Người dùng chấm lại 3 CV và báo: "vẫn dính HR xác minh cả 3, chưa đảm bảo yếu tố
+automatic matching và ranking". Kiểm dữ liệu production thì cả 3 **không** phải
+`NEEDS_HR_VERIFICATION` mà là `POSSIBLE_MISMATCH` (coverage 0.89/0.92/0.92, đều
+trên ngưỡng 0.7). Nhưng `rank_applications` bỏ hẳn trạng thái đó khỏi việc gán
+`rank_number`, nên chạy lại hàm xếp hạng với đúng 3 trạng thái ấy cho ra:
+
+    0/3 có số thứ hạng → bảng xếp hạng TRỐNG HOÀN TOÀN
+
+Đó mới là lỗi người dùng thấy: một vị trí có ứng viên mà không ai có thứ hạng.
+
+**Vì sao luật cũ ra đời và vì sao nó sai.** Commit `cbaa6a6` (30/11) cố ý không
+gán hạng cho `POSSIBLE_MISMATCH`: "điểm thường 0 nên nó nằm cuối danh sách — đúng
+chỗ không ai quay lại xem, nên một lần loại oan ở đó không có cơ chế nào phát
+hiện". Lập luận đúng khi nhìn **một** hồ sơ. Nó bỏ sót ca **cả một đợt** cùng
+trượt: mỗi CV trượt một tiêu chí khác nhau, không CV nào có hạng, và không ai
+đọc được gì từ một bảng rỗng — kể cả biết rằng đó là do luật này.
+
+**Thay đổi.** `rank_number` chỉ còn phụ thuộc `coverage >= MIN_EVIDENCE_COVERAGE`
+và `status != NOT_ASSESSED`. Thứ tự vẫn giữ nguyên `status_order` sẵn có
+(`MEETS_MANDATORY` → `NEEDS_HR_VERIFICATION` → `POSSIBLE_MISMATCH`), nên hồ sơ
+lệch luôn nằm sau mọi hồ sơ sạch. Cái bảo vệ chống "loại oan nằm cuối không ai
+thấy" nay là **nhãn**, không phải sự vắng mặt: `has_mismatch` vẫn đi kèm từng
+dòng và giao diện vẫn hiện "Có dấu hiệu miss-match".
+
+**Giữ nguyên.** Hồ sơ chưa chấm và hồ sơ dưới ngưỡng phủ vẫn không có hạng (test
+riêng khoá ranh giới này). Hàng đợi rà soát của HR vẫn nhận `POSSIBLE_MISMATCH`.
+
+**Đã cân nhắc và loại: hạ `NO_MATCH` thiếu trích dẫn xuống `UNCLEAR`.** Đọc lý do
+`NO_MATCH` của Billy Chen ("No mention of SQL...", "No mention of unit tests...")
+thì tưởng mô hình vi phạm quy tắc 4 của prompt ("NO_MATCH requires a verbatim
+quote"). Nhưng đếm trên dữ liệu: **18 `evidence_items` cho 21 tiêu chí**, khớp
+đúng 3 dòng `UNCLEAR` — nên mọi dòng `NO_MATCH` đều có trích dẫn, và trích dẫn
+đã được kiểm từng ký tự (`processor.py:1647`: không khớp thì hạ `UNCLEAR` + gắn
+`evidence_unverifiable`). Thêm nữa, `absence_check.py` được viết **có chủ ý** để
+biến "CV không nhắc tới" thành `NO_MATCH` sau khi đối chiếu toàn văn CV; một chốt
+chặn như vậy hoàn nguyên chính nó. Đã thử, thấy sai, đã rút lại.
+
+**Kiểm thử.** Backend suite 918 passed / 220 skipped (trước: 918). Test đổi:
+`test_possible_mismatch_never_gets_a_rank_number` →
+`test_possible_mismatch_is_ranked_but_after_every_clean_application`, thêm
+`test_a_whole_batch_of_mismatches_still_produces_a_ranking` (đúng 3 CV thật) và
+`test_an_unassessed_application_still_gets_no_rank`. ruff sạch; `tsc --noEmit`
+sạch (frontend không tự tính thứ hạng, chỉ hiển thị).
+
+**Chưa kiểm.** Chưa chấm lại 3 CV trên production sau khi sửa — bảng xếp hạng
+thật chỉ đổi sau một lượt chấm mới hoặc một lần publish lại.
+
 ## 2026-12-01 (4) — Chi phí mỗi lần chấm (migration 00045)
 
 Đề xuất #7 cuối cùng. Trước đó `llm_usage_attempts` không có cột nào nối một lần gọi nhà
