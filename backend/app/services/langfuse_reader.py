@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -90,13 +91,23 @@ def _auth_header() -> str:
     return f"Basic {token}"
 
 
+def _iso_z(moment: datetime) -> str:
+    """ISO 8601 UTC, đuôi ``Z`` — định dạng Metrics API nhận.
+
+    Dùng ``timezone`` trên **tên thuộc tính** ``microsecond`` trước, rồi mới
+    ``timezone`` trên kết quả chuỗi. Viết gộp ``replace(microsecond=0).isoformat()
+    .replace("+00:00", "Z")`` đọc như hai phép biến đổi chuỗi giống nhau, nhưng
+    cái đầu là ``datetime.replace`` (từ khoá) còn cái sau là ``str.replace``
+    (chuỗi con). Tách ra để không ai phải đọc lại hai lần mới hiểu, và để chỉ có
+    một chỗ duy nhất giữ quy ước "Z".
+    """
+    return moment.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
 def _window(days: int, *, now: datetime | None = None) -> tuple[str, str]:
     end = now or datetime.now(UTC)
     start = end - timedelta(days=days)
-    return (
-        start.replace(microsecond=0).isoformat().replace("+00:00", "Z"),
-        end.replace(microsecond=0).isoformat().replace("+00:00", "Z"),
-    )
+    return _iso_z(start), _iso_z(end)
 
 
 def _base_query(view: str) -> dict[str, Any]:
@@ -134,9 +145,20 @@ def _queries(days: int) -> list[dict[str, Any]]:
 
     # Một truy vấn cho cả hai widget chất lượng: cùng view, cùng dimension, khác
     # tên score. Tách làm hai sẽ gấp đôi tải mà không thêm thông tin.
+    # Trục thời gian KHÔNG phải một dimension. Tài liệu Metrics API khai nó là
+    # `timeDimension: {granularity: "day"}` và trả về dưới khoá `time_dimension`.
+    # Bản trước đặt `{"field": "timestampDay"}` vào `dimensions` — trường đó
+    # không có trong danh sách dimension hợp lệ của Langfuse, nên truy vấn sai
+    # và payload rơi vào nhánh lỗi: tab hiện "không đọc được" kèm lý do, đúng
+    # như thiết kế fail-open, và **không ai biết là do truy vấn của mình**.
+    #
+    # Test cũ không bắt được vì stub đóng vai Langfuse tự bịa ra đúng cái khoá
+    # `timestampDay` đó: test dựng theo giả định của code, nên nó xanh bất kể
+    # API thật trả gì.
     quality = _base_query("scores-numeric")
     quality["metrics"] = [{"measure": "value", "aggregation": "avg"}]
-    quality["dimensions"] = [{"field": "name"}, {"field": "timestampDay"}]
+    quality["dimensions"] = [{"field": "name"}]
+    quality["timeDimension"] = {"granularity": "day"}
     quality["filters"] = [{
         "column": "name", "operator": "any of", "type": "stringOptions",
         "value": [*_QUALITY_SCORES, *_DECISION_SCORES],
@@ -150,13 +172,23 @@ def _queries(days: int) -> list[dict[str, Any]]:
 
 
 def _metric(row: dict[str, Any], aggregation: str, measure: str) -> float | None:
-    """Lấy số từ một dòng kết quả; Langfuse đặt khoá ``{aggregation}_{measure}``."""
+    """Lấy số từ một dòng kết quả; Langfuse đặt khoá ``{aggregation}_{measure}``.
+
+    Chỉ trả số hữu hạn. ``float("NaN")`` và ``float("Infinity")`` đều **đọc
+    được** từ JSON, nên ``try/except`` không chặn chúng — nhưng
+    ``JSONResponse`` của FastAPI từ chối hai giá trị đó (``Out of range float
+    values are not JSON compliant``). Nghĩa là một phép tổng hợp rỗng bên
+    Langfuse biến "tab Admin không bao giờ làm sập trang" thành đúng một lần
+    trả 500. Không có số thì trả ``None``: giao diện hiện dấu gạch, đúng nghĩa
+    "không đo được".
+    """
     for key in (f"{aggregation}_{measure}", measure):
         if key in row:
             try:
-                return float(row[key])
+                value = float(row[key])
             except (TypeError, ValueError):
                 return None
+            return value if math.isfinite(value) else None
     return None
 
 
@@ -214,7 +246,9 @@ def _fetch_widgets(days: int) -> dict[str, Any]:
     quality_by_day: dict[str, dict[str, Any]] = {}
     decisions_by_day: dict[str, dict[str, Any]] = {}
     for row in quality_rows:
-        day = str(row.get("timestampDay") or "")
+        # Khoá thật mà Metrics API v2 trả về cho trục thời gian. Nhận cả
+        # `timestampDay` để một dòng cũ/lạ không làm mất cả bảng.
+        day = str(row.get("time_dimension") or row.get("timestampDay") or "")
         name = str(row.get("name") or "")
         value = _metric(row, "avg", "value")
         if not day or value is None:
@@ -276,7 +310,7 @@ def read_summary(days: int) -> dict[str, Any]:
     """
     environment = _environment()
     sample_rate = observability.sample_rate()
-    now = datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    now = _iso_z(datetime.now(UTC))
 
     if not observability.observability_enabled():
         return _base_payload(days, reason="disabled", environment=environment,
