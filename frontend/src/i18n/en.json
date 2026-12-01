@@ -2156,5 +2156,7 @@
   "Bị hạ cấp": "Downgraded",
   "Máy để chưa rõ": "Left unclear",
   "mẫu nhỏ, chưa đủ {0}": "small sample, need {0}",
-  "Chưa có tiêu chí nào được HR xem trong khoảng này.": "No criteria reviewed by HR in this period."
+  "Chưa có tiêu chí nào được HR xem trong khoảng này.": "No criteria reviewed by HR in this period.",
+  "Chi phí": "Cost",
+  "{0}/{1} lần gọi chưa có giá": "{0}/{1} calls have no price configured"
 }

@@ -296,6 +296,10 @@ Công việc:
   - evidence verified fail rate;
   - BGE fallback/pgvector unavailable;
   - token/cost theo model nếu provider có usage/pricing.
+    → Đã làm ở PostgreSQL, không phải Langfuse: `llm_usage_attempts.assessment_id` /
+      `operation_id` (migration 00045) cho phép trả lời "một lần chấm tốn bao nhiêu".
+      Đọc từ telemetry nội bộ vì Langfuse chỉ chấp nhận metadata đã lọc và không phải
+      nguồn sự thật của chi phí đã tiêu.
 - Bổ sung span chi tiết cho OCR/rule/verification/scoring nếu trace LF-1 chưa đủ chẩn đoán.
 
 Tiêu chí xong:

@@ -1,5 +1,6 @@
 """Best-effort, privacy-minimized LLM attempt estimates, not provider invoices."""
 import re
+from contextvars import ContextVar
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -9,6 +10,24 @@ from app.core.logging import get_logger
 from app.db.database import SessionLocal
 
 logger = get_logger(__name__)
+
+#: Assessment và operation đang sinh ra các lần gọi LLM trong ngữ cảnh hiện tại.
+#:
+#: Vì sao là `ContextVar` chứ không phải tham số: `record_attempt` được gọi từ
+#: đúng **một** chỗ trong `llm_client`, nằm sâu trong đường gọi, và hàm đó không
+#: biết gì về nghiệp vụ. Xâu thêm hai tham số qua mọi lớp chỉ để đặt vào một
+#: INSERT sẽ làm chữ ký của cả chuỗi hàm loãng đi vì một việc không liên quan.
+#: Cùng lý do `runtime_context` đã dùng `ContextVar`.
+#:
+#: Không đặt trong `ai_config` vì module đó là cấu hình AI, không phải telemetry;
+#: và không đặt trong `processor` vì test của `llm_usage` phải dựng được ngữ cảnh
+#: mà không cần worker.
+#:
+#: Giá trị là dict, không phải hai biến riêng: worker đặt cả hai cùng lúc ở hai
+#: thời điểm khác nhau (operation khi claim, assessment sau khi tạo run), nên nếu
+#: tách biến thì phải nhớ hai lần reset — và một lần quên là lần chấm sau thừa
+#: hưởng id của lần trước, đúng kiểu lỗi im lặng.
+usage_link_context: ContextVar[dict[str, str] | None] = ContextVar("llm_usage_link", default=None)
 
 
 def _tokens(usage: Any, *names: str) -> int | None:
@@ -66,7 +85,13 @@ def record_attempt(runtime: dict, task_name: str, success: bool, data: Any = Non
     db = None
     try:
         values = usage_estimate(runtime, data)
-        values.update({'config_id': runtime.get('config_id'), 'provider': runtime.get('provider') or 'unknown',
+        # Liên kết lấy từ ngữ cảnh, và **chỉ** hai khoá này được chép sang — không
+        # chép nguyên dict, vì sau này ai thêm khoá khác vào ngữ cảnh thì nó sẽ
+        # lọt vào bảng telemetry mà không ai định làm thế.
+        link = usage_link_context.get() or {}
+        values.update({'assessment_id': link.get('assessment_id'),
+                       'operation_id': link.get('operation_id'),
+                       'config_id': runtime.get('config_id'), 'provider': runtime.get('provider') or 'unknown',
                        'model_name': runtime.get('model_name') or 'unknown',
                        'task_name': task_name[:200], 'http_success': success,
                        'returned_model': safe_returned_model(data, runtime.get('model_name')),
@@ -77,10 +102,12 @@ def record_attempt(runtime: dict, task_name: str, success: bool, data: Any = Non
             INSERT INTO app_private.llm_usage_attempts
                 (config_id, provider, model_name, task_name, http_success, input_tokens, output_tokens,
                  input_price_per_million_usd, output_price_per_million_usd, estimated_cost_usd,
-                 returned_model, duration_ms, http_status, failure_category)
+                 returned_model, duration_ms, http_status, failure_category,
+                 assessment_id, operation_id)
             VALUES (:config_id, :provider, :model_name, :task_name, :http_success, :input_tokens, :output_tokens,
                     :input_price_per_million_usd, :output_price_per_million_usd, :estimated_cost_usd,
-                    :returned_model, :duration_ms, :http_status, :failure_category)
+                    :returned_model, :duration_ms, :http_status, :failure_category,
+                    CAST(:assessment_id AS uuid), CAST(:operation_id AS uuid))
         """), values)
         db.commit()
     except Exception as exc:

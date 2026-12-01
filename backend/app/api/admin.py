@@ -1,6 +1,6 @@
 import json
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -605,9 +605,25 @@ def list_recent_assessments_for_observability(
             ORDER BY ar.completed_at DESC, ar.assessment_id DESC
             LIMIT :limit
         """), {"days": days, "limit": limit}).mappings().all()
+
+        # Chi phí cho **cả trang** trong một truy vấn, không phải một truy vấn cho
+        # mỗi dòng. "Chưa có giá" phải phân biệt được với "0 đồng": một lần chấm
+        # toàn dùng RULE không gọi LLM nào (chi phí thật = 0), còn một lần chấm
+        # trước migration thì không có bản ghi usage (chi phí = không rõ). Gộp hai
+        # thứ đó lại sẽ làm báo cáo chi phí trông rẻ hơn thực tế.
+        costs = db.execute(text("""
+            SELECT assessment_id,
+                   count(*) AS attempts,
+                   count(estimated_cost_usd) AS priced_attempts,
+                   sum(estimated_cost_usd) AS estimated_usd
+            FROM app_private.llm_usage_attempts
+            WHERE assessment_id = ANY(CAST(:ids AS uuid[]))
+            GROUP BY assessment_id
+        """), {"ids": [str(row["assessment_id"]) for row in rows]}).mappings().all()
     finally:
         db.close()
 
+    cost_by_assessment = {str(row["assessment_id"]): row for row in costs}
     items = []
     for row in rows:
         snapshot = row["provider_model_snapshot"] if isinstance(row["provider_model_snapshot"], dict) else {}
@@ -627,8 +643,29 @@ def list_recent_assessments_for_observability(
             # Nhãn môi trường đã ghi lúc chấm, không suy từ cấu hình hiện tại.
             "environment": snapshot.get("langfuse_environment"),
             "trace_url": langfuse_trace_url(snapshot.get("langfuse_trace_id")),
+            **_cost_fields(cost_by_assessment.get(str(row["assessment_id"]))),
         })
     return {"days": days, "items": items}
+
+
+def _cost_fields(row: Any) -> dict[str, Any]:
+    """Chi phí của một lần chấm, phân biệt "không rõ" với "miễn phí".
+
+    ``estimated_usd`` là ``None`` khi chưa có bản ghi usage nào (dòng cũ, hoặc lần
+    chấm chưa chạy xong) **và** khi có attempt nhưng không attempt nào có giá.
+    Giao diện phải hiện dấu gạch, không hiện ``$0.00``: con số 0 trông như một sự
+    thật đã đo được.
+
+    Đây là ước tính theo bảng giá đã cấu hình, không phải hoá đơn của nhà cung
+    cấp — cùng giới hạn như mọi số khác trong bảng ``llm_usage_attempts``.
+    """
+    if row is None:
+        return {"cost_usd": None, "cost_attempts": 0, "cost_priced_attempts": 0}
+    return {
+        "cost_usd": float(row["estimated_usd"]) if row["estimated_usd"] is not None else None,
+        "cost_attempts": int(row["attempts"] or 0),
+        "cost_priced_attempts": int(row["priced_attempts"] or 0),
+    }
 
 
 @router.get("/ai-observability/anomalies")

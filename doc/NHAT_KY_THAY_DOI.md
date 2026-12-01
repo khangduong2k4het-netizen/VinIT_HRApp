@@ -9,6 +9,58 @@ nhánh đang làm, (3) push lên nhánh đó. Nhánh chung duy nhất của dự
 `freebuff/1434fda45407dc1a68600843` (nhánh `feature/ux-finish-application` đã được
 bỏ; nội dung của nó nằm trọn trong nhánh chung).
 
+## 2026-12-01 (4) — Chi phí mỗi lần chấm (migration 00045)
+
+Đề xuất #7 cuối cùng. Trước đó `llm_usage_attempts` không có cột nào nối một lần gọi nhà
+cung cấp với việc nghiệp vụ đã sinh ra nó, nên trả lời được "tháng này tốn bao nhiêu" nhưng
+không trả lời được "một lần chấm tốn bao nhiêu" — câu hỏi duy nhất khiến người ta đổi cấu
+hình AI.
+
+**Quyết định quan trọng nhất: cột UUID, CỐ Ý không có khoá ngoại.** `llm_usage_attempts`
+không bao giờ bị purge hay retention xoá (đã kiểm: không câu lệnh nào trong
+`test_data_purge.py` hay `retention.py` nhắc tới bảng này). Nghĩa là mọi giá trị đặt vào đây
+sẽ sống lâu hơn thứ nó trỏ tới. `ON DELETE CASCADE` sẽ xoá số liệu về **tiền đã tiêu thật**
+mỗi khi một assessment bị xoá — báo cáo chi phí sẽ hụt đúng những tháng có nhiều yêu cầu xoá
+dữ liệu, và không ai biết là đã hụt. Khoá ngoại thường còn có thể chặn chính luồng purge.
+Vì vậy: id mồ côi sau khi purge là hành vi **mong muốn** — bản ghi chi phí vẫn đúng về số
+tiền, chỉ không còn trỏ tới hồ sơ nào. Đã ghi lý do này trong migration và trong `COMMENT ON
+COLUMN`, để người sau không "sửa" nó thành FK.
+
+**Cả `operation_id`, không chỉ `assessment_id`.** `assessment_id` chỉ tồn tại với capability
+ASSESSMENT. `CV_PROCESSING` và `CRITERIA_GENERATION` cũng gọi LLM và cũng tốn tiền nhưng
+không có assessment nào để bám vào. `operation_id` có mặt cho mọi capability và đã nằm trên
+`assessment_runs`.
+
+**Ngữ cảnh đi qua `ContextVar`, không qua tham số.** `record_attempt` được gọi từ đúng một
+chỗ trong `llm_client`, sâu trong đường gọi, và không biết gì về nghiệp vụ. Worker đặt
+`operation_id` ngay sau khi claim, rồi bổ sung `assessment_id` khi run ra đời; `finally` reset
+cả hai. Hai thời điểm đặt là lý do ngữ cảnh là một dict chứ không phải hai biến — tách biến
+thì phải nhớ hai lần reset, và một lần quên là lượt chấm sau thừa hưởng id của lượt trước.
+Chỉ **hai** khoá đã định được chép sang bảng, không chép nguyên dict: ngữ cảnh là chỗ rất dễ
+lọt dữ liệu cá nhân vào bảng telemetry.
+
+**Ba trạng thái chi phí phải khác nhau.** Không có bản ghi usage (dòng cũ, hoặc chấm chưa
+xong) ⇒ `None` ⇒ giao diện hiện `—`. Chấm toàn bằng RULE, không gọi LLM lần nào ⇒ chi phí
+thật là `$0`. Có lần gọi nhưng chưa nhập giá ⇒ tổng là con số **thiếu**, hiện kèm
+`2/3 lần gọi chưa có giá`. Gộp "không rõ" với `0` sẽ làm báo cáo trông rẻ hơn thực tế mà
+không ai phát hiện, vì cả hai đều là một con số.
+
+**Một lỗi tôi tự gây ra.** Khi reverse-check, tôi chạy `git checkout app/services/llm_usage.py`
+để gỡ bản tiêm lỗi — lệnh đó xoá luôn **toàn bộ code mới** của chính file đang sửa, vì file
+chưa được commit. Tôi phát hiện ngay khi `grep` trả 0, và viết lại. Bài học: khi tiêm lỗi để
+kiểm test, phải `cp` bản sao rồi `cp` trả lại, không dùng `git checkout` trên file chưa
+commit.
+
+**Kiểm thử.** 1136 pass (+6). Reverse-check: thay `link = usage_link_context.get()` bằng `{}`
+⇒ 3 test đỏ (gắn đúng, không dính sang lượt sau, và đường LLM thật). Đổi "không có bản ghi"
+thành `0.0` ⇒ test ba trạng thái đỏ đúng assertion. Chạy thật qua HTTP với DB có dữ liệu:
+`cost_usd 0.0035`, `2/3 lần gọi chưa có giá`. e2e thêm hai dòng mock và kiểm cả `$0.25` lẫn
+`1/3 lần gọi chưa có giá`, chọn dòng theo nội dung chứ không theo vị trí.
+
+**Chưa kiểm.** Migration mới chỉ áp trên DB test cục bộ, **chưa** áp lên Supabase production
+(`myrymlqdbyqmpynesiwk`). Giao diện chưa render trong trình duyệt (sandbox không có
+Chromium); bài e2e sẽ chứng minh trên CI.
+
 ## 2026-12-01 (3) — Cảnh báo bất thường và chất lượng theo model/prompt
 
 Làm #4 và #5. Bỏ #6: dự án không triển khai self-host, nên nhánh fallback Metrics API v1

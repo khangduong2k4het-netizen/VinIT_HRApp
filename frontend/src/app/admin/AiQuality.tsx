@@ -5,6 +5,7 @@ import { Alert, Box, Button, Card, CardContent, CircularProgress, FormControl, G
 import RefreshIcon from '@mui/icons-material/Refresh';
 import { useI18n } from '@/i18n/I18nProvider';
 import { adminApi } from '@/lib/api';
+import { formatUsd } from '@/lib/llmCost';
 
 type StepLatency = { step: string; p95_ms: number | null; samples: number };
 type StepErrors = { step: string; errors: number };
@@ -77,6 +78,9 @@ type RecentAssessment = {
   needs_mandatory_review: boolean;
   environment: string | null;
   trace_url: string | null;
+  cost_usd: number | null;
+  cost_attempts: number;
+  cost_priced_attempts: number;
 };
 
 export default function AiQuality() {
@@ -296,6 +300,7 @@ export default function AiQuality() {
             <TableCell>{t("Model")}</TableCell>
             <TableCell align="right">{t("Điểm")}</TableCell>
             <TableCell align="right">{t("Độ phủ")}</TableCell>
+            <TableCell align="right">{t("Chi phí")}</TableCell>
             <TableCell>{t("Trạng thái")}</TableCell>
             <TableCell />
           </TableRow></TableHead>
@@ -307,6 +312,20 @@ export default function AiQuality() {
                 <TableCell>{item.model || '—'}</TableCell>
                 <TableCell align="right">{item.matching_score == null ? '—' : nf(item.matching_score)}</TableCell>
                 <TableCell align="right">{pct(item.evidence_coverage)}</TableCell>
+            <TableCell align="right">
+              {/* `formatUsd` trả '—' cho null, và đó là điều đúng: chưa có bản ghi
+                  sử dụng không có nghĩa là miễn phí. Chấm toàn bằng RULE thì
+                  chi phí thật là $0, và trường hợp đó hiện $0. */}
+              {formatUsd(item.cost_usd)}
+              {/* Có lần gọi nhưng chưa cấu hình giá thì tổng là con số thiếu, không
+                  phải con số thấp — phải nói ra, nếu không người đọc sẽ so sánh
+                  một model "rẻ" với một model "chưa nhập giá". */}
+              {item.cost_attempts > item.cost_priced_attempts && (
+                <Typography variant="caption" sx={{ display: 'block', color: '#b54708' }}>
+                  {t("{0}/{1} lần gọi chưa có giá", String(item.cost_priced_attempts), String(item.cost_attempts))}
+                </Typography>
+              )}
+            </TableCell>
                 <TableCell>
                   {item.matching_status || '—'}
                   {item.needs_mandatory_review && ` · ${t("còn câu hỏi bắt buộc")}`}
@@ -326,7 +345,7 @@ export default function AiQuality() {
                 </TableCell>
               </TableRow>
             ))}
-            {!recent.length && <TableRow><TableCell colSpan={7}>{t("Chưa có assessment nào trong khoảng này.")}</TableCell></TableRow>}
+            {!recent.length && <TableRow><TableCell colSpan={8}>{t("Chưa có assessment nào trong khoảng này.")}</TableCell></TableRow>}
           </TableBody>
         </Table></TableContainer>
       </CardContent></Card>

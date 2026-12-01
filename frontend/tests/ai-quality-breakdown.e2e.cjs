@@ -86,7 +86,22 @@ const QUALITY = {
     if (p === '/v1/admin/ai-observability/summary') return json(r, SUMMARY_UNAVAILABLE);
     if (p === '/v1/admin/ai-observability/anomalies') return json(r, ANOMALIES);
     if (p === '/v1/admin/ai-observability/quality-by-model') return json(r, QUALITY);
-    if (p === '/v1/admin/ai-observability/assessments') return json(r, { days: 7, items: [] });
+    if (p === '/v1/admin/ai-observability/assessments') {
+      // Ba trạng thái chi phí phải hiện khác nhau. Nếu giao diện in `$0` cho cả
+      // "chưa có giá" thì báo cáo chi phí trông rẻ hơn thực tế mà không ai biết.
+      return json(r, { days: 7, items: [
+        { assessment_id: 'a-priced', position_id: 'p1', position_title: 'Backend', application_id: 'ap1',
+          completed_at: '2026-12-01T04:00:00Z', model: 'gpt-4o-mini', matching_status: 'MEETS_MANDATORY',
+          matching_score: 80, evidence_coverage: 0.9, mandatory_coverage: 0.9, needs_mandatory_review: false,
+          environment: 'development', trace_url: null,
+          cost_usd: 0.25, cost_attempts: 2, cost_priced_attempts: 2 },
+        { assessment_id: 'a-unpriced', position_id: 'p1', position_title: 'Backend', application_id: 'ap2',
+          completed_at: '2026-12-01T03:00:00Z', model: 'gpt-4o-mini', matching_status: 'MEETS_MANDATORY',
+          matching_score: 70, evidence_coverage: 0.8, mandatory_coverage: 0.8, needs_mandatory_review: false,
+          environment: 'development', trace_url: null,
+          cost_usd: null, cost_attempts: 3, cost_priced_attempts: 1 },
+      ] });
+    }
     return json(r, {});
   });
 
@@ -126,6 +141,19 @@ const QUALITY = {
   assert.match(await page.locator('body').innerText(), /Langfuse đang tắt/, 'phải báo Langfuse tắt');
   assert.equal(await page.locator('table[aria-label="Assessment gần đây"]').count(), 1,
     'bảng assessment gần đây phải hiện dù Langfuse tắt');
+
+  // (5) Chi phí: con số đã đo, và "chưa có giá" nói ra thay vì hiện $0.
+  // Chọn dòng theo nội dung phân biệt được, KHÔNG theo vị trí: cả hai dòng đều
+  // cùng model, nên `hasText: 'gpt-4o-mini'` khớp cả hai và `.nth(1)` sẽ phụ
+  // thuộc thứ tự sắp xếp của API — một thứ test này không được giả định.
+  const recent = page.locator('table[aria-label="Assessment gần đây"]');
+  const rowsText = await recent.locator('tbody tr').allInnerTexts();
+  assert.equal(rowsText.length, 2, 'hai assessment là hai dòng');
+  const pricedRow = rowsText.find(text => text.includes('$0.25'));
+  assert.ok(pricedRow, `chi phí đã đo phải hiện đúng, thấy: ${JSON.stringify(rowsText)}`);
+  const unpricedRow = rowsText.find(text => text.includes('1/3 lần gọi chưa có giá'));
+  assert.ok(unpricedRow,
+    `dòng có lần gọi chưa nhập giá phải nói ra, thấy: ${JSON.stringify(rowsText)}`);
 
   assert.deepEqual(errors, [], 'không có lỗi JS trên trang');
   await browser.close();

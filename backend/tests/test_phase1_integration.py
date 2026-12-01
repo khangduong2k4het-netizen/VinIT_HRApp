@@ -4235,3 +4235,89 @@ def test_anomalies_endpoint_returns_a_real_answer_when_data_is_thin(client, seed
 def test_anomalies_endpoint_is_admin_only(client, seed):
     assert client.get("/v1/admin/ai-observability/anomalies",
                       headers=headers(seed["hr"])).status_code == 403
+
+
+def test_cost_distinguishes_unknown_from_zero(client, seed):
+    """Ba trạng thái phải khác nhau: chưa chấm xong, chấm bằng RULE (0 đồng), có giá.
+
+    Gộp "không có bản ghi" với "0 đồng" sẽ làm báo cáo chi phí trông rẻ hơn thực
+    tế — và không ai phát hiện, vì cả hai đều là một con số.
+    """
+    from app.db.database import engine
+
+    def uid():  # noqa: D103 - helper cục bộ, cùng quy ước với file test khác
+        from uuid import uuid4
+        return str(uuid4())
+
+    admin_id = uid()
+    with engine.begin() as conn:
+        conn.execute(text("TRUNCATE app_private.llm_usage_attempts"))
+        conn.execute(text("INSERT INTO auth.users(id,email) VALUES (:id,:email)"),
+                     {"id": admin_id, "email": f"{admin_id}@example.org"})
+        conn.execute(text("INSERT INTO app_private.user_profiles(user_id,display_name) VALUES (:id,'ADMIN')"),
+                     {"id": admin_id})
+        conn.execute(text("INSERT INTO app_private.user_role_assignments(user_id,role_code) VALUES (:id,'ADMIN')"),
+                     {"id": admin_id})
+        document = str(conn.execute(text("""
+            INSERT INTO app_private.application_documents
+                (document_id, application_id, document_type, bucket, storage_path,
+                 original_filename, mime_type, size_bytes, file_processing_status)
+            VALUES (:id, :app, 'CV', 'local', :path, 'cv.pdf', 'application/pdf', 1024, 'COMPLETED')
+            RETURNING document_id
+        """), {"id": uid(), "app": seed["app"], "path": f"{uid()}/cv.pdf"}).scalar_one())
+        profile = str(conn.execute(text("""
+            INSERT INTO app_private.profile_versions
+                (profile_version_id, application_id, source_document_id, version_number, status)
+            VALUES (:id, :app, :doc, 1, 'COMPLETED') RETURNING profile_version_id
+        """), {"id": uid(), "app": seed["app"], "doc": document}).scalar_one())
+        operation = str(conn.execute(text("""
+            INSERT INTO app_private.operations(capability, status) VALUES ('DELETION','COMPLETED')
+            RETURNING operation_id
+        """)).scalar_one())
+
+        def make_run():
+            return str(conn.execute(text("""
+                INSERT INTO app_private.assessment_runs
+                    (assessment_id, position_id, application_id, jd_version_id, criteria_version_id,
+                     profile_version_id, operation_id, status, matching_status, completed_at,
+                     provider_model_snapshot)
+                VALUES (:id, :pos, :app, :jd, :cv, :profile, :op, 'COMPLETED', 'MEETS_MANDATORY', NOW(),
+                        CAST('{"actual_model":"gpt-4o-mini"}' AS jsonb))
+                RETURNING assessment_id
+            """), {"id": uid(), "pos": seed["pos"], "app": seed["app"], "jd": seed["jd"],
+                   "cv": seed["cv"], "profile": profile, "op": operation}).scalar_one())
+
+        priced, free, legacy = make_run(), make_run(), make_run()
+        # Có giá: 2 lần gọi, cả hai có giá ⇒ 0.25 USD.
+        for cost in ("0.10", "0.15"):
+            conn.execute(text("""
+                INSERT INTO app_private.llm_usage_attempts
+                    (provider, model_name, task_name, http_success, estimated_cost_usd,
+                     assessment_id, operation_id)
+                VALUES ('openai','gpt-4o-mini','hra.assessment.llm', true, :cost, :aid, :op)
+            """), {"cost": cost, "aid": priced, "op": operation})
+        # Chấm toàn bằng RULE: không gọi LLM lần nào ⇒ không có dòng usage.
+        # (không chèn gì cho `free`)
+        # Dòng có lần gọi nhưng chưa nhập giá ⇒ tổng là None, không phải 0.
+        conn.execute(text("""
+            INSERT INTO app_private.llm_usage_attempts
+                (provider, model_name, task_name, http_success, estimated_cost_usd,
+                 assessment_id, operation_id)
+            VALUES ('openai','gpt-4o-mini','hra.assessment.llm', true, NULL, :aid, :op)
+        """), {"aid": legacy, "op": operation})
+
+    response = client.get("/v1/admin/ai-observability/assessments?days=7&limit=50",
+                          headers={"x-test-user": admin_id})
+    assert response.status_code == 200, response.text
+    by_id = {item["assessment_id"]: item for item in response.json()["items"]}
+
+    assert by_id[priced]["cost_usd"] == pytest.approx(0.25)
+    assert by_id[priced]["cost_attempts"] == 2
+    assert by_id[priced]["cost_priced_attempts"] == 2
+
+    assert by_id[free]["cost_usd"] is None, "không có lần gọi nào là 'không rõ', không phải $0"
+    assert by_id[free]["cost_attempts"] == 0
+
+    assert by_id[legacy]["cost_usd"] is None, "có lần gọi nhưng chưa có giá thì tổng chưa biết"
+    assert by_id[legacy]["cost_attempts"] == 1
+    assert by_id[legacy]["cost_priced_attempts"] == 0

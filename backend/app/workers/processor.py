@@ -23,6 +23,7 @@ from app.core.config import settings
 from app.core.logging import get_logger
 from app.db.database import SessionLocal, engine
 from app.services import langfuse_observability as observability
+from app.services.llm_usage import usage_link_context
 from app.services.absence_check import apply_absence_rule
 from app.services.ai_config import (
     get_active_runtime,
@@ -244,6 +245,7 @@ class ProcessingWorker:
         heartbeat_stop = threading.Event()
         heartbeat = None
         context_token = None
+        usage_link_token = None
         observability_stack: ExitStack | None = None
         operation_observation = None
         try:
@@ -325,6 +327,14 @@ class ProcessingWorker:
                 """), {"operation_id": operation_id})
             db.commit()
             context_token = runtime_context.set(runtime)
+            # Chi phí phải bám được về lượt xử lý đã sinh ra nó. Đặt ở đây, ngay sau
+            # khi claim, để **mọi** capability đều có — CV_PROCESSING và
+            # CRITERIA_GENERATION cũng gọi LLM nhưng không có assessment nào để
+            # bám vào, nên `operation_id` là mốc duy nhất dùng chung được.
+            #
+            # `assessment_id` chưa biết ở đây (nó được tạo giữa lượt chấm), nên
+            # ngữ cảnh được cập nhật thêm một lần nữa khi run ra đời.
+            usage_link_token = usage_link_context.set({"operation_id": str(operation_id)})
             db.info["owner"] = {"operation_id": operation_id, "pid": backend_pid, "token": token}
             logger.info("Worker claimed operation", operation_id=operation_id, capability=capability, recovered=was_processing)
             heartbeat = threading.Thread(target=self._heartbeat, args=(operation_id, token, heartbeat_stop), daemon=True)
@@ -420,6 +430,8 @@ class ProcessingWorker:
                 observability_stack.close()
             if context_token is not None:
                 runtime_context.reset(context_token)
+            if usage_link_token is not None:
+                usage_link_context.reset(usage_link_token)
             if heartbeat:
                 heartbeat.join(timeout=2)
             db.info.pop("owner", None)
@@ -1461,6 +1473,13 @@ class ProcessingWorker:
                             "prompt_version": settings.MATCHING_PROMPT_VERSION,
                             "provider_snapshot": json.dumps(provider_snapshot)}).scalar_one()
                     db.commit()
+                    # Bổ sung assessment vào ngữ cảnh, GIỮ operation đang có: chi phí
+                    # của một lần chấm phải tra được cả hai đường (theo assessment, và
+                    # theo operation khi assessment đã bị xoá). Token bị bỏ — đây là
+                    # ngữ cảnh dùng cho phần còn lại của lượt xử lý, và `finally` chỉ
+                    # reset token gốc, nên giá trị này tự hết hiệu lực cùng nó.
+                    current_link = usage_link_context.get() or {}
+                    usage_link_context.set({**current_link, "assessment_id": str(assessment_id)})
                     if assessment_observation is not None:
                         assessment_observation.update(metadata={"assessment_id": str(assessment_id)})
                     # Deterministic rules decide measurable criteria first.
