@@ -9,6 +9,89 @@ nhánh đang làm, (3) push lên nhánh đó. Nhánh chung duy nhất của dự
 `freebuff/1434fda45407dc1a68600843` (nhánh `feature/ux-finish-application` đã được
 bỏ; nội dung của nó nằm trọn trong nhánh chung).
 
+## 2026-12-02 — Thẻ nhà cung cấp LLM sửa tại chỗ, thay cho chuỗi chỉ đọc
+
+**Vấn đề.** Chuỗi nhà cung cấp đang chạy chỉ hiển thị để đọc. Muốn đổi model, Base URL,
+giá hay khóa của một nhà cung cấp, người dùng phải cuộn xuống form, tạo một bản nháp mới,
+rồi quay lại hộp "Dự phòng & phê duyệt" để chọn nó thay chỗ bản cũ. Ba bước rời rạc cho
+một thay đổi nhỏ, và rất dễ lưu xong mà quên thay vào chuỗi.
+
+**Thay đổi.**
+- Mỗi nhà cung cấp trong chuỗi là một thẻ sửa được tại chỗ (`LlmRouteCard.tsx`): tên +
+  chip "Chính"/"Dự phòng N" + công tắc bật/tắt, Model, Base URL, API Key, "Tham số nâng cao"
+  (temperature và giá vào/ra mỗi triệu token), nút "Test kết nối", "Lưu thẻ"; thẻ dự phòng có
+  thêm "Thứ tự: Lên/Xuống".
+- "Lưu thẻ" vẫn tạo phiên bản mới (cấu hình bất biến, tác vụ đã ghim không đổi), nhưng tự thay
+  đúng vị trí trong chuỗi; nếu là thẻ chính thì kích hoạt luôn. Sửa thẻ chính giữ nguyên chuỗi
+  dự phòng đang chạy thay vì xóa trắng.
+- Công tắc và Lên/Xuống gọi endpoint mới `POST /v1/admin/ai/chain`: chỉ sửa mảng
+  `fallback_config_ids` của phiên bản ACTIVE, validate tối đa 3 route, không trùng nhau, không
+  trùng nhà cung cấp chính, id phải tồn tại; ghi audit `UPDATE_AI_CHAIN`.
+- Phiên bản đã lưu nhưng chưa nằm trong chuỗi có nút "Thêm vào chuỗi" trong lịch sử, để bật lại
+  một nhà cung cấp vừa tắt.
+- Form "Khai báo LLM chính" cũ gấp vào accordion **Nhà cung cấp chưa có trong chuỗi** (mở ra khi
+  cần thêm nhà cung cấp mới), nên phần đầu tab chỉ còn chuỗi đang chạy và lịch sử.
+
+**Đã chạy.**
+- Backend: `pytest backend/tests -q` với `TEST_DATABASE_URL` trỏ DB local trắng — **1195 passed,
+  0 skipped**. Test mới `test_admin_can_toggle_and_reorder_active_fallback_chain` phủ đổi thứ tự,
+  bớt route, trùng id (422), id không tồn tại (400), trùng nhà cung cấp chính (400), chuỗi giữ
+  nguyên khi yêu cầu sai, nội dung phiên bản không bị sửa, HR bị 403.
+- Kiểm ngược hai lần, mỗi lần đều đỏ đúng test đó: bỏ `_validate_llm_fallbacks` và bỏ câu UPDATE.
+- `ruff check --select F,B023,PLR0124,PLW0602 backend/` sạch.
+- Frontend: `npm run type-check` sạch; `npx eslint` ba file đã sửa sạch; `npm run test:i18n` 6/6;
+  `npm run test:unit` 277/277.
+
+**Đã xem trên trình duyệt** (dev server + API giả lập, 1440 px và 390 px): thẻ Chính và hai thẻ
+Dự phòng xếp lưới hai cột, ô nhập thẳng hàng, công tắc và chip không tràn; ở 390 px không có
+cuộn ngang (`scrollWidth - clientWidth = 0`). Accordion "Nhà cung cấp chưa có trong chuỗi" đóng
+sẵn. Ảnh: `preview-shots/final-cards-1440.png`, `preview-shots/final-cards-390.png` (không commit).
+
+**Chưa kiểm.** Chưa bấm "Lưu thẻ"/công tắc với backend thật (API giả lập chỉ trả 200), nên chưa
+xác nhận luồng tạo phiên bản mới rồi thay chỗ chạy end-to-end trên UI. Chưa làm nhiều API key cho
+một nhà cung cấp: backend vẫn chỉ lưu một `api_key_ciphertext`, thẻ dùng một ô khóa và
+`reuse_config_id` khi Base URL không đổi. Chưa thử bàn phím/trình đọc màn hình.
+
+## 2026-12-02 — Tách giao diện khai báo LLM chính và LLM phụ
+
+**Vấn đề.** Tab "LLM" gộp bốn cảnh báo dài, chuỗi provider, form khai báo, giá, dự phòng,
+lịch sử và chi phí vào một cột; BGE và LTR lại nằm ở tab riêng nên người dùng không thấy
+chúng đều là model phụ và không liên quan tới chuỗi chính. Khi cần sửa một trường, mắt phải
+quét qua toàn bộ trang.
+
+**Thay đổi.**
+- Tab `LLM` đổi thành **LLM chính**, chia thành ba bước có nhãn số: (1) chuỗi đang chạy,
+  (2) khai báo LLM chính, (3) lịch sử phiên bản. Cảnh báo theo ngữ cảnh (thiếu khóa mã hóa,
+  ALLOW_EXTERNAL_API, cấu hình không hợp lệ) được dời xuống ngay trên form thay vì bốn alert
+  chồng nhau ở đầu tab; phần còn lại gộp thành một câu chính sách duy nhất.
+- Form khai báo được chia thành ba khung có viền: **Kết nối nhà cung cấp**, **Giá token**,
+  **Dự phòng & phê duyệt**. Ba đoạn giải thích vận hành dài gom vào mục gấp được **Lưu ý vận hành**.
+- BGE/reranker và LTR gộp vào một tab **LLM phụ**, mỗi phần một khung có dải màu bên trái,
+  nhãn dịch vụ (BGE/LTR) và chip trạng thái ON/OFF đọc từ dữ liệu đã tải.
+- Không đổi hành vi nào: mọi nút, điều kiện bật/tắt, xác nhận phê duyệt và API giữ nguyên.
+
+**Đã chạy.** `npm run type-check` sạch; `npx eslint src/app/admin/page.tsx` sạch;
+`npm run test:i18n` 6/6; `npm run test:unit` 277/277.
+
+**Đã xem trên trình duyệt** (1440 px và 390 px; API giả lập qua chặn request, dữ liệu có tên
+nhà cung cấp/model dài để thử xuống dòng). Ba chỗ lệch đã sửa:
+- Dòng dự phòng bị tách nút: "Lên" nằm cuối dòng chữ còn "Xuống/Xoá" rơi xuống dòng dưới. Gom ba
+  nút vào một khối không co, cho phần chữ `flex: 1 1 240px` + `overflowWrap: anywhere` — nay cả cụm
+  nút xuống dòng cùng nhau, cả ở LLM chính và route BGE.
+- "Mẫu nhanh" để nhãn chung dòng với nút nên chỉ một nút nằm lại dòng đầu. Tách nhãn thành dòng
+  riêng, ba nút nằm chung một hàng.
+- Lịch sử phiên bản gộp trạng thái vào chuỗi dài "provider · model · trạng thái" nên câu bị bẻ giữa
+  từ. Trạng thái thành chip riêng bên phải, phần tên provider/model tự xuống dòng trong phần còn lại.
+
+Đo bằng `getBoundingClientRect`: sáu ô trong "Kết nối nhà cung cấp" thẳng hàng theo cặp (cùng `y`),
+ô phải nhất cách mép khung 16 px — không tràn; chip số "1"/"2" cách tiêu đề đúng 8 px ở 390 px.
+Ảnh chụp toàn trang ở chế độ preview bị lệch do ghép khung hình, nên kết luận dựa trên ảnh viewport
+và số đo DOM, không dựa trên ảnh full-page.
+
+**Chưa kiểm.** Chưa bấm Lưu/Kích hoạt thật vì API là giả lập; chưa thử bàn phím, trình đọc màn hình
+hay trình duyệt khác. Không thêm test UI mới vì thay đổi thuần bố cục; test hiện có không tham chiếu
+tên tab cũ.
+
 ## 2026-12-01 (6) — Tách tab Tiếp nhận CV, gọn menu, thu gọn được thanh trái
 
 Ba yêu cầu giao diện, cùng một lượt vì đều đụng khung điều hướng.

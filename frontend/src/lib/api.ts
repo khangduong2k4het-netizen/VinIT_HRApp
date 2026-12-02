@@ -274,6 +274,8 @@ export const adminApi = {
   createAiConfig: (data: any) => apiClient.post('/admin/ai/config', data),
   enableAiConfig: (id: string) => apiClient.post(`/admin/ai/config/${id}/enable`),
   getActiveAiConfig: () => apiClient.get('/admin/ai/active-config'),
+  // Đổi danh sách route dự phòng của chuỗi đang chạy (bật/tắt, đổi thứ tự, thay route).
+  updateAiChain: (data: { fallback_config_ids: string[] }) => apiClient.post('/admin/ai/chain', data),
   listAuxiliaryDrafts: () => apiClient.get('/admin/ai/auxiliary-drafts'),
   getReranker: () => apiClient.get('/admin/ai/reranker'),
   enableReranker: (data: { bge_config_id: string; destinations_approved: boolean }) => apiClient.post('/admin/ai/reranker/enable', data),

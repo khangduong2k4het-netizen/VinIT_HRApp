@@ -588,6 +588,59 @@ async def enable_ai_config(config_id: UUID, current_user: dict = Depends(require
         db.close()
 
 
+class AIChainUpdateRequest(BaseModel):
+    """Chỉ đổi danh sách route dự phòng của chuỗi đang chạy, không sửa nội dung
+    phiên bản (model/khóa vẫn bất biến, tác vụ đã ghim giữ nguyên snapshot)."""
+
+    model_config = ConfigDict(extra="forbid")
+    fallback_config_ids: list[UUID] = Field(default_factory=list, max_length=3)
+
+    @field_validator("fallback_config_ids")
+    @classmethod
+    def _unique_chain(cls, value):
+        if len(value) != len(set(value)):
+            raise ValueError("Duplicate LLM fallback configuration")
+        return value
+
+
+@router.post("/ai/chain")
+def update_active_chain(request: AIChainUpdateRequest, current_user: dict = Depends(require_admin_role)):
+    """Bật/tắt hoặc đổi thứ tự từng route dự phòng của chuỗi đang chạy.
+
+    Thẻ route trên giao diện gọi endpoint này khi người dùng gạt công tắc hoặc đổi
+    thứ tự. Chỉ mảng tham chiếu trên phiên bản ACTIVE thay đổi; nội dung model,
+    Base URL và khóa của phiên bản vẫn bất biến, nên tác vụ đã ghim cấu hình cũ
+    không bị ảnh hưởng.
+    """
+    fallback_ids = [str(value) for value in request.fallback_config_ids]
+    db = SessionLocal()
+    try:
+        _lock_active_admin(db, current_user["user_id"])
+        active = db.execute(text("""
+            SELECT config_id FROM app_private.ai_configuration_versions
+            WHERE status = 'ACTIVE' FOR UPDATE
+        """)).mappings().first()
+        if not active:
+            raise HTTPException(status_code=409, detail="Chưa có cấu hình LLM đang hoạt động")
+        _validate_llm_fallbacks(db, fallback_ids, primary_id=str(active["config_id"]))
+        db.execute(text("""
+            UPDATE app_private.ai_configuration_versions
+            SET fallback_config_ids = CAST(:ids AS jsonb)
+            WHERE config_id = :id
+        """), {"ids": json.dumps(fallback_ids), "id": str(active["config_id"])})
+        db.execute(text("""
+            INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, outcome)
+            VALUES (:user_id, 'UPDATE_AI_CHAIN', 'AI_CONFIG', :id, 'ACTIVE')
+        """), {"user_id": current_user["user_id"], "id": str(active["config_id"])})
+        db.commit()
+        return {"config_id": str(active["config_id"]), "fallback_config_ids": fallback_ids}
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
 @router.get("/ai/active-config")
 async def get_active_ai_config(current_user: dict = Depends(require_admin_role)):
     db = SessionLocal()
