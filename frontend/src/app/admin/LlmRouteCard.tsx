@@ -181,23 +181,29 @@ export default function LlmRouteCard({
         {ok && <Alert severity="success" onClose={() => setOk(null)}>{ok}</Alert>}
         {testResult && <Alert severity="info" onClose={() => setTestResult(null)}>{testResult}</Alert>}
 
-        <Box sx={{ mt: 'auto', display: 'flex', alignItems: 'center', gap: 0.5, flexWrap: 'wrap' }}>
-          {isCompatible && (
-            <Button size="small" variant="outlined" onClick={testConnection} disabled={disabled}
-              startIcon={busy ? <CircularProgress size={14} /> : undefined}>
-              {t('Test kết nối')}
-            </Button>
-          )}
-          <Button size="small" variant="contained" onClick={saveCard} disabled={disabled}>{t('Lưu thẻ')}</Button>
-          {!primary && (
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, justifyContent: 'flex-end', width: '100%' }}>
-              <Typography variant="caption" color="text.secondary">{t("Thứ tự")}</Typography>
-              <Button size="small" disabled={disabled || !canMoveUp} onClick={() => run(() => onMove(route.config_id, -1))}
-                aria-label={`${t('Đưa lên')} ${index}`}>{t('Lên')}</Button>
-              <Button size="small" disabled={disabled || !canMoveDown} onClick={() => run(() => onMove(route.config_id, 1))}
-                aria-label={`${t('Đưa xuống')} ${index}`}>{t('Xuống')}</Button>
-            </Box>
-          )}
+        {/* Hai hàng cố định: hàng nút Test/Lưu, rồi hàng "Thứ tự". Thẻ Chính để
+            trống hàng sau nên hàng nút hai thẻ luôn thẳng nhau. */}
+        <Box sx={{ mt: 'auto', display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexWrap: 'wrap' }}>
+            {isCompatible && (
+              <Button size="small" variant="outlined" onClick={testConnection} disabled={disabled}
+                startIcon={busy ? <CircularProgress size={14} /> : undefined}>
+                {t('Test kết nối')}
+              </Button>
+            )}
+            <Button size="small" variant="contained" onClick={saveCard} disabled={disabled}>{t('Lưu thẻ')}</Button>
+          </Box>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, justifyContent: 'flex-end', height: 30 }}>
+            {!primary && (
+              <>
+                <Typography variant="caption" color="text.secondary">{t("Thứ tự")}</Typography>
+                <Button size="small" disabled={disabled || !canMoveUp} onClick={() => run(() => onMove(route.config_id, -1))}
+                  aria-label={`${t('Đưa lên')} ${index}`}>{t('Lên')}</Button>
+                <Button size="small" disabled={disabled || !canMoveDown} onClick={() => run(() => onMove(route.config_id, 1))}
+                  aria-label={`${t('Đưa xuống')} ${index}`}>{t('Xuống')}</Button>
+              </>
+            )}
+          </Box>
         </Box>
       </CardContent>
     </Card>
