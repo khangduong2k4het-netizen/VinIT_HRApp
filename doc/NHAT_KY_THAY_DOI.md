@@ -9,6 +9,54 @@ nhánh đang làm, (3) push lên nhánh đó. Nhánh chung duy nhất của dự
 `freebuff/1434fda45407dc1a68600843` (nhánh `feature/ux-finish-application` đã được
 bỏ; nội dung của nó nằm trọn trong nhánh chung).
 
+## 2026-12-02 — "Cần HR xác minh" chỉ còn là việc thật
+
+**Vấn đề.** Chạy lại 3 CV: hai hồ sơ vẫn ra `NEEDS_HR_VERIFICATION` /
+`POSSIBLE_MISMATCH` và HR vẫn phải đọc từng tiêu chí. Đo trên 22 hồ sơ đã chấm:
+
+| | số dòng "cần HR" |
+|---|---|
+| tiêu chí **bắt buộc** (MUST_HAVE) | 25 |
+| tiêu chí **không bắt buộc** (NICE_TO_HAVE) | 15 |
+
+15 dòng kia là việc làm thêm: tiêu chí nice-to-have không chặn hồ sơ, không vào
+điểm, nên một dòng "chưa rõ" ở đó không đổi được kết luận nào. Trong 8 hồ sơ đã
+được máy kết luận chắc chắn **trượt** (`POSSIBLE_MISMATCH`), vẫn còn 9 dòng chờ
+HR — trên một quyết định đã xong.
+
+**Nguyên nhân.** Một dòng trong `matching.py`:
+
+```python
+"requires_verification": bool(finding.get("requires_verification")) or not is_scored
+```
+
+Mọi tiêu chí không cho được điểm đều thành "cần HR xác minh", bất kể loại.
+UNCLEAR không được chấm điểm, nên toàn bộ UNCLEAR — kể cả nice-to-have — đổ vào
+hàng đợi của người.
+
+**Thay đổi.** `... or (not is_scored and is_mandatory)`. Tiêu chí bắt buộc chưa
+rõ vẫn cần người; nice-to-have chưa rõ thì không. Cờ do **chính mô hình** đặt
+(`finding["requires_verification"]`) vẫn được giữ nguyên — đó là tín hiệu của
+nó, không phải hệ quả của việc thiếu điểm.
+
+**Không đổi ngưỡng.** `MIN_EVIDENCE_STRENGTH`, `MIN_EVIDENCE_COVERAGE`,
+`MIN_MANDATORY_COVERAGE` giữ nguyên. Điểm và `matching_status` không đổi: outcome
+đã bị kéo về UNCLEAR trước đó rồi, nên thay đổi này chỉ đổi *cờ*, không đổi *số*.
+Có test riêng khẳng định điều đó (`test_a_known_failure_does_not_gain_points_...`).
+
+**Kết quả đo.** Trên 3 CV vừa chạy (07:34–07:38): 6 dòng "cần HR" → 5. Trên toàn
+bộ: 40 → 25 dòng. Hồ sơ `80615386` vẫn `NEEDS_HR_VERIFICATION` và **phải** vẫn
+như vậy — nó chưa trượt must-have nào, điểm 29.5 với độ phủ 47%, tức thật sự
+chưa đủ dữ liệu. Bớt được việc thừa không có nghĩa là mọi hồ sơ thành tự động.
+
+**Kiểm thử.** `pytest backend/tests` → **998 passed, 221 skipped** (thêm 4 test).
+`ruff check --select F,B023,PLR0124,PLW0602 backend/` → sạch. Test mới đã được
+kiểm ngược: khôi phục dòng cũ thì `test_nice_to_have_uncertain_is_not_a_human_task`
+đỏ, nên nó bắt đúng lỗi chứ không phải test trang trí.
+
+**Chưa kiểm.** Chưa chấm lại CV thật trên production để xác nhận con số 25 bằng
+một lần chạy mới — phép đo trên là tính lại từ dữ liệu đã có, theo luật mới.
+
 ## 2026-12-02 — Thẻ nhà cung cấp LLM sửa tại chỗ, thay cho chuỗi chỉ đọc
 
 **Vấn đề.** Chuỗi nhà cung cấp đang chạy chỉ hiển thị để đọc. Muốn đổi model, Base URL,

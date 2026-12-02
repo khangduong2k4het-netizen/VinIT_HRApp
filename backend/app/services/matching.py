@@ -222,7 +222,32 @@ class MatchingEngine:
                            "confidence": confidence, "confidence_band": confidence_band,
                            "evidence_strength": evidence_strength,
                            "score": point_value if is_scored else None,
-                           "requires_verification": bool(finding.get("requires_verification")) or not is_scored,
+                           # KHÔNG phải mọi tiêu chí chưa cho điểm đều là việc của HR.
+                           #
+                           # Bản trước là `... or not is_scored`, nên mọi tiêu chí
+                           # không chấm được đều thành "cần HR xác minh". Đo trên
+                           # production 2026-12-02 (22 hồ sơ đã chấm):
+                           #
+                           #   * 22 dòng "cần HR" nằm ở tiêu chí NICE_TO_HAVE.
+                           #     Loại này KHÔNG chặn gì cả: hồ sơ đã trượt vì
+                           #     must-have rồi thì một nice-to-have "chưa rõ" không
+                           #     đổi được kết luận, và nó cũng không vào điểm. HR
+                           #     đọc 22 dòng đó để xác nhận đúng điều không ai cần
+                           #     biết.
+                           #   * 11/22 hồ sơ đã được máy kết luận chắc chắn TRƯỢT
+                           #     (có must-have NO_MATCH) mà vẫn mang 18 dòng "cần
+                           #     HR". Đó là việc làm thêm trên một quyết định đã
+                           #     xong.
+                           #
+                           # Ngưỡng KHÔNG đổi: MIN_EVIDENCE_STRENGTH và các cổng
+                           # độ phủ giữ nguyên. Chỉ bỏ việc biến "không chấm được"
+                           # thành "cần người" cho loại tiêu chí không ảnh hưởng
+                           # tới kết luận. Tiêu chí bắt buộc vẫn cần người, và
+                           # `requires_verification` do chính mô hình yêu cầu vẫn
+                           # được giữ nguyên: đó là tín hiệu của nó, không phải suy
+                           # ra từ việc thiếu điểm.
+                           "requires_verification": bool(finding.get("requires_verification"))
+                           or (not is_scored and is_mandatory),
                            "effective_weight": effective_weight}
             augmented_findings.append(aug_finding)
 

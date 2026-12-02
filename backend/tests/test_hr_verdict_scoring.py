@@ -432,3 +432,63 @@ def test_the_reviewers_quote_is_marked_as_human_evidence():
     c1 = next(item for item in applied if item["criterion_id"] == "c1")
     assert c1["outcome"] == "UNCLEAR"
     assert "evidence_origin" not in c1
+
+
+# ------------------------------------------- việc của HR phải là việc thật
+def _verification_flags(criteria, outcomes):
+    findings = _findings(outcomes)
+    _, _, _, results, _ = matching_engine.calculate_assessment_scores(
+        criteria, findings, group_weights=GROUP_WEIGHTS)
+    return {item["criterion_id"]: item["requires_verification"] for item in results}
+
+
+def test_nice_to_have_uncertain_is_not_a_human_task():
+    """Đo trên production 2026-12-02: 22 dòng "cần HR" nằm ở tiêu chí NICE_TO_HAVE.
+
+    Loại tiêu chí này không chặn hồ sơ và không vào điểm, nên một dòng "chưa rõ"
+    ở đó không đổi được kết luận nào — HR đọc để xác nhận đúng điều không cần
+    biết. Bản trước đánh dấu mọi tiêu chí chưa cho điểm, nên nó cũng bị đánh dấu.
+    """
+    flags = _verification_flags(CRITERIA, {"c0": "MATCH", "c1": "NO_MATCH", "c2": "UNCLEAR"})
+    assert flags["c2"] is False, "nice-to-have chưa rõ không phải việc của HR"
+    assert flags["c1"] is False, "no_match đã rõ thì không cần người xác nhận lại"
+
+
+def test_mandatory_uncertain_still_goes_to_a_human():
+    """Ngược lại phải giữ: tiêu chí BẮT BUỘC chưa rõ thì vẫn cần người đọc.
+
+    Đây là bất biến mà thay đổi trên không được phép phá: bỏ cờ ở must-have sẽ
+    khiến hồ sơ có tiêu chí bắt buộc chưa đọc ra được xếp hạng như đã rõ.
+    """
+    flags = _verification_flags(CRITERIA, {"c0": "UNCLEAR", "c1": "MATCH", "c2": "MATCH"})
+    assert flags["c0"] is True
+
+
+def test_model_request_for_review_is_kept_even_on_nice_to_have():
+    """Cờ do CHÍNH mô hình đặt là tín hiệu của nó, không phải suy ra từ thiếu điểm.
+
+    Bỏ cả tín hiệu đó là bịt miệng chỗ duy nhất mô hình nói "câu này tôi không
+    chắc" trên một finding vẫn đủ điểm.
+    """
+    findings = _findings({"c0": "MATCH", "c1": "MATCH", "c2": "MATCH"})
+    findings[2]["requires_verification"] = True
+    _, _, _, results, _ = matching_engine.calculate_assessment_scores(
+        CRITERIA, findings, group_weights=GROUP_WEIGHTS)
+    flags = {item["criterion_id"]: item["requires_verification"] for item in results}
+    assert flags["c2"] is True
+
+
+def test_a_known_failure_does_not_gain_points_from_the_change():
+    """Thay đổi chỉ đổi cờ, không đổi điểm.
+
+    Một hồ sơ đã trượt must-have phải giữ nguyên điểm và trạng thái: nếu việc bỏ
+    cờ "cần HR" làm điểm nhích lên thì đó là đang che việc thật, không phải đang
+    bớt việc thừa.
+    """
+    findings = _findings({"c0": "NO_MATCH", "c1": "UNCLEAR", "c2": "UNCLEAR"})
+    score, coverage, status, _, _ = matching_engine.calculate_assessment_scores(
+        CRITERIA, findings, group_weights=GROUP_WEIGHTS)
+    assert status == "POSSIBLE_MISMATCH", "biết trượt must-have thì vẫn là trượt"
+    assert score == 0.0
+    # c1 là must-have chưa rõ nên vẫn tính là chưa trả lời → độ phủ dưới ngưỡng.
+    assert coverage < 0.7
