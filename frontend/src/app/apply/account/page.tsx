@@ -11,11 +11,8 @@ import PublicShell from '@/components/public/PublicShell';
 import { CONSENT_NOTICE_VERSION } from '@/lib/publicApply';
 import {
   GOOGLE_START_URL, accountsEnabled, deleteCandidateAccount, fetchMe, fetchMyApplications, logoutCandidate, saveProfile,
-  validPhone, type ApplicationStatus, type CandidateApplication, type CandidateProfile,
+  validPhone, type CandidateApplication, type CandidateProfile,
 } from '@/lib/candidateAccount';
-
-const STATUS_COLOR: Record<ApplicationStatus, 'warning' | 'success' | 'info'> = { PENDING: 'warning', SENT_TO_HR: 'success', MANUAL: 'info' };
-const POLL_MS = 12000;
 
 export default function CandidateAccountPage() {
   const { t, dateLocale } = useI18n();
@@ -44,19 +41,6 @@ export default function CandidateAccountPage() {
     setUrlError(new URLSearchParams(window.location.search).get('error'));
     refresh();
   }, [refresh]);
-
-  // While a CV is still waiting, check again every few seconds (not while the tab is hidden).
-  const waiting = apps.some(a => a.status === 'PENDING');
-  useEffect(() => {
-    if (!waiting) return;
-    const timer = window.setInterval(async () => {
-      if (document.visibilityState === 'visible') setApps(await fetchMyApplications());
-    }, POLL_MS);
-    return () => window.clearInterval(timer);
-  }, [waiting]);
-
-  const statusLabel = (s: ApplicationStatus) => s === 'SENT_TO_HR' ? t('Đã gửi tới HR')
-    : s === 'MANUAL' ? t('HR đang xem hồ sơ của bạn') : t('Đang chờ xử lý');
 
   const submitProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -151,11 +135,10 @@ export default function CandidateAccountPage() {
           <Divider sx={{ my: 3 }} />
           <Typography sx={{ fontWeight: 700, mb: 1 }}>{t('Hồ sơ đã nộp')}</Typography>
           {apps.length === 0 && <Typography sx={{ color: '#64748B' }}>{t('Bạn chưa nộp hồ sơ nào bằng tài khoản này.')}</Typography>}
-          {waiting && <Typography variant="body2" sx={{ color: '#64748B', mb: 1 }}>{t('Hồ sơ đã được lưu an toàn và đang chờ xử lý. Trang tự cập nhật; bạn có thể đóng trang này.')}</Typography>}
           {apps.map((a, i) => (
             <Stack key={`${a.code}-${i}`} direction="row" spacing={1.5} alignItems="center" sx={{ py: 0.75 }}>
               <Typography sx={{ flexGrow: 1 }}>{a.title} ({a.code}) · {new Date(a.submitted_at).toLocaleDateString(dateLocale)}</Typography>
-              <Chip size="small" color={STATUS_COLOR[a.status] || 'warning'} label={statusLabel(a.status)} />
+              <Chip size="small" color="success" label={t('Đã gửi tới HR')} />
             </Stack>
           ))}
           <Divider sx={{ my: 3 }} />

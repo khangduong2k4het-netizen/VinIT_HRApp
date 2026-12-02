@@ -20,7 +20,6 @@ from sqlalchemy import text
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.db.database import SessionLocal
-from app.services.portal_dispatch import HELD_MARKERS
 
 router = APIRouter()
 logger = get_logger(__name__)
@@ -222,21 +221,6 @@ def save_profile(body: ProfileInput, request: Request):
     return {"status": "ok"}
 
 
-def application_status(file_status: Optional[str]) -> str:
-    """What the candidate may see about a CV: only intake progress, never scores or processing errors.
-
-    PENDING: stored, waiting in line or being processed. SENT_TO_HR: processed and in the position's candidate list.
-    MANUAL: HR will look at it by hand (unreadable file, needs review).
-    """
-    if file_status == "COMPLETED":
-        return "SENT_TO_HR"
-    if file_status in ("RECEIVED", "PROCESSING", None):
-        return "PENDING"
-    if file_status == "NEEDS_HR_REVIEW":
-        return "MANUAL"
-    return "MANUAL"
-
-
 @router.get("/candidate/applications")
 def my_applications(request: Request, response: Response):
     _require_enabled()
@@ -246,25 +230,14 @@ def my_applications(request: Request, response: Response):
         raise HTTPException(status_code=401, detail="Chưa đăng nhập.")
     db = SessionLocal()
     try:
-        rows = db.execute(text("""SELECT p.position_code, p.title, a.created_at,
-                (SELECT d.file_processing_status FROM app_private.application_documents d
-                  WHERE d.application_id = a.application_id AND d.document_type = 'CV'
-                  ORDER BY d.created_at DESC LIMIT 1) AS file_status,
-                (SELECT d.processing_error FROM app_private.application_documents d
-                  WHERE d.application_id = a.application_id AND d.document_type = 'CV'
-                  ORDER BY d.created_at DESC LIMIT 1) AS processing_error
+        rows = db.execute(text("""SELECT p.position_code, p.title, a.created_at
             FROM app_private.applications a JOIN app_private.positions p USING (position_id)
             WHERE a.candidate_account_id = :a ORDER BY a.created_at DESC LIMIT 100"""),
                           {"a": account["account_id"]}).fetchall()
-        # No screening result is shown: HR decisions are communicated by HR, not by this page. A CV held because
-        # the position was busy is still "waiting in line" for the candidate, not a manual review.
-        out = []
-        for r in rows:
-            status = application_status(r.file_status)
-            if r.file_status == "NEEDS_HR_REVIEW" and r.processing_error and any(m in r.processing_error for m in HELD_MARKERS):
-                status = "PENDING"
-            out.append({"code": r.position_code, "title": r.title, "submitted_at": r.created_at, "status": status})
-        return {"applications": out}
+        # An application is written on the HR side in the same transaction as the submission, so everything listed
+        # here has already reached HR. No screening result, score or internal processing state is exposed:
+        # HR decisions are communicated by HR, not by this page.
+        return {"applications": [{"code": r.position_code, "title": r.title, "submitted_at": r.created_at} for r in rows]}
     finally:
         db.close()
 

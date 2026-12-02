@@ -127,32 +127,17 @@ def test_anonymous_application_still_works_with_accounts_on(client, accounts, po
     assert _apply(client, portal).status_code == 202
 
 
-@pytest.mark.parametrize("file_status,expected", [
-    ("RECEIVED", "PENDING"), ("PROCESSING", "PENDING"), (None, "PENDING"), ("COMPLETED", "SENT_TO_HR"),
-    ("NEEDS_HR_REVIEW", "MANUAL"), ("ERROR_UNSUPPORTED", "MANUAL"),
-])
-def test_status_mapping_shows_only_intake_progress(file_status, expected):
-    assert ca.application_status(file_status) == expected
-
-
-def test_applications_list_status_follows_cv_processing_and_hides_internals(client, accounts, portal):
+def test_applications_list_shows_only_what_reached_hr_and_hides_internals(client, accounts, portal):
     _sign_in(client)
     assert _complete(client).status_code == 200
     assert _apply(client, portal).status_code == 202
     listed = client.get("/v1/public/candidate/applications").json()["applications"]
-    assert len(listed) == 1 and set(listed[0]) == {"code", "title", "submitted_at", "status"}
-    assert listed[0]["status"] == "PENDING"
+    assert len(listed) == 1 and set(listed[0]) == {"code", "title", "submitted_at"}
     with engine.begin() as conn:
-        conn.execute(text("UPDATE app_private.application_documents SET file_processing_status = 'COMPLETED'"))
-    assert client.get("/v1/public/candidate/applications").json()["applications"][0]["status"] == "SENT_TO_HR"
-    with engine.begin() as conn:
-        conn.execute(text("""UPDATE app_private.application_documents SET file_processing_status = 'NEEDS_HR_REVIEW',
-            processing_error = :e"""), {"e": ca.HELD_MARKERS[0]})
-    assert client.get("/v1/public/candidate/applications").json()["applications"][0]["status"] == "PENDING"  # held while busy
-    with engine.begin() as conn:
-        conn.execute(text("UPDATE app_private.application_documents SET processing_error = 'unreadable scan'"))
+        conn.execute(text("""UPDATE app_private.application_documents SET file_processing_status = 'ERROR_UNSUPPORTED',
+            processing_error = 'unreadable scan'"""))
     body = client.get("/v1/public/candidate/applications")
-    assert body.json()["applications"][0]["status"] == "MANUAL" and "unreadable" not in body.text
+    assert len(body.json()["applications"]) == 1 and "unreadable" not in body.text
 
 
 def test_candidate_cannot_see_another_candidates_applications(client, accounts, portal, monkeypatch):
