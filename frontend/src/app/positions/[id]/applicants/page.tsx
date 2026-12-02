@@ -1,5 +1,7 @@
 'use client';
 
+import { useToast } from '@/components/common/ToastProvider';
+
 import { useI18n } from '@/i18n/I18nProvider';
 import { localizeServerMessage } from '@/i18n/serverMessages';
 
@@ -32,7 +34,6 @@ import {
   Stack,
   Link as MuiLink,
   TextField,
-  Snackbar,
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
 import RefreshIcon from '@mui/icons-material/Refresh';
@@ -119,7 +120,7 @@ export default function ApplicantsRankingPage() {
   // 403 on the ranking: this viewer (e.g. a Hiring Manager) has no access to the applicant list.
   const [forbidden, setForbidden] = useState(false);
   const [shareError, setShareError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const notify = useToast();
   const [queue, setQueue] = useState<ApplicantQueue>('ALL');
   const [sort, setSort] = useState<ApplicantSort>('REVIEW_PRIORITY');
   const [searchQuery, setSearchQuery] = useState('');
@@ -242,7 +243,7 @@ export default function ApplicantsRankingPage() {
           setAssessing(false);
           if (data.status === 'COMPLETED') {
             await loadRanking();
-            setNotice(data.progress?.failed ? t("Hoàn tất với {0} tệp cần kiểm tra.", data.progress.failed) : t("Đã cập nhật kết quả xếp hạng."));
+            notify(data.progress?.failed ? t("Hoàn tất với {0} tệp cần kiểm tra.", data.progress.failed) : t("Đã cập nhật kết quả xếp hạng."), data.progress?.failed ? 'warning' : 'success');
           } else {
             setError(t("Đánh giá thất bại: {0}", data.error_message ? localizeServerMessage(data.error_message) : t("Lỗi không xác định")));
           }
@@ -251,7 +252,7 @@ export default function ApplicantsRankingPage() {
         setError(t("Không thể cập nhật tiến trình. Hệ thống sẽ thử lại."));
       }
     }, 2000);
-  }, [loadRanking, stopPolling, t]);
+  }, [loadRanking, notify, stopPolling, t]);
 
   useEffect(() => {
     let mounted = true;
@@ -292,7 +293,7 @@ export default function ApplicantsRankingPage() {
       setError(null);
       const res = await assessmentsApi.runForPosition(positionId);
       if (String(res.data.status).toUpperCase() === 'COMPLETED') {
-        setAssessing(false); setNotice(res.data.message || t("Không có hồ sơ cần đánh giá."));
+        setAssessing(false); notify(res.data.message || t("Không có hồ sơ cần đánh giá."), 'info');
         await loadRanking();
       } else {
         const opId = res.data.operation_id;
@@ -361,7 +362,7 @@ export default function ApplicantsRankingPage() {
       setShareRecipientQuery('');
       setSelectedIds(new Set());
       setShareAllowCv(false);
-      setNotice(t("Đã chia sẻ shortlist. Hiring Manager có thể xem trong mục Shortlist."));
+      notify(t("Đã chia sẻ shortlist. Hiring Manager có thể xem trong mục Shortlist."));
     } catch (err: any) {
       setShareError(err.response?.data?.detail || t("Không thể chia sẻ shortlist"));
     } finally {
@@ -926,7 +927,6 @@ export default function ApplicantsRankingPage() {
           </Button>
         </DialogActions>
       </Dialog>
-      <Snackbar open={!!notice} autoHideDuration={5000} onClose={() => setNotice(null)} message={notice ? t(notice) : ""} />
       {overrideGate.dialog}
       <ExportReportDialog open={exportOpen} onClose={() => setExportOpen(false)} positionId={positionId}
         selectedIds={compareIds} />
@@ -942,7 +942,7 @@ export default function ApplicantsRankingPage() {
         onClose={() => setBatchEmailOpen(false)}
         onDone={() => {
           setBatchEmailOpen(false);
-          setNotice("Đã hoàn tất đợt rà soát thư gửi ứng viên.");
+          notify("Đã hoàn tất đợt rà soát thư gửi ứng viên.");
         }}
       />
     </Box>

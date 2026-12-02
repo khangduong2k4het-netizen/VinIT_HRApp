@@ -1,5 +1,7 @@
 'use client';
 
+import { useToast } from '@/components/common/ToastProvider';
+
 // F3.03 email channel: CVs received by email. HR places those HRA could not match to a position.
 import * as React from 'react';
 import { useCallback, useEffect, useState } from 'react';
@@ -59,7 +61,7 @@ export default function MailTriagePage() {
   const [choice, setChoice] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const notify = useToast();
   const [emailAppId, setEmailAppId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -91,13 +93,13 @@ export default function MailTriagePage() {
     try {
       setBusy(item.message_id); setError(null);
       const res = await mailboxApi.assign(item.message_id, positionId);
-      setNotice(res.data.status === 'DUPLICATE' ? t('CV này đã có trong vị trí, không tạo hồ sơ mới.') : t('Đã đưa CV vào vị trí. Hệ thống đang đọc và chấm CV.'));
+      notify(res.data.status === 'DUPLICATE' ? t('CV này đã có trong vị trí, không tạo hồ sơ mới.') : t('Đã đưa CV vào vị trí. Hệ thống đang đọc và chấm CV.'));
       await load();
     } catch (err: any) { setError(err.response?.data?.detail || t('Không thể đưa CV vào vị trí.')); }
     finally { setBusy(null); }
   };
   const ignore = async (item: Item) => {
-    try { setBusy(item.message_id); setError(null); await mailboxApi.ignore(item.message_id); setNotice(t('Đã bỏ qua thư.')); await load(); }
+    try { setBusy(item.message_id); setError(null); await mailboxApi.ignore(item.message_id); notify(t('Đã bỏ qua thư.')); await load(); }
     catch (err: any) { setError(err.response?.data?.detail || t('Không thể bỏ qua thư.')); }
     finally { setBusy(null); }
   };
@@ -105,7 +107,7 @@ export default function MailTriagePage() {
     try {
       setBusy(item.message_id); setError(null);
       await mailboxApi.retry(item.message_id);
-      setNotice(t('Đã thử đọc lại thư.'));
+      notify(t('Đã thử đọc lại thư.'));
       await load();
     } catch (err: any) { setError(err.response?.data?.detail || t('Không thể đọc lại thư lúc này.')); }
     finally { setBusy(null); }
@@ -124,7 +126,6 @@ export default function MailTriagePage() {
         }
       />
       {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>{t(error)}</Alert>}
-      {notice && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setNotice(null)}>{notice}</Alert>}
 
       <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 2.5 }}>
         <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" allowScrollButtonsMobile>
@@ -245,7 +246,7 @@ export default function MailTriagePage() {
           onClose={() => setEmailAppId(null)}
           onDone={() => {
             setEmailAppId(null);
-            setNotice(t('Đã gửi hoặc lưu thư xác nhận cho ứng viên.'));
+            notify(t('Đã gửi hoặc lưu thư xác nhận cho ứng viên.'));
           }}
         />
       )}

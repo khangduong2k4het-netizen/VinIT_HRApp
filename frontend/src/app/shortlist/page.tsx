@@ -1,5 +1,7 @@
 'use client';
 
+import { useToast } from '@/components/common/ToastProvider';
+
 import { useI18n } from '@/i18n/I18nProvider';
 
 import * as React from 'react';
@@ -28,7 +30,6 @@ import {
   TextField,
   Divider,
   Avatar,
-  Snackbar,
 } from '@mui/material';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import SendIcon from '@mui/icons-material/Send';
@@ -100,7 +101,7 @@ export default function ShortlistPage() {
   const [revokeShare, setRevokeShare] = useState<ShortlistShare | null>(null);
   const [revokeLoading, setRevokeLoading] = useState(false);
   const [revokeError, setRevokeError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const notify = useToast();
   const [selectedShare, setSelectedShare] = useState<ShortlistShare | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [feedbackText, setFeedbackText] = useState('');
@@ -185,7 +186,7 @@ export default function ShortlistPage() {
     try {
       setRevokeLoading(true); setRevokeError(null);
       await shortlistApi.revoke(revokeShare.share_id);
-      setRevokeShare(null); setNotice(t("Đã thu hồi quyền truy cập shortlist."));
+      setRevokeShare(null); notify(t("Đã thu hồi quyền truy cập shortlist."));
       await loadData();
     } catch (err: any) {
       setRevokeError(err.response?.data?.detail || t("Không thể thu hồi shortlist"));
@@ -499,7 +500,6 @@ export default function ShortlistPage() {
           <Button color="error" variant="contained" onClick={handleRevoke} disabled={revokeLoading}>{revokeLoading ? t("Đang thu hồi…") : t("Thu hồi")}</Button></DialogActions>
       </Dialog>
       <ScorecardDialog scorecardId={openScorecardId} onClose={() => setOpenScorecardId(null)} onChanged={handleScorecardChanged} />
-      <Snackbar open={!!notice} message={notice ? t(notice) : ""} autoHideDuration={5000} onClose={() => setNotice(null)} />
     </Box>
   );
 }

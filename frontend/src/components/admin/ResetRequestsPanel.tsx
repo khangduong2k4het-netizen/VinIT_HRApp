@@ -1,5 +1,7 @@
 'use client';
 
+import { useToast } from '@/components/common/ToastProvider';
+
 import { useCallback, useEffect, useState } from 'react';
 import {
   Alert, Box, Button, Card, CardContent, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, TextField, Typography,
@@ -18,7 +20,7 @@ export default function ResetRequestsPanel() {
   const [items, setItems] = useState<ResetRequest[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const notify = useToast();
   const [rejecting, setRejecting] = useState<ResetRequest | null>(null);
   const [note, setNote] = useState('');
 
@@ -33,29 +35,29 @@ export default function ResetRequestsPanel() {
   const fail = (err: any) => setError(typeof err?.response?.data?.detail === 'string' ? err.response.data.detail : t("Không thể xử lý yêu cầu."));
 
   const approve = async (item: ResetRequest) => {
-    setBusy(item.request_id); setError(null); setNotice(null);
+    setBusy(item.request_id); setError(null);
     try {
       await adminApi.approveResetRequest(item.request_id);
-      setNotice("Đã duyệt: link đặt lại mật khẩu đã gửi tới email của tài khoản.");
+      notify("Đã duyệt: link đặt lại mật khẩu đã gửi tới email của tài khoản.");
       await load();
     } catch (err) { fail(err); } finally { setBusy(null); }
   };
 
   const resolve = async (item: ResetRequest, outcome: 'HANDLED' | 'DISMISSED') => {
-    setBusy(item.request_id); setError(null); setNotice(null);
+    setBusy(item.request_id); setError(null);
     try {
       await adminApi.resolveResetRequest(item.request_id, outcome);
-      setNotice(outcome === 'HANDLED' ? "Đã đánh dấu đã xử lý." : "Đã bỏ qua yêu cầu.");
+      notify(outcome === 'HANDLED' ? "Đã đánh dấu đã xử lý." : "Đã bỏ qua yêu cầu.");
       await load();
     } catch (err) { fail(err); } finally { setBusy(null); }
   };
 
   const reject = async () => {
     if (!rejecting) return;
-    setBusy(rejecting.request_id); setError(null); setNotice(null);
+    setBusy(rejecting.request_id); setError(null);
     try {
       await adminApi.rejectResetRequest(rejecting.request_id, note.trim());
-      setRejecting(null); setNote(''); setNotice("Đã từ chối yêu cầu.");
+      setRejecting(null); setNote(''); notify("Đã từ chối yêu cầu.");
       await load();
     } catch (err) { fail(err); } finally { setBusy(null); }
   };
@@ -67,7 +69,6 @@ export default function ResetRequestsPanel() {
       {items.length > 0 && <Chip size="small" color="warning" label={items.length} />}
     </Box>
     {error && <Alert severity="error" sx={{ mb: 1.5 }} onClose={() => setError(null)}>{t(error)}</Alert>}
-    {notice && <Alert severity="success" sx={{ mb: 1.5 }} onClose={() => setNotice(null)}>{t(notice)}</Alert>}
     {items.length === 0
       ? <Typography variant="body2" color="text.secondary">{t("Không có yêu cầu nào đang chờ.")}</Typography>
       : items.map(item => <Box key={item.request_id} sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', py: 1.25, borderTop: '1px solid #E4E7EC' }}>
