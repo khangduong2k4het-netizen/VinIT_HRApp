@@ -87,7 +87,7 @@ export async function submitApplication(code: string, file: File, consentProcess
   body.append('notice_version', CONSENT_NOTICE_VERSION);
   body.append('website', honeypot);
   try {
-    const response = await fetch(`/v1/public/positions/${encodeURIComponent(code)}/apply`, { method: 'POST', body });
+    const response = await fetch(`/v1/public/positions/${encodeURIComponent(code)}/apply`, { method: 'POST', body, credentials: 'same-origin' });
     if (response.ok) {
       const data = await response.json();
       if (data.status !== 'received' || !/^[0-9a-f]{64}$/.test(data.withdrawal_token ?? '')) {

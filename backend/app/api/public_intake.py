@@ -199,7 +199,7 @@ def _commit_application(pos, *, filename: str, content: bytes, mime: str, declar
                         source_code: str = "PORTAL", notice_version: str | None = None,
                         evidence_extra: dict | None = None, audit_action: str = "RECEIVE_PUBLIC_CV",
                         audit_extra: dict | None = None, receipt_extra: bool = False,
-                        open_sql: str = OPEN_POSITION_SQL) -> dict:
+                        open_sql: str = OPEN_POSITION_SQL, candidate: dict | None = None) -> dict:
     """Store the CV and create the application. Blocking: runs in the threadpool, never on the event loop."""
     db = SessionLocal()
     saved_path = None
@@ -237,8 +237,10 @@ def _commit_application(pos, *, filename: str, content: bytes, mime: str, declar
                 VALUES (:p, 'CV_PROCESSING', 'PENDING') RETURNING operation_id"""), {"p": position_id}).scalar_one()
             batch_id = db.execute(text("""INSERT INTO app_private.cv_batches(position_id, operation_id, status, total_files, total_size_bytes)
                 VALUES (:p, :o, 'PROCESSING', 1, :s) RETURNING batch_id"""), {"p": position_id, "o": operation_id, "s": size}).scalar_one()
-        app_id = db.execute(text("INSERT INTO app_private.applications(position_id, source_code) VALUES (:p, :src) RETURNING application_id"),
-                            {"p": position_id, "src": source_code}).scalar_one()
+        app_id = db.execute(text("""INSERT INTO app_private.applications(position_id, source_code, candidate_account_id)
+            VALUES (:p, :src, :acc) RETURNING application_id"""),
+                            {"p": position_id, "src": source_code,
+                             "acc": str(candidate["account_id"]) if candidate else None}).scalar_one()
         storage_path = f"{position_id}/{app_id}/{uuid4()}{MIME_EXTENSIONS[mime]}"
         saved_path = storage_path
         _write_cv(storage, storage_path, content, mime)
@@ -252,7 +254,10 @@ def _commit_application(pos, *, filename: str, content: bytes, mime: str, declar
                              # (services/portal_dispatch.py). HR can still use "reprocess" on one CV.
                              "st": "NEEDS_HR_REVIEW" if busy else "RECEIVED",
                              "err": DEFERRED_WHILE_BUSY if busy else None}).scalar_one()
-        db.execute(text("INSERT INTO app_private.application_identities(application_id) VALUES (:a)"), {"a": app_id})
+        db.execute(text("""INSERT INTO app_private.application_identities(application_id, display_name, email, phone)
+            VALUES (:a, :n, :e, :ph)"""),
+                   {"a": app_id, "n": candidate["display_name"] if candidate else None,
+                    "e": candidate["email"] if candidate else None, "ph": candidate["phone"] if candidate else None})
         if not busy:
             db.execute(text("""INSERT INTO app_private.document_processing_runs(document_id, operation_id, extraction_type, status)
                 VALUES (:d, :o, 'INITIAL_EXTRACTION', 'PENDING')"""), {"d": doc_id, "o": operation_id})
@@ -345,10 +350,14 @@ async def apply(position_code: str, request: Request, response: Response, file: 
     consent_talent_pool = True
 
     filename, content, mime, size = await read_checked_upload(file)
+    # A signed-in candidate (verified email) links the application to their account; anonymous stays allowed.
+    from app.api.candidate_accounts import get_candidate_account
+    candidate = await run_in_threadpool(get_candidate_account, request)
 
     return await run_in_threadpool(
         _commit_application, pos, filename=filename, content=content, mime=mime, declared_type=file.content_type,
-        size=size, sha=hashlib.sha256(content).hexdigest(), consent_talent_pool=consent_talent_pool, ip_hash=ip_hash)
+        size=size, sha=hashlib.sha256(content).hexdigest(), consent_talent_pool=consent_talent_pool, ip_hash=ip_hash,
+        candidate=candidate)
 
 
 class WithdrawInput(BaseModel):

@@ -20,6 +20,7 @@ import WorkOutlineIcon from '@mui/icons-material/WorkOutline';
 import { useI18n } from '@/i18n/I18nProvider';
 import LanguageSwitcher from '@/i18n/LanguageSwitcher';
 import CollapsibleText from '@/components/public/CollapsibleText';
+import { accountsEnabled, fetchMe, type CandidateProfile } from '@/lib/candidateAccount';
 import {
   buildWithdrawalReceiptText, fetchPublicPositionDetail, fetchPublicPositions, filterPublicPositions,
   submitApplication, validateCv, type ApplyFailure, type PublicPosition, type PublicPositionDetail,
@@ -54,6 +55,11 @@ export default function ApplyPage() {
   const [done, setDone] = useState(false);
   const [withdrawalToken, setWithdrawalToken] = useState<string | null>(null);
   const [copiedToken, setCopiedToken] = useState(false);
+  const [accountsOn, setAccountsOn] = useState(false);
+  const [candidate, setCandidate] = useState<CandidateProfile | null>(null);
+  useEffect(() => {
+    accountsEnabled().then(async on => { setAccountsOn(on); if (on) setCandidate(await fetchMe()); });
+  }, []);
 
   const load = useCallback(async () => {
     setLoadError(false);
@@ -187,6 +193,11 @@ export default function ApplyPage() {
             </Typography>
           </Stack>
           <Stack direction="row" spacing={1.5} alignItems="center">
+            {accountsOn && (
+              <Button component={Link} href="/apply/account" size="small" variant="outlined">
+                {candidate ? candidate.display_name : t('Đăng nhập bằng Google')}
+              </Button>
+            )}
             <Button component={Link} href="/apply/withdraw" size="small" color="inherit" sx={{ color: '#475569', display: { xs: 'none', sm: 'inline-flex' } }}>
               {t('Rút lại đồng ý Talent Pool')}
             </Button>
@@ -363,6 +374,22 @@ export default function ApplyPage() {
                     <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 2 }}>
                       {t('PDF, DOCX, JPG hoặc PNG, tối đa 10 MB.')}
                     </Typography>
+
+                    {accountsOn && (candidate?.profile_complete ? (
+                      <Alert severity="success" sx={{ mb: 2 }}>
+                        {t('Bạn đang nộp hồ sơ với tài khoản')} <strong>{candidate.display_name}</strong> ({candidate.email}, {candidate.phone})
+                      </Alert>
+                    ) : candidate ? (
+                      <Alert severity="info" sx={{ mb: 2 }}>
+                        <Link href="/apply/account" style={{ color: '#0A2B57', fontWeight: 600 }}>{t('Hoàn tất thông tin tài khoản')}</Link>{' '}
+                        {t('để hồ sơ được gắn với tài khoản của bạn.')}
+                      </Alert>
+                    ) : (
+                      <Alert severity="info" sx={{ mb: 2 }}>
+                        <Link href="/apply/account" style={{ color: '#0A2B57', fontWeight: 600 }}>{t('Đăng nhập bằng Google')}</Link>{' '}
+                        {t('để lưu họ tên, email, số điện thoại và theo dõi hồ sơ đã nộp. Bạn cũng có thể nộp không cần tài khoản.')}
+                      </Alert>
+                    ))}
 
                     <Stack spacing={2}>
                       {/* Drag-and-drop CV upload zone */}
