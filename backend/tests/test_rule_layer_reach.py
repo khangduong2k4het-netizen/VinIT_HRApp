@@ -15,7 +15,6 @@ from __future__ import annotations
 import pytest
 
 from app.services.deterministic_matching import (
-    DeterministicMatchingEngine,
     deterministic_matcher,
 )
 
