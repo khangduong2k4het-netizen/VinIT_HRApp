@@ -5,9 +5,11 @@ import { useI18n } from '@/i18n/I18nProvider';
 import * as React from 'react';
 import { useCallback, useEffect, useState } from 'react';
 import {
-  Alert, Box, Button, Card, CardContent, Checkbox, Chip, CircularProgress, FormControl, FormControlLabel, Grid,
-  InputLabel, MenuItem, Select, Tab, Tabs, TextField, Typography,
+  Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Card, CardContent, Checkbox, Chip,
+  CircularProgress, FormControl, FormControlLabel, Grid, InputLabel, MenuItem, Select, Tab, Tabs, TextField,
+  Typography,
 } from '@mui/material';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import { adminApi } from '@/lib/api';
 import { moveRoute } from '@/lib/orderedRoutes';
@@ -282,22 +284,19 @@ export default function AdminPage() {
       {loading ? <Box sx={{ textAlign: 'center', py: 8 }}><CircularProgress color="secondary" /></Box> : config && options && (
         <>
           <Tabs value={section} onChange={(_, value: string) => setSection(value)} variant="scrollable" scrollButtons="auto" aria-label={t("Nhóm cấu hình AI")} sx={{ mb: 3 }}>
-            <Tab id="tab-operations" aria-controls="panel-operations" value="operations" label={t("Vận hành LLM")} /><Tab id="tab-quota" aria-controls="panel-quota" value="quota" label={t("Quota AI")} /><Tab id="tab-quality" aria-controls="panel-quality" value="quality" label={t("Chất lượng AI")} /><Tab id="tab-llm" aria-controls="panel-llm" value="llm" label="LLM" /><Tab id="tab-bge" aria-controls="panel-bge" value="bge" label="BGE" /><Tab id="tab-ltr" aria-controls="panel-ltr" value="ltr" label="LTR" /><Tab id="tab-queue" aria-controls="panel-queue" value="queue" label={t("Hàng đợi")} /><Tab id="tab-settings" aria-controls="panel-settings" value="settings" label={t("Cài đặt HR")} /><Tab id="tab-test-data" aria-controls="panel-test-data" value="test-data" label={t("Dọn dữ liệu test")} />
+            <Tab id="tab-operations" aria-controls="panel-operations" value="operations" label={t("Vận hành LLM")} /><Tab id="tab-quota" aria-controls="panel-quota" value="quota" label={t("Quota AI")} /><Tab id="tab-quality" aria-controls="panel-quality" value="quality" label={t("Chất lượng AI")} /><Tab id="tab-llm" aria-controls="panel-llm" value="llm" label={t("LLM chính")} /><Tab id="tab-aux" aria-controls="panel-aux" value="aux" label={t("LLM phụ")} /><Tab id="tab-queue" aria-controls="panel-queue" value="queue" label={t("Hàng đợi")} /><Tab id="tab-settings" aria-controls="panel-settings" value="settings" label={t("Cài đặt HR")} /><Tab id="tab-test-data" aria-controls="panel-test-data" value="test-data" label={t("Dọn dữ liệu test")} />
           </Tabs>
           <Box role="tabpanel" id="panel-operations" aria-labelledby="tab-operations" hidden={section !== 'operations'}>{section === 'operations' && <LlmOperations />}</Box>
           <Box role="tabpanel" id="panel-quota" aria-labelledby="tab-quota" hidden={section !== 'quota'}>{section === 'quota' && <QuotaHealth />}</Box>
           <Box role="tabpanel" id="panel-quality" aria-labelledby="tab-quality" hidden={section !== 'quality'}>{section === 'quality' && <AiQuality />}</Box>
           <Box role="tabpanel" id="panel-llm" aria-labelledby="tab-llm" hidden={section !== 'llm'}>
-          <Alert severity="info" sx={{ mb: 3 }}>{isCompatible
-            ? t("Với OpenAI Compatible, Admin nhập tên nhà cung cấp, Base URL, API Key và Model. API Key được mã hóa phía server, không hiển thị lại và không ghi vào snapshot tác vụ.")
-            : t("Với Local/OpenAI/Azure gateway, chỉ chọn được model và endpoint do người vận hành cho phép; API key dùng từ môi trường/secret manager. Chọn OpenAI Compatible nếu cần nhập tên nhà cung cấp, Base URL, API Key và Model. Chính sách mạng và ALLOW_EXTERNAL_API không thể thay đổi tại đây.")}</Alert>
-          {isCompatible && !apiKeyEncryptionReady && <Alert severity="warning" sx={{ mb: 3 }}>{t("Server chưa cấu hình khóa mã hóa để lưu API Key. Quản trị viên hệ thống cần đặt AI_CONFIG_ENCRYPTION_KEY trong môi trường backend rồi khởi động lại.")}</Alert>}
-          {isCompatible && !options.external_api_allowed && <Alert severity="warning" sx={{ mb: 3 }}>{t("Endpoint HTTPS bên ngoài chỉ gửi được khi server bật ALLOW_EXTERNAL_API=true. Endpoint nội bộ/loopback vẫn phải qua kiểm tra chính sách mạng.")}</Alert>}
-          {!allowed && <Alert severity="warning" sx={{ mb: 3 }}>{t("Cấu hình hiện tại chưa hợp lệ theo chính sách của tiến trình này. Kiểm tra danh sách cho phép và kết nối trước khi dùng AI.")}</Alert>}
-          <Alert severity="info" sx={{ mb: 3 }}>{t("Mọi lựa chọn nhà cung cấp chỉ dùng giao thức OpenAI-compatible /chat/completions với Bearer. Không hỗ trợ trực tiếp API Azure riêng (api-key/api-version); cần gateway tương thích đã được phê duyệt.")}</Alert>
+          <Alert severity="info" sx={{ mb: 3 }}>{t("LLM chính xử lý trích xuất và đối chiếu hồ sơ. Mọi nhà cung cấp chỉ dùng giao thức OpenAI-compatible /chat/completions với Bearer; Azure riêng cần gateway tương thích. Chính sách mạng và ALLOW_EXTERNAL_API chỉ đổi được ở môi trường backend.")}</Alert>
           <Grid container spacing={3} alignItems="flex-start">
           <Grid item xs={12} md={8}>
-          <Typography variant="h4" sx={{ mb: 1 }}>{t("Nhà cung cấp trong chuỗi hiện tại")}</Typography>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 1 }}>
+            <Chip size="small" color="primary" label="1" />
+            <Typography variant="h4">{t("Chuỗi LLM đang chạy")}</Typography>
+          </Box>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{t("Các thẻ dưới đây là cấu hình đang lưu, không xác nhận kết nối worker. Chỉnh sửa tạo phiên bản mới; chuỗi chỉ đổi sau khi kích hoạt.")}</Typography>
           {[config, ...(config.fallbacks || [])].map((item, index) => <Card variant="outlined" key={item.config_id || `route-${index}`} sx={{ mb: 2, borderColor: index === 0 ? 'primary.light' : 'divider' }}><CardContent sx={{ p: 2.5 }}>
             <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}><Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}><Chip size="small" color={index === 0 ? 'primary' : 'default'} label={index === 0 ? t("Chính") : `${t("Dự phòng")} ${index}`} /><Typography fontWeight={700}>{item.provider_name || item.provider}</Typography></Box><Button size="small" onClick={() => editLlm(item)}>{t("Tạo phiên bản từ thẻ này")}</Button></Box>
@@ -308,14 +307,23 @@ export default function AdminPage() {
               <Grid item xs={12} sm={6}><Typography variant="caption" color="text.secondary">{t("Giá USD / 1 triệu token (vào / ra)")}</Typography><Typography variant="body2">{item.input_price_per_million_usd ?? '—'} / {item.output_price_per_million_usd ?? '—'}</Typography></Grid>
             </Grid>
           </CardContent></Card>)}
-          <Card id="llm-editor" variant="outlined" sx={{ mt: 3 }}><CardContent sx={{ p: 3 }}>
-            <Typography variant="h4" sx={{ mb: 1 }}>{t("Tạo và kích hoạt phiên bản mới")}</Typography><Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{t("Lưu bản nháp không thay đổi chuỗi đang chạy. Muốn thay dự phòng, lưu bản nháp rồi chọn nó trong chuỗi của phiên bản chính mới.")}</Typography>
-            {!isCompatible && options.endpoints.length === 0 && <Alert severity="warning" sx={{ mb: 2 }}>{t("Chưa có endpoint được phép. Quản trị viên hệ thống cần cấu hình môi trường trước.")}</Alert>}
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mt: 3, mb: 1 }}>
+            <Chip size="small" color="primary" label="2" />
+            <Typography variant="h4">{t("Khai báo LLM chính")}</Typography>
+          </Box>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{t("Lưu bản nháp không thay đổi chuỗi đang chạy. Muốn thay dự phòng, lưu bản nháp rồi chọn nó trong chuỗi của phiên bản chính mới.")}</Typography>
+          {isCompatible && !apiKeyEncryptionReady && <Alert severity="warning" sx={{ mb: 2 }}>{t("Server chưa cấu hình khóa mã hóa để lưu API Key. Quản trị viên hệ thống cần đặt AI_CONFIG_ENCRYPTION_KEY trong môi trường backend rồi khởi động lại.")}</Alert>}
+          {isCompatible && !options.external_api_allowed && <Alert severity="warning" sx={{ mb: 2 }}>{t("Endpoint HTTPS bên ngoài chỉ gửi được khi server bật ALLOW_EXTERNAL_API=true. Endpoint nội bộ/loopback vẫn phải qua kiểm tra chính sách mạng.")}</Alert>}
+          {!allowed && <Alert severity="warning" sx={{ mb: 2 }}>{t("Cấu hình hiện tại chưa hợp lệ theo chính sách của tiến trình này. Kiểm tra danh sách cho phép và kết nối trước khi dùng AI.")}</Alert>}
+          {!isCompatible && options.endpoints.length === 0 && <Alert severity="warning" sx={{ mb: 2 }}>{t("Chưa có endpoint được phép. Quản trị viên hệ thống cần cấu hình môi trường trước.")}</Alert>}
+          <Card id="llm-editor" variant="outlined"><CardContent sx={{ p: 3 }}>
             <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mb: 2 }}>
               <Typography variant="caption" color="text.secondary" sx={{ alignSelf: 'center' }}>{t("Mẫu nhanh (chỉ điền Base URL)")}:</Typography>
               {[['OpenAI', 'https://api.openai.com/v1'], ['OpenRouter', 'https://openrouter.ai/api/v1'], ['Groq', 'https://api.groq.com/openai/v1']].map(([name, base]) => <Button key={name} size="small" variant="outlined" onClick={() => { setProvider('compatible'); setProviderName(name); setCustomBaseUrl(base); setCustomModel(''); setApiKey(''); setEditingConfig(null); setTestResult(null); }}>{name}</Button>)}
             </Box>
-            <Grid container spacing={2}>
+            <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2, p: 2, mb: 2 }}>
+              <Typography variant="subtitle1" fontWeight={700} sx={{ mb: 1.5 }}>{t("Kết nối nhà cung cấp")}</Typography>
+              <Grid container spacing={2}>
               <Grid item xs={12} sm={6}><FormControl fullWidth size="small"><InputLabel id="ai-provider-label">{t("Nhà cung cấp")}</InputLabel>
                 <Select labelId="ai-provider-label" label={t("Nhà cung cấp")} value={provider} onChange={e => {
                   const next = e.target.value; setProvider(next); setTestResult(null);
@@ -344,14 +352,19 @@ export default function AdminPage() {
                   </Select></FormControl></Grid>
                 <Grid item xs={12} sm={4}><TextField fullWidth size="small" type="number" label="Temperature" value={temperature} onChange={e => setTemperature(e.target.value)} inputProps={{ min: 0, max: 1, step: 0.05 }} /></Grid>
               </>}
-            </Grid>
-            <Grid container spacing={2} sx={{ mt: 0.5 }}>
+              </Grid>
+            </Box>
+            <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2, p: 2, mb: 2 }}>
+              <Typography variant="subtitle1" fontWeight={700} sx={{ mb: 1.5 }}>{t("Giá token (USD / 1 triệu token)")}</Typography>
+              <Grid container spacing={2}>
               <Grid item xs={12} sm={6}><TextField fullWidth size="small" label={t("Giá đầu vào (USD / 1 triệu token)")} value={inputPrice} onChange={e => setInputPrice(e.target.value)} inputProps={{ inputMode: 'decimal' }} placeholder="0.15" /></Grid>
               <Grid item xs={12} sm={6}><TextField fullWidth size="small" label={t("Giá đầu ra (USD / 1 triệu token)")} value={outputPrice} onChange={e => setOutputPrice(e.target.value)} inputProps={{ inputMode: 'decimal' }} placeholder="0.60" /></Grid>
             </Grid>
-            <Typography variant="caption" color="text.secondary">{t("Để trống nếu chưa biết; 0 nghĩa là miễn phí. Giá là do Admin nhập và được ghim theo phiên bản.")}</Typography>
-            <Box sx={{ mt: 2 }}>
-              <Typography variant="subtitle1">{t("LLM dự phòng theo thứ tự")}</Typography>
+              <Typography variant="caption" color="text.secondary">{t("Để trống nếu chưa biết; 0 nghĩa là miễn phí. Giá là do Admin nhập và được ghim theo phiên bản.")}</Typography>
+            </Box>
+            <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2, p: 2, mb: 2 }}>
+              <Typography variant="subtitle1" fontWeight={700}>{t("Dự phòng & phê duyệt")}</Typography>
+              <Typography variant="subtitle2" sx={{ mt: 1 }}>{t("LLM dự phòng theo thứ tự")}</Typography>
               <Typography variant="caption" color="text.secondary" display="block">{t("Thêm tối đa 3 phiên bản đã lưu. Dùng nút lên/xuống để đổi thứ tự ưu tiên; chỉ chọn nhà cung cấp được phê duyệt xử lý dữ liệu.")}</Typography>
               {fallbackIds.map((id, index) => {
                 const route = versions.find(item => item.config_id === id);
@@ -368,12 +381,19 @@ export default function AdminPage() {
                   {versions.filter(item => !fallbackIds.includes(item.config_id)).map(version => <MenuItem key={version.config_id} value={version.config_id}>{version.provider_name || version.provider} · {version.model_name} · {version.api_base || '—'} · {new Date(version.created_at).toLocaleString(dateLocale)} · {version.status}</MenuItem>)}
                 </Select>
               </FormControl>
-            </Box>
             <Typography variant="caption" color="text.secondary" display="block">{t("Lưu nhà cung cấp mới thành bản nháp trước khi thêm. Chuỗi lồng của các phiên bản dự phòng không được sử dụng.")}</Typography>
             {fallbackIds.length > 0 && <FormControlLabel control={<Checkbox checked={fallbackApproved} onChange={event => setFallbackApproved(event.target.checked)} />} label={t("Tôi xác nhận từng nhà cung cấp dự phòng đã được phê duyệt xử lý dữ liệu trong phạm vi sử dụng.")} />}
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 2 }}>{t("Temperature áp dụng khi tạo tiêu chí; trích xuất và đối chiếu CV luôn dùng 0. Các tác vụ đã bắt đầu giữ cấu hình của lần chạy đầu tiên, kể cả khi phục hồi.")}</Typography>
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>{t("Kết quả đã có không tự đánh giá lại khi đổi cấu hình; pipeline chỉ đánh giá profile và tiêu chí chưa có kết quả hiện hành.")}</Typography>
-            {isCompatible && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>{t("Test kết nối chỉ gửi một prompt kiểm tra tối thiểu, không lưu cấu hình và không dùng dữ liệu ứng viên.")}</Typography>}
+            </Box>
+            <Accordion disableGutters variant="outlined">
+              <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+                <Typography variant="subtitle2">{t("Lưu ý vận hành")}</Typography>
+              </AccordionSummary>
+              <AccordionDetails>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{t("Temperature áp dụng khi tạo tiêu chí; trích xuất và đối chiếu CV luôn dùng 0. Các tác vụ đã bắt đầu giữ cấu hình của lần chạy đầu tiên, kể cả khi phục hồi.")}</Typography>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>{t("Kết quả đã có không tự đánh giá lại khi đổi cấu hình; pipeline chỉ đánh giá profile và tiêu chí chưa có kết quả hiện hành.")}</Typography>
+                {isCompatible && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>{t("Test kết nối chỉ gửi một prompt kiểm tra tối thiểu, không lưu cấu hình và không dùng dữ liệu ứng viên.")}</Typography>}
+              </AccordionDetails>
+            </Accordion>
             <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', mt: 2 }}>
               {isCompatible && <Button variant="outlined" onClick={testConnection} disabled={testing || saving} startIcon={testing ? <CircularProgress size={16} /> : undefined}>{testing ? t("Đang kiểm tra kết nối...") : t("Test kết nối")}</Button>}
               <Button variant="outlined" onClick={() => save(false)} disabled={saving || testing || (!isCompatible && !options.endpoints.length)}>{t("Lưu bản nháp")}</Button>
@@ -407,9 +427,14 @@ export default function AdminPage() {
           </Grid>
           </Grid>
           </Box>
-          <Box role="tabpanel" id="panel-bge" aria-labelledby="tab-bge" hidden={section !== 'bge'}>
-          <Card variant="outlined" sx={{ mt: 3 }}><CardContent sx={{ p: 3 }}>
-            <Typography variant="h4" sx={{ mb: 2 }}>{t("BGE embedding")}</Typography>
+          <Box role="tabpanel" id="panel-aux" aria-labelledby="tab-aux" hidden={section !== 'aux'}>
+          <Alert severity="info" sx={{ mb: 3 }}>{t("Model phụ không nằm trong chuỗi LLM chính. BGE lo tìm kiếm ngữ nghĩa và reranker sắp lại bằng chứng; LTR xếp hạng ứng viên. Mỗi phần bật/tắt độc lập và không thay đổi model chính.")}</Alert>
+          <Card variant="outlined" sx={{ borderLeft: '4px solid', borderLeftColor: 'primary.main', mb: 3 }}><CardContent sx={{ p: 3 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 2 }}>
+              <Chip size="small" color="primary" label="BGE" />
+              <Typography variant="h4">{t("BGE embedding")}</Typography>
+              <Chip size="small" variant="outlined" color={bgeRuntimeEnabled ? 'success' : 'default'} label={bgeRuntimeEnabled ? 'ON' : 'OFF'} />
+            </Box>
             <Alert severity="warning" sx={{ mb: 2 }}>{t("Bản nháp không bật BGE. Bật chuỗi sau khi phê duyệt dữ liệu và endpoint; chính sách mạng vẫn được áp dụng. Yêu cầu đang chạy có thể tiếp tục sau khi tắt.")}</Alert>
             <Typography variant="body2" sx={{ mb: 1 }}>{t("Trạng thái trong database")}: <strong>{bgeRuntimeEnabled ? "ON" : "OFF"}</strong> · {t("Chưa xác minh trạng thái từng worker.")}</Typography>
             {bgeRuntimeEnabled && !bgeConfigured && <Alert severity="error" sx={{ mb: 2 }}>{t("BGE đang bật trong database nhưng chuỗi không khả dụng; worker mới sẽ dùng lexical.")}</Alert>}
@@ -458,10 +483,12 @@ export default function AdminPage() {
             <FormControlLabel control={<Checkbox checked={rerankerApproved} onChange={e => setRerankerApproved(e.target.checked)} />} label={t("Tôi xác nhận Cloudflare reranker đã được phê duyệt xử lý dữ liệu trong phạm vi sử dụng.")} />
             <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}><Button variant="contained" onClick={() => changeReranker(true)} disabled={saving || !rerankerDraft || !rerankerApproved}>{t("Bật / cập nhật reranker")}</Button><Button variant="outlined" onClick={() => changeReranker(false)} disabled={saving || !rerankerSelection}>{t("Tắt reranker")}</Button></Box>
           </CardContent></Card>
-          </Box>
-          <Box role="tabpanel" id="panel-ltr" aria-labelledby="tab-ltr" hidden={section !== 'ltr'}>
-          <Card variant="outlined"><CardContent sx={{ p: 3 }}>
-            <Typography variant="h6" sx={{ mt: 3, mb: 1 }}>{t("LTR ranking")}</Typography>
+          <Card variant="outlined" sx={{ borderLeft: '4px solid', borderLeftColor: 'secondary.main' }}><CardContent sx={{ p: 3 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 1 }}>
+              <Chip size="small" color="secondary" label="LTR" />
+              <Typography variant="h4">{t("LTR ranking")}</Typography>
+              <Chip size="small" variant="outlined" color={ltrEnabled ? 'success' : 'default'} label={ltrEnabled ? (ltrSelection?.mode || 'ON') : 'OFF'} />
+            </Box>
             <Typography variant="body2">{t("Trạng thái trong database")}: <strong>{ltrEnabled ? (ltrSelection?.mode || t("Không hợp lệ")) : 'OFF'}</strong> · {ltrEnabled ? ltrSelection?.model_version || '—' : '—'} · {t("Chưa xác minh trạng thái từng worker.")}</Typography>
             {ltrEnabled && (!ltrSelection || ltrSelection.mode === 'OFF') && <Alert severity="error" sx={{ mt: 2 }}>{t("LTR đang bật trong database nhưng selection không hợp lệ; worker mới sẽ dùng OFF.")}</Alert>}
             <Alert severity="warning" sx={{ mt: 2 }}>{t("SHADOW không đổi thứ tự. ACTIVE có thể đổi thứ tự trong cùng nhóm điều kiện bắt buộc; cần model đã duyệt, có ranking SHADOW và phê duyệt chất lượng thực tế. Một ranking SHADOW không chứng minh chất lượng HR gold.")}</Alert>

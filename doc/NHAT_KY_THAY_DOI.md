@@ -9,6 +9,31 @@ nhánh đang làm, (3) push lên nhánh đó. Nhánh chung duy nhất của dự
 `freebuff/1434fda45407dc1a68600843` (nhánh `feature/ux-finish-application` đã được
 bỏ; nội dung của nó nằm trọn trong nhánh chung).
 
+## 2026-12-02 — Tách giao diện khai báo LLM chính và LLM phụ
+
+**Vấn đề.** Tab "LLM" gộp bốn cảnh báo dài, chuỗi provider, form khai báo, giá, dự phòng,
+lịch sử và chi phí vào một cột; BGE và LTR lại nằm ở tab riêng nên người dùng không thấy
+chúng đều là model phụ và không liên quan tới chuỗi chính. Khi cần sửa một trường, mắt phải
+quét qua toàn bộ trang.
+
+**Thay đổi.**
+- Tab `LLM` đổi thành **LLM chính**, chia thành ba bước có nhãn số: (1) chuỗi đang chạy,
+  (2) khai báo LLM chính, (3) lịch sử phiên bản. Cảnh báo theo ngữ cảnh (thiếu khóa mã hóa,
+  ALLOW_EXTERNAL_API, cấu hình không hợp lệ) được dời xuống ngay trên form thay vì bốn alert
+  chồng nhau ở đầu tab; phần còn lại gộp thành một câu chính sách duy nhất.
+- Form khai báo được chia thành ba khung có viền: **Kết nối nhà cung cấp**, **Giá token**,
+  **Dự phòng & phê duyệt**. Ba đoạn giải thích vận hành dài gom vào mục gấp được **Lưu ý vận hành**.
+- BGE/reranker và LTR gộp vào một tab **LLM phụ**, mỗi phần một khung có dải màu bên trái,
+  nhãn dịch vụ (BGE/LTR) và chip trạng thái ON/OFF đọc từ dữ liệu đã tải.
+- Không đổi hành vi nào: mọi nút, điều kiện bật/tắt, xác nhận phê duyệt và API giữ nguyên.
+
+**Đã chạy.** `npm run type-check` sạch; `npx eslint src/app/admin/page.tsx` sạch;
+`npm run test:i18n` 6/6; `npm run test:unit` 277/277.
+
+**Chưa kiểm.** Chưa mở trang trên trình duyệt (màn Admin cần đăng nhập và backend), nên bố cục
+thực tế, độ xuống dòng của nhãn dài và hành vi gấp/mở mục "Lưu ý vận hành" chưa được nhìn tận mắt.
+Không thêm test UI mới vì thay đổi thuần bố cục; các test hiện có không tham chiếu tên tab cũ.
+
 ## 2026-12-01 (6) — Tách tab Tiếp nhận CV, gọn menu, thu gọn được thanh trái
 
 Ba yêu cầu giao diện, cùng một lượt vì đều đụng khung điều hướng.
