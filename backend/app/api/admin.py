@@ -50,6 +50,7 @@ from app.services.embedding import EmbeddingError
 from app.services.langfuse_observability import get_observability_status
 from app.services.ai_anomaly_read import read_anomalies as read_ai_anomalies
 from app.services.ai_quality_breakdown import read_breakdown as read_ai_quality_breakdown
+from app.services.rule_reach import read_reach as read_rule_reach
 from app.services.langfuse_reader import read_summary as read_langfuse_summary
 from app.services.langfuse_reader import trace_url as langfuse_trace_url
 from app.services.llm_client import LLMError, llm_client
@@ -761,6 +762,28 @@ def get_ai_quality_by_model(
     Không trả nội dung CV, ghi chú HR hay tên ứng viên: chỉ nhóm, số đếm và tỷ lệ.
     """
     return read_ai_quality_breakdown(days)
+
+
+@router.get("/ai-observability/rule-reach")
+def get_rule_reach(
+    days: int = Query(30, ge=1, le=90),
+    current_user: dict = Depends(require_admin_role),
+):
+    """Lớp luật quyết định được bao nhiêu trong số tiêu chí CÓ bằng chứng.
+
+    ``so_rule`` một mình là chỉ số đánh lừa. Đo trên production: 0/63 quyết định
+    do luật, nghe như engine hoàn toàn hỏng — nhưng phần lớn 63 đó là ``NO_MATCH``
+    mà một hồ sơ Java developer nộp vào vị trí Python *phải* nhận. Không có bằng
+    chứng thì không có gì để luật khớp.
+
+    Chỉ số thứ hai mới trả lời được câu "bản sửa engine có tác dụng không":
+    trong số cặp (hồ sơ, tiêu chí) mà bằng chứng thật sự có mặt, luật nhận ra bao
+    nhiêu. Thấp là lỗi thật — bằng chứng nằm trong CV, luật không thấy.
+
+    Không trả nội dung CV, ghi chú HR hay tên ứng viên: chỉ nhãn tiêu chí, số đếm
+    và tỷ lệ.
+    """
+    return read_rule_reach(days)
 
 
 @router.get("/ai/auxiliary-drafts")
