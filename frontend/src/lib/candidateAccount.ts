@@ -2,7 +2,8 @@
 // Never uses the staff axios client.
 
 export type CandidateProfile = { display_name: string; email: string; phone: string | null; profile_complete: boolean };
-export type CandidateApplication = { code: string; title: string; submitted_at: string };
+export type ApplicationStatus = 'PENDING' | 'SENT_TO_HR' | 'MANUAL';
+export type CandidateApplication = { code: string; title: string; submitted_at: string; status: ApplicationStatus };
 
 const PHONE_RE = /^\+?[0-9][0-9 .-]{7,18}[0-9]$/;
 export const validPhone = (v: string) => PHONE_RE.test(v.trim());
