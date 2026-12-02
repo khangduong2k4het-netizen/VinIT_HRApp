@@ -44,6 +44,25 @@ QUOTA_DEFER_EXHAUSTED_CODE = "LLM_QUOTA_DEFER_EXHAUSTED"
 _NEVER_DEFER = frozenset({"CONFIG_MISSING", "CONFIG_INVALID", "AUTH_FAILED", "POLICY_BLOCKED"})
 
 
+class QuotaDeferredError(RuntimeError):
+    """Tổng hợp cuối lượt: có hồ sơ chưa chấm được vì hết quota.
+
+    Vì sao cần một lớp riêng thay vì ném lại lỗi gốc: lỗi gốc của nhà cung cấp
+    gắn với MỘT hồ sơ và bị vòng lặp bên trong bắt để đánh dấu hồ sơ đó
+    ``DEFERRED``. Nhưng bắt xong rồi đi tiếp thì exception không bao giờ nổi lên
+    tới chỗ đánh operation, nên operation kết thúc ``COMPLETED`` trong khi các
+    assessment nằm ``DEFERRED`` — hồ sơ chờ vĩnh viễn vì không ai nhặt lại.
+
+    Đo được trên production 2026-12-02: một lượt chấm lại cho 3 hồ sơ, cả ba
+    ``DEFERRED``, operation ``COMPLETED``, ``deferred_until`` NULL.
+
+    Mã ``QUOTA_EXHAUSTED`` để ``is_deferrable`` nhận ra — đó là hợp đồng của
+    module này, không phải chi tiết trang trí.
+    """
+
+    code = "QUOTA_EXHAUSTED"
+
+
 def is_quota_error(exc: BaseException) -> bool:
     """Lỗi này có phải "hết quota" không (khác với mọi lỗi LLM khác).
 

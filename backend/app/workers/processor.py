@@ -1361,6 +1361,13 @@ class ProcessingWorker:
             ORDER BY a.application_id, d.created_at DESC
         """), {"position_id": position_id, "criteria_version_id": criteria_version_id}).mappings().all()
         failed_count = 0
+        #: Số hồ sơ bị hoãn vì hết quota trong lượt này. Đếm riêng khỏi
+        #: `failed_count` vì hai thứ có hệ quả trái ngược: `failed_count` phải
+        #: làm operation đỏ (cần người xem), còn quota phải làm operation
+        #: DEFERRED (tự chạy lại). Trước bản sửa này quota không được đếm ở đâu
+        #: cả, nên vòng lặp đánh dấu từng assessment là DEFERRED rồi đi tiếp,
+        #: và operation kết thúc COMPLETED — nghĩa là hồ sơ nằm chờ vĩnh viễn.
+        deferred_count = 0
         loop = asyncio.new_event_loop()
         try:
             for app in applications:
@@ -2149,7 +2156,9 @@ class ProcessingWorker:
                             level="WARNING" if quota_hit else "ERROR",
                             status_message=type(e).__name__)
                     db.rollback()
-                    if not quota_hit:
+                    if quota_hit:
+                        deferred_count += 1
+                    else:
                         failed_count += 1
                     logger.error("Assessment failed for application", application_id=application_id,
                                  error_type=type(e).__name__)
@@ -2172,6 +2181,17 @@ class ProcessingWorker:
                         assessment_stack.close()
         finally:
             loop.close()
+        # Hết quota ⇒ ném lỗi để `_defer_operation` đánh operation DEFERRED kèm
+        # mốc thử lại. Đây là điều kiện DUY NHẤT khiến hồ sơ chờ được chấm lại;
+        # thiếu nó thì assessment đã DEFERRED vẫn nằm dưới một operation
+        # COMPLETED và không ai nhặt lại.
+        #
+        # Ném sau khi mọi hồ sơ trong lượt đã được thử: hết quota thường là tạm
+        # thời, và dừng ở hồ sơ đầu tiên sẽ bỏ dở những hồ sơ mà nhà cung cấp
+        # vẫn còn phục vụ được.
+        if deferred_count:
+            raise quota_deferral.QuotaDeferredError(
+                f"{deferred_count} hồ sơ chưa chấm được vì hết quota nhà cung cấp AI")
         if failed_count:
             raise RuntimeError(f"Không thể đánh giá {failed_count} hồ sơ. Vui lòng kiểm tra kết nối AI và thử lại.")
         # Use the same operation id: completion now guarantees ranking is ready.

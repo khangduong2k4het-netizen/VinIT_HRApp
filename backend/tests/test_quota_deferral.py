@@ -74,3 +74,44 @@ def test_message_never_promises_a_score_it_cannot_deliver(attempt):
     assert "phút" in text or "giờ" in text
     assert qd.exhausted_message() in {qd.exhausted_message()}
     assert "quota" in qd.exhausted_message().lower()
+
+
+# ---------------------------------------------------------------------------
+# Hết quota phải làm OPERATION chờ, không chỉ các assessment.
+#
+# Đo trên production 2026-12-02, lượt chấm lại đầu tiên sau khi deploy:
+#
+#     assessment_runs:  3 dòng, cả ba status = DEFERRED
+#     operations     :  1 dòng, status = COMPLETED, deferred_until = NULL
+#
+# Nghĩa là hồ sơ được đánh dấu "sẽ chấm lại" nhưng không có gì nhặt lại: hàng
+# đợi chỉ quét operation, và operation này đã xong. Hồ sơ nằm chờ vĩnh viễn —
+# đúng thứ mà cả module này tồn tại để tránh.
+#
+# Nguyên nhân: vòng lặp bên trong `_run_assessments` bắt lỗi quota cho TỪNG hồ
+# sơ (để một hồ sơ hỏng không kéo cả lượt), nên exception không bao giờ nổi lên
+# tới chỗ đánh operation. `_defer_operation` chỉ chạy khi có exception thoát ra.
+# ---------------------------------------------------------------------------
+
+
+def test_aggregate_error_is_recognised_as_deferrable():
+    """Lỗi tổng hợp cuối lượt phải mang mã mà `is_deferrable` nhận ra.
+
+    Không phải chi tiết trang trí: `is_deferrable` là cổng duy nhất quyết định
+    operation thành DEFERRED hay FAILED, và nó chỉ đọc thuộc tính `code`.
+    """
+    error = qd.QuotaDeferredError("3 hồ sơ chưa chấm được vì hết quota")
+    assert qd.is_deferrable(error)
+    assert qd.is_quota_error(error)
+
+
+def test_aggregate_error_is_not_a_config_error():
+    """Lỗi cấu hình thì không chờ — chờ bao lâu cũng không tự khỏi.
+
+    Hết quota là AUTH/tài khoản vẫn đúng, chỉ hết tiền; sửa bằng cách nạp thêm
+    hoặc đợi nhà cung cấp reset. Đây là ranh giới giữa "tự khỏi" và "cần người".
+    """
+    error = qd.QuotaDeferredError("hết quota")
+    assert not qd.is_deferrable(_Err("CONFIG_MISSING"))
+    assert not qd.is_deferrable(_Err("AUTH_FAILED"))
+    assert qd.is_deferrable(error)
