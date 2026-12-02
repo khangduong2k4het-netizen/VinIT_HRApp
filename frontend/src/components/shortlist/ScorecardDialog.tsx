@@ -1,5 +1,7 @@
 'use client';
 
+import { useToast } from '@/components/common/ToastProvider';
+
 import { useI18n } from '@/i18n/I18nProvider';
 import * as React from 'react';
 import {
@@ -52,7 +54,7 @@ export default function ScorecardDialog({ scorecardId, onClose, onChanged }: {
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const notify = useToast();
   const [reopenReason, setReopenReason] = useState('');
   const [reopenOpen, setReopenOpen] = useState(false);
 
@@ -60,7 +62,7 @@ export default function ScorecardDialog({ scorecardId, onClose, onChanged }: {
 
   const load = useCallback(async (id: string) => {
     try {
-      setLoading(true); setError(null); setNotice(null);
+      setLoading(true); setError(null);
       apply((await scorecardApi.get(id)).data);
     } catch (err: any) {
       setError(err.response?.data?.detail || t("Không thể tải scorecard"));
@@ -90,9 +92,9 @@ export default function ScorecardDialog({ scorecardId, onClose, onChanged }: {
   const act = async (action: () => Promise<{ data: Scorecard }>, message: string, fallback: string) => {
     if (busy) return false;
     try {
-      setBusy(true); setError(null); setNotice(null);
+      setBusy(true); setError(null);
       apply((await action()).data);
-      setNotice(t(message));
+      notify(t(message));
       onChanged?.();
       return true;
     } catch (err: any) {
@@ -157,7 +159,6 @@ export default function ScorecardDialog({ scorecardId, onClose, onChanged }: {
       </DialogTitle>
       <DialogContent dividers>
         {error && <Alert severity="error" sx={{ mb: 2 }}>{t(error)}</Alert>}
-        {notice && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setNotice(null)}>{notice}</Alert>}
         {loading || !card || !draft ? (
           <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>{loading ? <CircularProgress size={28} /> : null}</Box>
         ) : (
