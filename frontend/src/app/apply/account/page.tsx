@@ -18,7 +18,7 @@ const STATUS_COLOR: Record<ApplicationStatus, 'warning' | 'success' | 'info'> = 
 const POLL_MS = 12000;
 
 export default function CandidateAccountPage() {
-  const { t } = useI18n();
+  const { t, dateLocale } = useI18n();
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [me, setMe] = useState<CandidateProfile | null>(null);
   const [apps, setApps] = useState<CandidateApplication[]>([]);
@@ -154,7 +154,7 @@ export default function CandidateAccountPage() {
           {waiting && <Typography variant="body2" sx={{ color: '#64748B', mb: 1 }}>{t('Hồ sơ đã được lưu an toàn và đang chờ xử lý. Trang tự cập nhật; bạn có thể đóng trang này.')}</Typography>}
           {apps.map((a, i) => (
             <Stack key={`${a.code}-${i}`} direction="row" spacing={1.5} alignItems="center" sx={{ py: 0.75 }}>
-              <Typography sx={{ flexGrow: 1 }}>{a.title} ({a.code}) · {new Date(a.submitted_at).toLocaleDateString()}</Typography>
+              <Typography sx={{ flexGrow: 1 }}>{a.title} ({a.code}) · {new Date(a.submitted_at).toLocaleDateString(dateLocale)}</Typography>
               <Chip size="small" color={STATUS_COLOR[a.status] || 'warning'} label={statusLabel(a.status)} />
             </Stack>
           ))}
