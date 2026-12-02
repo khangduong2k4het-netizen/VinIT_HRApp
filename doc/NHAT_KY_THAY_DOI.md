@@ -9,6 +9,62 @@ nhánh đang làm, (3) push lên nhánh đó. Nhánh chung duy nhất của dự
 `freebuff/1434fda45407dc1a68600843` (nhánh `feature/ux-finish-application` đã được
 bỏ; nội dung của nó nằm trọn trong nhánh chung).
 
+## 2026-12-02 — Hồ sơ đã có kết luận thì không chờ HR; trích dẫn thật thắng từ khoá hẹp
+
+Tiếp hai việc sau khi sửa cờ `requires_verification`.
+
+**1. Hồ sơ đã biết TRƯỢT không còn nằm trong hàng đợi "chờ xác minh".**
+
+`POSSIBLE_MISMATCH` nghĩa là máy đã kết luận: có ít nhất một tiêu chí bắt buộc bị
+trượt, kèm trích dẫn. Không còn câu hỏi "hồ sơ này có đạt không" để trả lời, nên
+những tiêu chí khác chưa đọc ra không biến nó thành việc chờ người. Đo trên
+production: 8 hồ sơ ở trạng thái này vẫn mang 9 dòng "cần HR xác minh".
+
+Vẫn giữ hàng đợi riêng `POSSIBLE_MISMATCH` — hồ sơ không biến mất khỏi dashboard,
+chỉ không còn nằm ở hàng đợi "chờ xác minh". Hai câu hỏi khác nhau.
+
+**2. Trích dẫn có thật trong CV thắng danh sách từ khoá hẹp.**
+
+Tìm ra một lỗi nặng hơn cả việc đẩy việc sang HR: khi không một từ khoá nào của
+tiêu chí khớp, `absent_criteria` đánh luôn `NO_MATCH`. Ca thật (hồ sơ Andrei):
+
+```
+tiêu chí Testing  terms: ["unit test","integration test","pytest","code review","collaboration"]
+CV                "Wrote JUnit tests for the business layer, raising module coverage from 30% to 65%"
+```
+
+Không từ khoá nào khớp, nên ứng viên **bị đánh trượt** — trong khi chính mô hình
+đã trích đúng câu chứng minh điều ngược lại. Danh sách từ khoá hẹp đã trở thành
+một quyết định tuyển dụng sai.
+
+Sửa ở hai chỗ, cùng một nguyên tắc: **kiểm trích dẫn với toàn văn CV là phép đo,
+không phải niềm tin.** Trích dẫn bịa đã bị `evidence_unverifiable` chặn từ trước
+ở `processor.py`, nên không bao giờ tới được đây.
+
+- `_contradictions`: nếu không từ khoá nào khớp, vẫn xét trích dẫn của chính
+  finding. Trùng thì tiêu chí được chấm lại thay vì đẩy sang HR.
+- `absent_criteria`: nếu trích dẫn có thật trong CV thì **không** kết luận
+  `NO_MATCH`. Vẫn giữ `UNCLEAR` để HR đọc, không tự nâng thành MATCH.
+
+**Ngưỡng không đổi.** `_CONFIDENT_BANDS` và `_CONFIDENT_STRENGTH` giữ nguyên.
+Thay đổi nới đúng một điều kiện: bằng chứng *đã được xác minh trong CV* cũng đủ,
+không chỉ từ khoá.
+
+**Kiểm thử.** `pytest backend/tests` → **1004 passed, 221 skipped** (+6 test).
+`ruff --select F,B023,PLR0124,PLW0602` → sạch. Hai test mới đã kiểm ngược bằng
+cách khôi phục bản cũ: `test_a_known_failure_is_not_a_verification_task` và
+`test_a_verified_quote_stops_the_candidate_from_being_failed` đều đỏ.
+
+**Đã thử và BỎ: cảnh báo tiêu chí ghép.** Định thêm hàm phát hiện tiêu chí gói
+nhiều yêu cầu ("SQL … including handling transactions and validating data") để
+cảnh báo HR tách rubric. Viết hai bản heuristic và cả hai đều sai: bản đầu báo
+nhầm Docker/Python (chữ "including" chỉ là ví dụ phụ), bản sau bỏ sót Testing và
+vẫn báo nhầm. Một cảnh báo luôn bật thì không ai đọc, nên đã xoá thay vì giao
+một thứ ồn ào. Việc tách rubric vẫn là việc của người, làm trong màn sửa tiêu chí.
+
+**Chưa kiểm.** Chưa chấm lại CV thật để xác nhận số dòng "cần HR" giảm đúng như
+tính toán — các con số trên là tính lại từ dữ liệu đã có theo luật mới.
+
 ## 2026-12-02 — "Cần HR xác minh" chỉ còn là việc thật
 
 **Vấn đề.** Chạy lại 3 CV: hai hồ sơ vẫn ra `NEEDS_HR_VERIFICATION` /

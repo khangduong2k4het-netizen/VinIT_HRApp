@@ -659,3 +659,45 @@ def test_cv_unreadable_work_item_links_to_the_queue_and_names_reprocess():
     assert _queue_from_search(item["target"]["search"]) == "CV_UNREADABLE"
     assert _queue_from_search(item["target"]["search"]) in RANKING_QUEUE_CODES
     assert item["needs_reprocess"] is True
+
+
+def test_a_known_failure_is_not_a_verification_task():
+    """Hồ sơ máy ĐÃ kết luận trượt must-have thì không còn là "chờ xác minh".
+
+    Đo trên production 2026-12-02: 8 hồ sơ POSSIBLE_MISMATCH vẫn mang 9 dòng
+    "cần HR xác minh". Câu hỏi "hồ sơ này có đạt không" đã có câu trả lời kèm
+    trích dẫn, nên những tiêu chí khác chưa đọc ra không biến nó thành việc chờ
+    người. Nó vẫn ở hàng đợi riêng của POSSIBLE_MISMATCH — không biến mất.
+    """
+    counts = summarize_applications([{
+        "application_status": "NEW",
+        "processing": False,
+        "needs_review": False,
+        "duplicate": False,
+        "matching_status": "POSSIBLE_MISMATCH",
+        "evidence_coverage": 0.54,
+        "pending_reviews": 3,
+        "reviewed_criteria": 0,
+    }])
+    assert counts["needs_verification"] == 0, "biết trượt rồi thì không phải đọc lại"
+    assert counts["possible_mismatch"] == 1, "vẫn phải hiện ở đúng hàng đợi của nó"
+    assert counts["assessed"] == 1, "không được biến mất khỏi dashboard"
+
+
+def test_an_undecided_application_still_waits_for_a_human():
+    """Bất biến phải giữ: chưa có must-have nào trượt thì vẫn cần người đọc.
+
+    Nếu thay đổi trên lấn sang ca này, một hồ sơ chưa ai đánh giá sẽ được coi là
+    xong và ứng viên bị bỏ qua mà không ai từng nhìn.
+    """
+    counts = summarize_applications([{
+        "application_status": "NEW",
+        "processing": False,
+        "needs_review": False,
+        "duplicate": False,
+        "matching_status": "NEEDS_HR_VERIFICATION",
+        "evidence_coverage": 0.47,
+        "pending_reviews": 3,
+        "reviewed_criteria": 0,
+    }])
+    assert counts["needs_verification"] == 1

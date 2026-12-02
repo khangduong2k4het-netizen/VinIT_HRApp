@@ -187,6 +187,24 @@ def _contradictions(
             if not variants:
                 continue
             confirmed = any(_appears_in(normalized_cv, variant) for variant in variants)
+            # Từ khoá của rubric chỉ là MỘT cách chứng minh từ khoá có trong CV.
+            # Nó không phải cách duy nhất, và khi nó trượt thì không có nghĩa là
+            # bằng chứng không có.
+            #
+            # Ca thật (production 2026-12-02, hồ sơ Andrei): tiêu chí Testing có
+            # terms ["unit test","integration test","pytest","code review",
+            # "collaboration"], còn CV ghi "Wrote JUnit tests ... raising module
+            # coverage from 30% to 65%". Không từ khoá nào khớp, nên tiêu chí
+            # rơi vào hàng đợi HR — trong khi chính mô hình đã trích đúng câu đó
+            # làm bằng chứng.
+            #
+            # Ở đây ta vẫn không tin lời mô hình: ta kiểm trích dẫn của nó có
+            # thật trong toàn văn CV hay không. Đó là phép đo, không phải niềm
+            # tin. Trích dẫn bịa thì `evidence_unverifiable` đã chặn từ trước và
+            # không bao giờ tới được đây.
+            if not confirmed:
+                quote = str((finding.get("evidence") or {}).get("verbatim_quote") or "").strip()
+                confirmed = bool(quote) and _appears_in(normalized_cv, normalize_text(quote))
         else:
             # Không có spec: vẫn kiểm được nếu chính lý do có trích dẫn nguyên văn
             # nằm trong CV. Không có trích dẫn thì không kết luận.
@@ -295,6 +313,23 @@ def absent_criteria(
         if any(_appears_in(normalized_cv, variant) for variant in variants):
             # Bằng chứng CÓ trong CV. Mô hình không thấy (có thể vì chunk bị
             # cắt) — đó đúng là việc của HR, không phải chỗ để máy tự quyết.
+            continue
+        # Chưa thấy từ khoá nào — nhưng đó chỉ là MỘT cách chứng minh vắng mặt,
+        # và nó không mạnh hơn một trích dẫn có thật trong CV.
+        #
+        # Ca thật (production, hồ sơ Andrei): tiêu chí Testing có terms
+        # ["unit test","integration test","pytest","code review","collaboration"],
+        # CV ghi "Wrote JUnit tests ... raising module coverage from 30% to 65%".
+        # Không từ khoá nào khớp, nên bản trước đánh NO_MATCH — ĐÁNH TRƯỢT ứng
+        # viên — trong khi chính mô hình đã trích đúng câu chứng minh điều ngược
+        # lại. Đây là lỗi nặng hơn việc đẩy sang HR: nó biến "từ khoá của rubric
+        # không đủ rộng" thành một quyết định tuyển dụng sai.
+        #
+        # Trích dẫn đã được đối chiếu với toàn văn CV ở `processor.py` (bịa thì
+        # `evidence_unverifiable` chặn từ trước), nên đây là phép đo. Trùng thì
+        # để HR đọc, không tự kết luận theo hướng nào.
+        quote = str((finding.get("evidence") or {}).get("verbatim_quote") or "").strip()
+        if quote and _appears_in(normalized_cv, normalize_text(quote)):
             continue
 
         decided[criterion_id] = {

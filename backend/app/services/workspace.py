@@ -161,6 +161,19 @@ def _needs_verification(app: Mapping[str, Any]) -> bool:
     # không có gì để đọc, và không có cách nào đóng mục đó lại.
     if matching_status == "CV_UNREADABLE":
         return False
+    # POSSIBLE_MISMATCH nghĩa là máy ĐÃ kết luận: có ít nhất một tiêu chí bắt
+    # buộc bị trượt, kèm trích dẫn. Không còn câu hỏi "hồ sơ này có đạt không"
+    # để trả lời nữa, nên những tiêu chí khác chưa đọc ra không biến nó thành
+    # việc chờ xác minh.
+    #
+    # Đo trên production 2026-12-02: 8 hồ sơ ở trạng thái này vẫn mang 9 dòng
+    # "cần HR xác minh". Đó là đọc thêm để xác nhận một kết luận đã xong.
+    #
+    # Vẫn giữ hàng đợi riêng `POSSIBLE_MISMATCH` cho những hồ sơ này — chúng
+    # không biến mất khỏi dashboard, chỉ không còn nằm ở hàng đợi "chờ xác
+    # minh" nữa. Hai câu hỏi khác nhau, hai hàng đợi khác nhau.
+    if matching_status == "POSSIBLE_MISMATCH":
+        return False
     coverage = app.get("evidence_coverage")
     try:
         coverage_value = float(coverage) if coverage is not None else None

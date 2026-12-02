@@ -28,6 +28,15 @@ CV = (
     "Worked on payment systems and data pipelines for a retail platform."
 )
 
+#: CV thật của ca 2026-12-02: bằng chứng kiểm thử có, nhưng viết bằng "JUnit" —
+#: một từ KHÔNG nằm trong `terms` của tiêu chí Testing. Dùng để phân biệt "từ
+#: khoá rubric không khớp" với "bằng chứng không có".
+CV_JUNIT = (
+    "Andrei Popescu. Java backend engineer. "
+    "Wrote JUnit tests for the business layer, raising module coverage from 30% to 65%. "
+    "Produced revenue and stock reports for 32 stores using SQL and Power BI."
+)
+
 
 def test_absence_turns_unclear_into_no_match():
     """Docker không xuất hiện ở đâu trong CV -> NO_MATCH, không còn việc cho HR."""
@@ -277,3 +286,76 @@ def test_model_doubting_itself_is_not_flagged():
     finding = _contradicting(reasoning="Evidence is ambiguous and unclear.")
     updated, _ = apply_absence_rule([finding], specs, CV)
     assert "requires_retry" not in updated[0]
+
+
+def test_a_verified_quote_confirms_evidence_even_when_no_keyword_matches():
+    """Ca thật 2026-12-02 (hồ sơ Andrei): từ khoá rubric KHÔNG khớp nhưng bằng chứng CÓ.
+
+    Tiêu chí Testing có terms ["unit test","integration test","pytest","code review",
+    "collaboration"], còn CV ghi "Wrote JUnit tests ... raising module coverage from
+    30% to 65%". Không từ khoá nào khớp, nên tiêu chí rơi vào hàng đợi HR — trong
+    khi chính mô hình đã trích đúng câu đó.
+
+    Từ khoá rubric chỉ là MỘT cách chứng minh; trích dẫn của mô hình đã được đối
+    chiếu với toàn văn CV là cách thứ hai, và nó cũng là phép đo chứ không phải
+    niềm tin.
+    """
+    specs = {"c1": _spec("SKILL", "unit test", "integration test", "pytest")}
+    finding = _contradicting(
+        reasoning="Unit testing is explicitly evidenced (JUnit tests with a stated coverage improvement).",
+        quote="Wrote JUnit tests for the business layer, raising module coverage from 30% to 65%",
+    )
+    updated, changed = apply_absence_rule([finding], specs, CV_JUNIT)
+    assert updated[0]["requires_retry"] is True, "phải được chấm lại thay vì đẩy sang HR"
+    assert changed and changed[0]["criterion_id"] == "c1"
+
+
+def test_a_quote_that_is_not_in_the_cv_does_not_count_as_evidence():
+    """Ngược lại: trích dẫn KHÔNG có trong CV thì không chứng minh được gì.
+
+    Không có bước này thì mở đường cho mô hình tự "cứu" mình bằng cách bịa một
+    câu rồi trích lại chính câu đó. Trích bịa + không từ khoá nào khớp = vắng
+    mặt thật, nên kết luận vẫn là NO_MATCH (không phải "chấm lại").
+    """
+    specs = {"c1": _spec("SKILL", "unit test", "pytest")}
+    finding = _contradicting(
+        reasoning="Unit testing is explicitly evidenced.",
+        quote="Wrote 500 pytest suites covering the entire platform",
+    )
+    updated, changed = apply_absence_rule([finding], specs, CV_JUNIT)
+    assert updated[0].get("requires_retry") is not True, "trích bịa không được kích hoạt chấm lại"
+    assert changed and changed[0]["reason"] == "ABSENT_FROM_CV"
+
+
+def test_a_verified_quote_stops_the_candidate_from_being_failed():
+    """Lỗi nặng nhất mà thay đổi này sửa: từ khoá rubric hẹp làm TRƯỢT oan.
+
+    Trước đây "không từ khoá nào khớp" là đủ để máy đánh NO_MATCH. Với ca
+    JUnit, CV có bằng chứng kiểm thử rõ ràng và mô hình đã trích đúng câu đó,
+    nhưng từ khoá rubric không có chữ "JUnit" — nên ứng viên bị đánh trượt bởi
+    chính sự hẹp của danh sách từ khoá, chứ không phải bởi thiếu kinh nghiệm.
+    """
+    specs = {"c1": _spec("SKILL", "unit test", "pytest")}
+    finding = _contradicting(
+        reasoning="Unit testing is explicitly evidenced (JUnit tests).",
+        quote="Wrote JUnit tests for the business layer, raising module coverage from 30% to 65%",
+    )
+    updated, changed = apply_absence_rule([finding], specs, CV_JUNIT)
+    assert all(item.get("reason") != "ABSENT_FROM_CV" for item in changed)
+    assert updated[0]["outcome"] == "UNCLEAR", "không tự nâng thành MATCH, để HR đọc"
+
+
+def test_absent_reasoning_still_wins_over_a_matching_quote():
+    """Lý do nói rõ là THIẾU thì không được "cứu", kể cả khi có trích dẫn khớp.
+
+    Đây là bất biến của `reasoning_claims_evidence_present`: thà bỏ sót một ca
+    còn hơn kéo một tiêu chí mà mô hình đã nói rõ là thiếu.
+    """
+    specs = {"c1": _spec("SKILL", "unit test", "pytest")}
+    finding = _contradicting(
+        reasoning="There is no evidence of unit testing or collaboration in the CV.",
+        quote="Wrote JUnit tests for the business layer, raising module coverage from 30% to 65%",
+    )
+    updated, changed = apply_absence_rule([finding], specs, CV_JUNIT)
+    assert updated[0].get("requires_retry") is not True
+    assert not changed
