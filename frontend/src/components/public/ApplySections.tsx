@@ -160,7 +160,7 @@ export function ApplyFaq() {
   ];
   return (
     <Box component="section" id="cau-hoi" sx={{ py: { xs: 4, md: 6 }, bgcolor: '#FFFFFF', borderTop: '1px solid #E5EAF0', scrollMarginTop: 76 }}>
-      <Container maxWidth="md">
+      <Container maxWidth="lg">
         <Typography component="h2" sx={{ fontSize: { xs: 22, md: 26 }, fontWeight: 700, color: NAVY, mb: 2.5 }}>{t('Câu hỏi thường gặp')}</Typography>
         <Stack spacing={1.25}>
           {items.map(item => (
