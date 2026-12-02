@@ -2192,5 +2192,15 @@
   "Tổng lượt": "Total calls",
   "Lỗi quota gần nhất": "Last quota error",
   "Không route nào báo hết quota trong khoảng này.": "No route reported being out of quota in this window.",
-  "Quota AI": "AI quota"
+  "Quota AI": "AI quota",
+  "LLM chính": "Main LLM",
+  "LLM phụ": "Auxiliary LLMs",
+  "LLM chính xử lý trích xuất và đối chiếu hồ sơ. Mọi nhà cung cấp chỉ dùng giao thức OpenAI-compatible /chat/completions với Bearer; Azure riêng cần gateway tương thích. Chính sách mạng và ALLOW_EXTERNAL_API chỉ đổi được ở môi trường backend.": "The main LLM extracts and matches profiles. Every provider uses only the OpenAI-compatible /chat/completions protocol with Bearer; native Azure needs a compatible gateway. Network policy and ALLOW_EXTERNAL_API can only be changed in the backend environment.",
+  "Chuỗi LLM đang chạy": "Running LLM chain",
+  "Khai báo LLM chính": "Main LLM declaration",
+  "Kết nối nhà cung cấp": "Provider connection",
+  "Giá token (USD / 1 triệu token)": "Token pricing (USD per 1M tokens)",
+  "Dự phòng & phê duyệt": "Fallbacks and approval",
+  "Lưu ý vận hành": "Operational notes",
+  "Model phụ không nằm trong chuỗi LLM chính. BGE lo tìm kiếm ngữ nghĩa và reranker sắp lại bằng chứng; LTR xếp hạng ứng viên. Mỗi phần bật/tắt độc lập và không thay đổi model chính.": "Auxiliary models are outside the main LLM chain. BGE handles semantic search and the reranker reorders evidence; LTR ranks candidates. Each part is switched on or off independently and never changes the main model."
 }
