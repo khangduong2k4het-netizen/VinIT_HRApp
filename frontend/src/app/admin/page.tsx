@@ -317,9 +317,11 @@ export default function AdminPage() {
           {!allowed && <Alert severity="warning" sx={{ mb: 2 }}>{t("Cấu hình hiện tại chưa hợp lệ theo chính sách của tiến trình này. Kiểm tra danh sách cho phép và kết nối trước khi dùng AI.")}</Alert>}
           {!isCompatible && options.endpoints.length === 0 && <Alert severity="warning" sx={{ mb: 2 }}>{t("Chưa có endpoint được phép. Quản trị viên hệ thống cần cấu hình môi trường trước.")}</Alert>}
           <Card id="llm-editor" variant="outlined"><CardContent sx={{ p: 3 }}>
-            <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mb: 2 }}>
-              <Typography variant="caption" color="text.secondary" sx={{ alignSelf: 'center' }}>{t("Mẫu nhanh (chỉ điền Base URL)")}:</Typography>
-              {[['OpenAI', 'https://api.openai.com/v1'], ['OpenRouter', 'https://openrouter.ai/api/v1'], ['Groq', 'https://api.groq.com/openai/v1']].map(([name, base]) => <Button key={name} size="small" variant="outlined" onClick={() => { setProvider('compatible'); setProviderName(name); setCustomBaseUrl(base); setCustomModel(''); setApiKey(''); setEditingConfig(null); setTestResult(null); }}>{name}</Button>)}
+            <Box sx={{ mb: 2 }}>
+              <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>{t("Mẫu nhanh (chỉ điền Base URL)")}:</Typography>
+              <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                {[['OpenAI', 'https://api.openai.com/v1'], ['OpenRouter', 'https://openrouter.ai/api/v1'], ['Groq', 'https://api.groq.com/openai/v1']].map(([name, base]) => <Button key={name} size="small" variant="outlined" onClick={() => { setProvider('compatible'); setProviderName(name); setCustomBaseUrl(base); setCustomModel(''); setApiKey(''); setEditingConfig(null); setTestResult(null); }}>{name}</Button>)}
+              </Box>
             </Box>
             <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2, p: 2, mb: 2 }}>
               <Typography variant="subtitle1" fontWeight={700} sx={{ mb: 1.5 }}>{t("Kết nối nhà cung cấp")}</Typography>
@@ -369,10 +371,12 @@ export default function AdminPage() {
               {fallbackIds.map((id, index) => {
                 const route = versions.find(item => item.config_id === id);
                 return <Box key={id} sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mt: 1 }}>
-                  <Typography sx={{ flex: 1, minWidth: 180 }}>{index + 1}. {route ? `${route.provider_name || route.provider} · ${route.model_name}` : id}</Typography>
-                  <Button size="small" disabled={saving || index === 0} onClick={() => { setFallbackIds(moveRoute(fallbackIds, index, -1)); setFallbackApproved(false); }} aria-label={`${t("Đưa lên")} ${index + 1}`}>{t("Lên")}</Button>
-                  <Button size="small" disabled={saving || index === fallbackIds.length - 1} onClick={() => { setFallbackIds(moveRoute(fallbackIds, index, 1)); setFallbackApproved(false); }} aria-label={`${t("Đưa xuống")} ${index + 1}`}>{t("Xuống")}</Button>
-                  <Button size="small" disabled={saving} onClick={() => { setFallbackIds(fallbackIds.filter(item => item !== id)); setFallbackApproved(false); }}>{t("Xóa")}</Button>
+                  <Typography sx={{ flex: '1 1 240px', minWidth: 0, overflowWrap: 'anywhere' }}>{index + 1}. {route ? `${route.provider_name || route.provider} · ${route.model_name}` : id}</Typography>
+                  <Box sx={{ display: 'flex', gap: 0.5, flexShrink: 0 }}>
+                    <Button size="small" disabled={saving || index === 0} onClick={() => { setFallbackIds(moveRoute(fallbackIds, index, -1)); setFallbackApproved(false); }} aria-label={`${t("Đưa lên")} ${index + 1}`}>{t("Lên")}</Button>
+                    <Button size="small" disabled={saving || index === fallbackIds.length - 1} onClick={() => { setFallbackIds(moveRoute(fallbackIds, index, 1)); setFallbackApproved(false); }} aria-label={`${t("Đưa xuống")} ${index + 1}`}>{t("Xuống")}</Button>
+                    <Button size="small" disabled={saving} onClick={() => { setFallbackIds(fallbackIds.filter(item => item !== id)); setFallbackApproved(false); }}>{t("Xóa")}</Button>
+                  </Box>
                 </Box>;
               })}
               <FormControl fullWidth size="small" sx={{ mt: 2 }} disabled={saving || fallbackIds.length >= 3}>
@@ -405,9 +409,15 @@ export default function AdminPage() {
           </CardContent></Card>
           {versions.length > 0 && <Card variant="outlined" sx={{ mt: 3 }}><CardContent sx={{ p: 3 }}>
             <Typography variant="h4" sx={{ mb: 2 }}>{t("Lịch sử phiên bản")}</Typography>
-            {versions.map(version => <Box key={version.config_id} sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap', py: 1 }}>
-              <Box><Typography variant="body2" fontWeight={600}>{version.provider_name ? `${version.provider_name} · ` : ''}{version.model_name} · {t(version.status === "ACTIVE" ? "Đang hoạt động cấu hình" : version.status === "DRAFT" ? "Bản nháp cấu hình" : "Đã tắt cấu hình")}</Typography><Typography variant="caption" color="text.secondary" sx={{ wordBreak: 'break-all' }}>{version.api_base || t("Không có endpoint")} · {new Date(version.created_at).toLocaleString(dateLocale)} · {version.api_key_configured ? `${t("Đã lưu API key")} ${version.api_key_hint || ''}`.trim() : t("Chưa lưu API key")}</Typography></Box>
-              <Box><Button size="small" disabled={saving} onClick={() => editLlm(version)}>{t("Tạo phiên bản từ thẻ này")}</Button>{version.status !== 'ACTIVE' && <Button size="small" disabled={saving} onClick={() => activate(version.config_id)}>{t("Kích hoạt")}</Button>}</Box>
+            {versions.map(version => <Box key={version.config_id} sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap', py: 1 }}>
+              <Box sx={{ minWidth: 0 }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                  <Typography variant="body2" fontWeight={600} sx={{ flex: '1 1 240px', minWidth: 0, overflowWrap: 'anywhere' }}>{version.provider_name ? `${version.provider_name} · ` : ''}{version.model_name}</Typography>
+                  <Chip size="small" variant="outlined" sx={{ flexShrink: 0 }} color={version.status === 'ACTIVE' ? 'primary' : 'default'} label={t(version.status === "ACTIVE" ? "Đang hoạt động cấu hình" : version.status === "DRAFT" ? "Bản nháp cấu hình" : "Đã tắt cấu hình")} />
+                </Box>
+                <Typography variant="caption" color="text.secondary" sx={{ wordBreak: 'break-all' }}>{version.api_base || t("Không có endpoint")} · {new Date(version.created_at).toLocaleString(dateLocale)} · {version.api_key_configured ? `${t("Đã lưu API key")} ${version.api_key_hint || ''}`.trim() : t("Chưa lưu API key")}</Typography>
+              </Box>
+              <Box sx={{ display: 'flex', gap: 0.5, flexShrink: 0 }}><Button size="small" disabled={saving} onClick={() => editLlm(version)}>{t("Tạo phiên bản từ thẻ này")}</Button>{version.status !== 'ACTIVE' && <Button size="small" disabled={saving} onClick={() => activate(version.config_id)}>{t("Kích hoạt")}</Button>}</Box>
             </Box>)}
           </CardContent></Card>}
           </Grid>
@@ -454,10 +464,12 @@ export default function AdminPage() {
               {bgeRouteIds.map((id, index) => {
                 const route = auxDrafts.find(item => item.config_id === id);
                 return <Box key={id} sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mt: 1 }}>
-                  <Typography sx={{ flex: 1, minWidth: 180 }}>{index + 1}. {route ? `${route.config.provider_name} · ${route.config.model_name}` : id}</Typography>
-                  <Button size="small" disabled={saving || index === 0} onClick={() => { setBgeRouteIds(moveRoute(bgeRouteIds, index, -1)); setBgeApproved(false); }} aria-label={`${t("Đưa lên")} ${index + 1}`}>{t("Lên")}</Button>
-                  <Button size="small" disabled={saving || index === bgeRouteIds.length - 1} onClick={() => { setBgeRouteIds(moveRoute(bgeRouteIds, index, 1)); setBgeApproved(false); }} aria-label={`${t("Đưa xuống")} ${index + 1}`}>{t("Xuống")}</Button>
-                  <Button size="small" disabled={saving} onClick={() => { setBgeRouteIds(bgeRouteIds.filter(item => item !== id)); setBgeApproved(false); }}>{t("Xóa")}</Button>
+                  <Typography sx={{ flex: '1 1 240px', minWidth: 0, overflowWrap: 'anywhere' }}>{index + 1}. {route ? `${route.config.provider_name} · ${route.config.model_name}` : id}</Typography>
+                  <Box sx={{ display: 'flex', gap: 0.5, flexShrink: 0 }}>
+                    <Button size="small" disabled={saving || index === 0} onClick={() => { setBgeRouteIds(moveRoute(bgeRouteIds, index, -1)); setBgeApproved(false); }} aria-label={`${t("Đưa lên")} ${index + 1}`}>{t("Lên")}</Button>
+                    <Button size="small" disabled={saving || index === bgeRouteIds.length - 1} onClick={() => { setBgeRouteIds(moveRoute(bgeRouteIds, index, 1)); setBgeApproved(false); }} aria-label={`${t("Đưa xuống")} ${index + 1}`}>{t("Xuống")}</Button>
+                    <Button size="small" disabled={saving} onClick={() => { setBgeRouteIds(bgeRouteIds.filter(item => item !== id)); setBgeApproved(false); }}>{t("Xóa")}</Button>
+                  </Box>
                 </Box>;
               })}
               <FormControl fullWidth size="small" sx={{ mt: 2 }} disabled={saving || bgeRouteIds.length >= 4}>

@@ -30,9 +30,24 @@ quét qua toàn bộ trang.
 **Đã chạy.** `npm run type-check` sạch; `npx eslint src/app/admin/page.tsx` sạch;
 `npm run test:i18n` 6/6; `npm run test:unit` 277/277.
 
-**Chưa kiểm.** Chưa mở trang trên trình duyệt (màn Admin cần đăng nhập và backend), nên bố cục
-thực tế, độ xuống dòng của nhãn dài và hành vi gấp/mở mục "Lưu ý vận hành" chưa được nhìn tận mắt.
-Không thêm test UI mới vì thay đổi thuần bố cục; các test hiện có không tham chiếu tên tab cũ.
+**Đã xem trên trình duyệt** (1440 px và 390 px; API giả lập qua chặn request, dữ liệu có tên
+nhà cung cấp/model dài để thử xuống dòng). Ba chỗ lệch đã sửa:
+- Dòng dự phòng bị tách nút: "Lên" nằm cuối dòng chữ còn "Xuống/Xoá" rơi xuống dòng dưới. Gom ba
+  nút vào một khối không co, cho phần chữ `flex: 1 1 240px` + `overflowWrap: anywhere` — nay cả cụm
+  nút xuống dòng cùng nhau, cả ở LLM chính và route BGE.
+- "Mẫu nhanh" để nhãn chung dòng với nút nên chỉ một nút nằm lại dòng đầu. Tách nhãn thành dòng
+  riêng, ba nút nằm chung một hàng.
+- Lịch sử phiên bản gộp trạng thái vào chuỗi dài "provider · model · trạng thái" nên câu bị bẻ giữa
+  từ. Trạng thái thành chip riêng bên phải, phần tên provider/model tự xuống dòng trong phần còn lại.
+
+Đo bằng `getBoundingClientRect`: sáu ô trong "Kết nối nhà cung cấp" thẳng hàng theo cặp (cùng `y`),
+ô phải nhất cách mép khung 16 px — không tràn; chip số "1"/"2" cách tiêu đề đúng 8 px ở 390 px.
+Ảnh chụp toàn trang ở chế độ preview bị lệch do ghép khung hình, nên kết luận dựa trên ảnh viewport
+và số đo DOM, không dựa trên ảnh full-page.
+
+**Chưa kiểm.** Chưa bấm Lưu/Kích hoạt thật vì API là giả lập; chưa thử bàn phím, trình đọc màn hình
+hay trình duyệt khác. Không thêm test UI mới vì thay đổi thuần bố cục; test hiện có không tham chiếu
+tên tab cũ.
 
 ## 2026-12-01 (6) — Tách tab Tiếp nhận CV, gọn menu, thu gọn được thanh trái
 
