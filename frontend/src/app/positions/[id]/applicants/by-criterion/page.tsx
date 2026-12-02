@@ -18,6 +18,7 @@ import { useI18n } from '@/i18n/I18nProvider';
 
 import { readApplicationCapabilities } from '@/lib/applicationCapabilities';
 import { buildCriterionRows, countCriterionProgress, criterionRowState } from '@/lib/criterionQueue';
+import { pickVerdictTargets } from '@/lib/verdictTargets';
 import type { ApplicationWithAssessment, Criterion, CriterionResult, RankingItem } from '@/types';
 
 /**
@@ -71,6 +72,21 @@ export default function ReviewByCriterionPage() {
   const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
   const [bulkError, setBulkError] = useState<string | null>(null);
   const [bulkNotice, setBulkNotice] = useState<string | null>(null);
+  // "Kết luận lại cả loạt": ghi verdict của HR cho NHIỀU hồ sơ cùng lúc, trên
+  // cùng một tiêu chí. Khác "xác nhận tất cả" ở chỗ nó ĐỔI ĐIỂM — xác nhận chỉ
+  // nói "trích dẫn đúng", verdict nói "kết luận này sai, đúng phải là X".
+  //
+  // Vì sao cần: đo trên production 84 kết quả chấm, 0 verdict. Mỗi verdict phải
+  // mở hộp thoại của đúng một tiêu chí trong đúng một hồ sơ, nên với 7 tiêu chí
+  // × N hồ sơ thì không ai làm đủ để tạo ra nhãn huấn luyện. Đường hàng loạt này
+  // biến "duyệt một tiêu chí trên cả lô" thành một thao tác.
+  const [verdictAllOutcome, setVerdictAllOutcome] = useState<'MATCH' | 'NO_MATCH' | null>(null);
+  const [verdictAllOpen, setVerdictAllOpen] = useState(false);
+  const [verdictAllTargets, setVerdictAllTargets] = useState<{ applicationId: string; resultId: string; name: string }[]>([]);
+  const [verdictAllComment, setVerdictAllComment] = useState('');
+  const [verdictProgress, setVerdictProgress] = useState<{ done: number; total: number } | null>(null);
+  const [verdictError, setVerdictError] = useState<string | null>(null);
+  const verdictInFlight = useRef(false);
   // Cùng lý do với `reviewInFlight`: state `bulkProgress` chỉ đổi sau lần render
   // kế tiếp, nên hai cú bấm sát nhau đều thấy "chưa chạy" và cùng ghi N dòng.
   const bulkInFlight = useRef(false);
@@ -146,6 +162,21 @@ export default function ReviewByCriterionPage() {
   }, [details, criterionId]);
 
   const progress = useMemo(() => countCriterionProgress(rows, stateOf), [rows, stateOf]);
+
+  /**
+   * Có được ghi kết luận trên màn hình này không.
+   *
+   * Suy từ chính những hồ sơ đã tải, không từ một cờ riêng: quyền là thuộc tính
+   * của từng hồ sơ (người được share nhưng không thuộc HR thì xem được mà không
+   * kết luận được). Chỉ cần MỘT hồ sơ cho phép là hiện nút — những hồ sơ còn lại
+   * sẽ tự rơi khỏi danh sách mục tiêu ở `openVerdictAll`, vì hàm đó đòi có
+   * `result_id`. Nút hiện mà không ghi được là điều tệ hơn không có nút, nên
+   * điều kiện này phải rộng hơn "mọi hồ sơ đều cho phép".
+   */
+  const canReviewHere = useMemo(
+    () => Object.values(details).some(application => readApplicationCapabilities(application).reviewEvidence),
+    [details],
+  );
 
   // Những dòng mà "xác nhận tất cả" sẽ ghi: chỉ dòng **đang hiện**, đang chờ xác
   // minh và có `result_id`. Quyền xác minh đã nằm trong `stateOf`, nên dòng mà
@@ -252,6 +283,87 @@ export default function ReviewByCriterionPage() {
     }
   };
 
+  /**
+   * Mở hộp thoại kết luận lại cả loạt cho những dòng ĐANG HIỆN.
+   *
+   * Chỉ nhận dòng đã tải xong và có `result_id` — không có id thì không có gì
+   * để ghi verdict lên. Danh sách chốt tại lúc mở, để những gì HR nhìn thấy
+   * đúng là những gì sẽ ghi.
+   */
+  const openVerdictAll = (outcome: 'MATCH' | 'NO_MATCH') => {
+    // Luật chọn dòng nằm ở `pickVerdictTargets` để có test thật chạy trên CI —
+    // đây là chỗ quyết định ghi lên hồ sơ nào, sai ở đây là ghi nhầm hồ sơ thật.
+    const targets = pickVerdictTargets(
+      visibleRows,
+      applicationId => {
+        const application = details[applicationId];
+        return application ? lookupResult(application, criterionId) : undefined;
+      },
+      outcome,
+    );
+    if (targets.length === 0) return;
+    setVerdictAllOutcome(outcome);
+    setVerdictAllTargets(targets);
+    setVerdictAllComment('');
+    setVerdictError(null);
+    setVerdictAllOpen(true);
+  };
+
+  /**
+   * Ghi verdict hàng loạt, tuần tự.
+   *
+   * Vì sao tuần tự chứ không `Promise.all`: mỗi verdict là một transaction đọc
+   * kết luận máy, ghi nhãn người, rồi TÍNH LẠI điểm và xếp hạng của cả hồ sơ.
+   * Bắn song song nhiều verdict trên cùng một hồ sơ sẽ để hai lần tính lại
+   * chồng lên nhau, và lần ghi sau ghi đè lần trước bằng số liệu cũ.
+   *
+   * Lỗi giữa đường: những dòng trước đã ghi thật (append-only), nên chỉ giữ lại
+   * phần CHƯA xong. Bấm lại chỉ ghi phần còn thiếu, không ghi trùng.
+   */
+  const submitVerdictAll = async () => {
+    if (verdictInFlight.current || !verdictAllOutcome || verdictAllTargets.length === 0) return;
+    verdictInFlight.current = true;
+    const total = verdictAllTargets.length;
+    const decided = verdictAllOutcome;
+    const comment = verdictAllComment.trim() || undefined;
+    setVerdictError(null);
+    setVerdictProgress({ done: 0, total });
+    let done = 0;
+    try {
+      for (const target of verdictAllTargets) {
+        await assessmentsApi.submitCriterionVerdict(target.resultId, {
+          decided_outcome: decided,
+          ...(comment ? { comment } : {}),
+        });
+        done += 1;
+        setVerdictProgress({ done, total });
+      }
+      setVerdictAllOpen(false);
+      setVerdictAllTargets([]);
+      // Điểm đã đổi thì phải tải lại: hộp thoại đóng mà ô điểm vẫn là số cũ
+      // nghĩa là HR vừa quyết định trên một con số không còn đúng.
+      //
+      // Cách tải lại ở trang này là xoá bộ nhớ đệm của effect bên dưới (nó chỉ
+      // tải những hồ sơ chưa có trong `details`). Xoá `requested` là bắt buộc:
+      // thiếu nó, id đã nằm trong tập "đã yêu cầu" nên sẽ không bao giờ được
+      // tải lại, và màn hình giữ điểm cũ vĩnh viễn.
+      requested.current = new Set();
+      setDetails({});
+      setBulkNotice(t('Đã ghi kết luận cho {0} hồ sơ. Điểm và hạng đã được tính lại.', done));
+    } catch (err: any) {
+      setVerdictAllTargets(previous => previous.slice(done));
+      // Thông điệp của backend đã là câu người đọc được (ví dụ "cần nêu lý do
+      // khi hạ cấp"), nên hiện nguyên văn thay vì một câu chung chung.
+      setVerdictError(
+        err?.response?.data?.detail
+        || t('Đã ghi {0}/{1} hồ sơ; phần còn lại chưa ghi được.', done, total),
+      );
+    } finally {
+      verdictInFlight.current = false;
+      setVerdictProgress(null);
+    }
+  };
+
   // Mở hồ sơ từ đây không kèm hàng đợi. Hàng đợi "cần xác minh / ưu tiên duyệt"
   // không phải ngữ cảnh HR đang xem — họ đang duyệt theo một tiêu chí — nên mở
   // ra kèm hàng đợi đó chỉ làm bộ đếm "hồ sơ k/n" và prev/next trỏ sang những hồ
@@ -320,7 +432,42 @@ export default function ReviewByCriterionPage() {
               >
                 {t('Xác nhận tất cả dòng đang hiện')}
               </Button>
+              {/* Kết luận lại cả loạt — đường tạo nhãn huấn luyện.
+                  Khác "xác nhận" ở chỗ nó ĐỔI ĐIỂM: HR nói kết luận đúng phải
+                  là gì. Đo trên production 84 kết quả chấm, 0 verdict, vì mỗi
+                  verdict phải mở hộp thoại của một tiêu chí trong một hồ sơ. */}
+              {canReviewHere && (
+                <>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    color="success"
+                    data-testid="criterion-verdict-all-match"
+                    disabled={saving !== null || bulkProgress !== null || verdictProgress !== null}
+                    onClick={() => openVerdictAll('MATCH')}
+                  >
+                    {t('Cả loạt: đạt')}
+                  </Button>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    color="error"
+                    data-testid="criterion-verdict-all-no-match"
+                    disabled={saving !== null || bulkProgress !== null || verdictProgress !== null}
+                    onClick={() => openVerdictAll('NO_MATCH')}
+                  >
+                    {t('Cả loạt: không đạt')}
+                  </Button>
+                </>
+              )}
               {bulkProgress && <CircularProgress size={18} />}
+              {verdictProgress && (
+                <Chip
+                  size="small"
+                  data-testid="criterion-verdict-progress"
+                  label={t('Đang ghi {0}/{1}', verdictProgress.done, verdictProgress.total)}
+                />
+              )}
               <Typography variant="caption" color="text.secondary" data-testid="criterion-queue-count">
                 {t('Hiển thị {0}/{1} hồ sơ', visibleRows.length, rows.length)}
               </Typography>
@@ -351,7 +498,18 @@ export default function ReviewByCriterionPage() {
                   <Card key={row.applicationId} data-testid={`criterion-row-${row.applicationId}`} sx={{ border: pending ? '1px solid #FEDF89' : '1px solid #E4E7EC' }}>
                     <CardContent sx={{ py: 1.5, '&:last-child': { pb: 1.5 } }}>
                       <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap' }}>
-                        <Box sx={{ minWidth: 220 }}>
+                        <Box
+                          sx={{ minWidth: 220 }}
+                          // Kết luận hiện tại của máy, đặt trên DOM để đọc được
+                          // mà không phải suy từ nhãn tiếng Việt. Cặp
+                          // (`result_id`, outcome) chính là điều kiện mà
+                          // `openVerdictAll` dùng để chọn mục tiêu: dòng đã đúng
+                          // ý HR không phải việc để làm lại, và ghi nó chỉ tạo
+                          // thêm một dòng "đồng ý với máy" làm loãng đúng tập
+                          // nhãn dùng để đo chất lượng.
+                          data-outcome={lookupResult(details[row.applicationId], criterionId)?.outcome || ''}
+                          data-result-id={lookupResult(details[row.applicationId], criterionId)?.result_id || ''}
+                        >
                           <Typography variant="subtitle2" sx={{ color: '#0A2B57' }}>
                             {row.candidateName}
                             {row.rankNumber != null && <Typography component="span" variant="caption" color="text.secondary"> · #{row.rankNumber}</Typography>}
@@ -520,6 +678,81 @@ export default function ReviewByCriterionPage() {
             onClick={() => void submitConfirmAll()}
           >
             {t('Xác nhận {0} hồ sơ', confirmAllTargets.length)}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Kết luận lại cả loạt. Hộp thoại này KHÁC hộp thoại xác nhận ở trên về
+          hệ quả: xác nhận chỉ nói "trích dẫn đúng", còn cái này ĐỔI ĐIỂM của hồ
+          sơ. Vì vậy nó liệt kê đúng những hồ sơ sẽ bị đổi, hiện kết luận hiện
+          tại của máy, và bắt buộc HR thấy mình đang ghi đè lên cái gì. */}
+      <Dialog
+        open={verdictAllOpen}
+        onClose={() => { if (!verdictProgress) setVerdictAllOpen(false); }}
+        maxWidth="sm"
+        fullWidth
+        data-testid="criterion-verdict-all-dialog"
+      >
+        <DialogTitle sx={{ fontSize: 16 }}>
+          {verdictAllOutcome === 'MATCH'
+            ? t('Kết luận {0} hồ sơ là ĐẠT', verdictAllTargets.length)
+            : t('Kết luận {0} hồ sơ là KHÔNG ĐẠT', verdictAllTargets.length)}
+        </DialogTitle>
+        <DialogContent>
+          <DialogContentText sx={{ fontSize: 13, mb: 1 }}>
+            {t('Điểm và hạng của từng hồ sơ sẽ được tính lại ngay. Mỗi hồ sơ vẫn là một dòng riêng trong lịch sử, ghi tên người kết luận.')}
+          </DialogContentText>
+          <Box component="ul" sx={{ m: 0, pl: 2.5, maxHeight: 240, overflowY: 'auto' }} data-testid="criterion-verdict-all-list">
+            {verdictAllTargets.slice(0, 20).map(target => {
+              const result = details[target.applicationId]
+                ? lookupResult(details[target.applicationId], criterionId)
+                : undefined;
+              return (
+                <li key={target.applicationId}>
+                  <Typography variant="body2" data-testid={`criterion-verdict-all-item-${target.applicationId}`}>
+                    {target.name}
+                    {result?.outcome && (
+                      <Typography component="span" variant="caption" color="text.secondary">
+                        {' — '}{t('máy nói')} {OUTCOME_STYLES[result.outcome]?.label || result.outcome}
+                      </Typography>
+                    )}
+                  </Typography>
+                </li>
+              );
+            })}
+            {verdictAllTargets.length > 20 && (
+              <li>
+                <Typography variant="body2" color="text.secondary">
+                  {t('… và {0} hồ sơ khác', verdictAllTargets.length - 20)}
+                </Typography>
+              </li>
+            )}
+          </Box>
+          <TextField
+            fullWidth
+            multiline
+            minRows={2}
+            size="small"
+            sx={{ mt: 1.5 }}
+            label={t('Lý do (bắt buộc với tiêu chí bắt buộc khi đổi kết luận)')}
+            value={verdictAllComment}
+            onChange={event => setVerdictAllComment(event.target.value)}
+            inputProps={{ 'data-testid': 'criterion-verdict-all-comment', maxLength: 1000 }}
+          />
+          {verdictError && (
+            <Alert severity="error" sx={{ mt: 1.5 }} data-testid="criterion-verdict-all-error">{verdictError}</Alert>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setVerdictAllOpen(false)} disabled={Boolean(verdictProgress)}>{t('Hủy')}</Button>
+          <Button
+            variant="contained"
+            color={verdictAllOutcome === 'MATCH' ? 'success' : 'error'}
+            data-testid="criterion-verdict-all-submit"
+            disabled={verdictAllTargets.length === 0 || Boolean(verdictProgress)}
+            onClick={() => void submitVerdictAll()}
+          >
+            {t('Ghi kết luận cho {0} hồ sơ', verdictAllTargets.length)}
           </Button>
         </DialogActions>
       </Dialog>

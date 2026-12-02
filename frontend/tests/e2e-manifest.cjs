@@ -65,9 +65,11 @@ const GREEN = [
 ];
 
 /**
- * Đang đỏ. Mỗi dòng là một sự thật đã quan sát, không phải phỏng đoán: lý do ghi
- * theo lỗi thật của lần chạy. Sửa thì sửa **mã** (hoặc mock của fixture), rồi
- * chuyển file lên GREEN — đừng nới assertion cho vừa.
+ * Không được coi là đã kiểm: bài đang đỏ, hoặc **chưa từng chạy lần nào**. Mỗi
+ * dòng là một sự thật đã quan sát, không phải phỏng đoán — với bài chưa chạy thì
+ * sự thật đó chính là "chưa có kết quả". Sửa thì sửa **mã** (hoặc mock của
+ * fixture), chạy thấy xanh, rồi mới chuyển file lên GREEN — đừng nới assertion
+ * cho vừa, và đừng chuyển lên GREEN vì "chắc là chạy được".
  *
  * 6 bài từng nằm ở đây vì mock **riêng của từng bài** (không phải fixture dùng
  * chung) thiếu route mà khung trang gọi ở mọi trang đã đăng nhập:
@@ -76,6 +78,12 @@ const GREEN = [
  * assertion nào bị nới, và mỗi bài vẫn tự đỏ nếu route đó biến mất.
  */
 const RED = [
+  {
+    file: 'by-criterion-verdict-all.e2e.cjs',
+    why: 'chưa chạy lần nào: máy dựng bài này không có trình duyệt (`npx playwright install` bị chặn tải) '
+      + 'nên không có kết quả để tin. Luật chọn dòng đã có test thật ở `verdict-targets.test.cjs` (6/6), '
+      + 'nhưng đường bấm-và-ghi của UI thì chưa. Chạy tay rồi chuyển lên GREEN — đừng chuyển trước khi thấy xanh.',
+  },
 ];
 
 /** Không chạy được bằng mock: cần backend/demo/fixture thật. */

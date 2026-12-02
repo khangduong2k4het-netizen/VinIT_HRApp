@@ -415,6 +415,9 @@ function installMockApi(context, overrides = {}) {
   // A review recorded during the test must come back on the reload, otherwise the
   // test could pass on an optimistic UI that never actually persisted anything.
   const reviews = {};
+  // Verdict của HR theo result_id — khác `reviews` ở chỗ nó đổi kết luận (và do
+  // đó đổi điểm), nên chỉ giữ bản mới nhất chứ không phải lịch sử append-only.
+  const verdicts = {};
   const route = async r => {
     const url = new URL(r.request().url());
     const p = url.pathname;
@@ -479,6 +482,37 @@ function installMockApi(context, overrides = {}) {
       // Append-only, like the table: a second look is a new row.
       reviews[resultId] = [review, ...(reviews[resultId] || [])];
       return r.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify(review) });
+    }
+    // Verdict của HR: khác `/review` ở chỗ nó ĐỔI ĐIỂM của hồ sơ, và bảng thật
+    // bắt buộc nêu lý do khi hạ cấp hoặc khi đổi kết luận của tiêu chí MUST_HAVE.
+    // Mock giữ đúng ràng buộc đó — nếu nới ở đây thì đường ghi hàng loạt sẽ
+    // "xanh" trên một luật mà backend thật từ chối, và lỗi chỉ hiện ở production.
+    const verdictMatch = p.match(/^\/v1\/assessments\/results\/([^/]+)\/verdict$/);
+    if (verdictMatch && r.request().method() === 'POST') {
+      const body = JSON.parse(r.request().postData() || '{}');
+      const resultId = verdictMatch[1];
+      const criterion = CRITERIA.find(c => resultId.endsWith(c.result_id));
+      const machineOutcome = criterion?.outcome || 'UNCLEAR';
+      const direction = (
+        ['MATCH', 'STRONG_MATCH'].includes(machineOutcome)
+        && ['NO_MATCH', 'UNCLEAR'].includes(body.decided_outcome)
+      ) ? 'DOWNGRADE' : 'SAME';
+      const needsReason = direction === 'DOWNGRADE'
+        || (criterion?.category === 'MUST_HAVE' && body.decided_outcome !== machineOutcome);
+      if (needsReason && !(body.comment || '').trim()) {
+        return json({ detail: direction === 'DOWNGRADE'
+          ? 'Cần nêu lý do khi hạ cấp kết luận của một tiêu chí'
+          : 'Cần nêu lý do khi đổi kết luận của tiêu chí bắt buộc' }, 422);
+      }
+      verdicts[resultId] = {
+        verdict_id: `vd-${Object.keys(verdicts).length + 1}`,
+        result_id: resultId,
+        decided_outcome: body.decided_outcome,
+        machine_outcome: machineOutcome,
+        comment: body.comment || null,
+        created_at: '2026-12-02T04:10:00Z',
+      };
+      return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(verdicts[resultId]) });
     }
     if (p === '/v1/applications/app-2/status-events') return json(statusEvents);
     if (p === '/v1/applications/app-2/profile') return json(profile);

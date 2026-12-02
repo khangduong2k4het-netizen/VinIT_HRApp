@@ -2192,5 +2192,15 @@
   "Tổng lượt": "Total calls",
   "Lỗi quota gần nhất": "Last quota error",
   "Không route nào báo hết quota trong khoảng này.": "No route reported being out of quota in this window.",
-  "Quota AI": "AI quota"
+  "Quota AI": "AI quota",
+  "Cả loạt: đạt": "Bulk: meets",
+  "Cả loạt: không đạt": "Bulk: does not meet",
+  "Đang ghi {0}/{1}": "Recording {0}/{1}",
+  "Kết luận {0} hồ sơ là ĐẠT": "Set {0} applications to MEETS",
+  "Kết luận {0} hồ sơ là KHÔNG ĐẠT": "Set {0} applications to DOES NOT MEET",
+  "Điểm và hạng của từng hồ sơ sẽ được tính lại ngay. Mỗi hồ sơ vẫn là một dòng riêng trong lịch sử, ghi tên người kết luận.": "Each application's score and rank is recalculated immediately. Every application still gets its own history row recording who decided.",
+  "Lý do (bắt buộc với tiêu chí bắt buộc khi đổi kết luận)": "Reason (required for a must-have criterion when changing the verdict)",
+  "Ghi kết luận cho {0} hồ sơ": "Record a verdict for {0} applications",
+  "Đã ghi kết luận cho {0} hồ sơ. Điểm và hạng đã được tính lại.": "Recorded a verdict for {0} applications. Scores and ranks were recalculated.",
+  "Đã ghi {0}/{1} hồ sơ; phần còn lại chưa ghi được.": "Recorded {0} of {1} applications; the rest could not be saved."
 }
