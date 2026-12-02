@@ -2202,5 +2202,22 @@
   "Giá token (USD / 1 triệu token)": "Token pricing (USD per 1M tokens)",
   "Dự phòng & phê duyệt": "Fallbacks and approval",
   "Lưu ý vận hành": "Operational notes",
-  "Model phụ không nằm trong chuỗi LLM chính. BGE lo tìm kiếm ngữ nghĩa và reranker sắp lại bằng chứng; LTR xếp hạng ứng viên. Mỗi phần bật/tắt độc lập và không thay đổi model chính.": "Auxiliary models are outside the main LLM chain. BGE handles semantic search and the reranker reorders evidence; LTR ranks candidates. Each part is switched on or off independently and never changes the main model."
+  "Model phụ không nằm trong chuỗi LLM chính. BGE lo tìm kiếm ngữ nghĩa và reranker sắp lại bằng chứng; LTR xếp hạng ứng viên. Mỗi phần bật/tắt độc lập và không thay đổi model chính.": "Auxiliary models are outside the main LLM chain. BGE handles semantic search and the reranker reorders evidence; LTR ranks candidates. Each part is switched on or off independently and never changes the main model.",
+  "Vui lòng nhập Model, Base URL và temperature trong khoảng 0–1.": "Enter Model, Base URL and a temperature between 0 and 1.",
+  "Vui lòng nhập API Key cho nhà cung cấp này.": "Enter the API key for this provider.",
+  "Không thể lưu nhà cung cấp này.": "Could not save this provider.",
+  "Lưu thẻ này sẽ tạo phiên bản mới và kích hoạt nó cho các tác vụ tiếp theo. Tiếp tục?": "Saving this card creates a new version and activates it for future tasks. Continue?",
+  "Đã lưu thẻ này thành phiên bản mới.": "Saved this card as a new version.",
+  "Chỉ bật nhà cung cấp đã được phê duyệt xử lý dữ liệu. Xác nhận?": "Only enable a provider approved to process data. Confirm?",
+  "Để trống để giữ khóa đã lưu": "Leave blank to keep the stored key",
+  "Nhập API key": "Enter API key",
+  "Tham số nâng cao": "Advanced parameters",
+  "Giá vào / 1 triệu token": "Input price per 1M tokens",
+  "Giá ra / 1 triệu token": "Output price per 1M tokens",
+  "Lưu thẻ": "Save card",
+  "Thêm vào chuỗi": "Add to chain",
+  "Thêm nhà cung cấp mới": "Add a new provider",
+  "Thẻ phía trên sửa tại chỗ từng nhà cung cấp. Mục này chỉ dùng khi thêm một nhà cung cấp chưa từng có trong chuỗi.": "The cards above edit each provider in place. Use this section only to add a provider that is not in the chain yet.",
+  "Nhà cung cấp chưa có trong chuỗi": "Provider not in the chain yet",
+  "Thứ tự": "Order"
 }
