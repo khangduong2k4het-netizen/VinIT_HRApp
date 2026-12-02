@@ -56,7 +56,7 @@ export default function CandidateAccountPage() {
   }, [waiting]);
 
   const statusLabel = (s: ApplicationStatus) => s === 'SENT_TO_HR' ? t('Đã gửi tới HR')
-    : s === 'MANUAL' ? t('HR sẽ xem hồ sơ thủ công') : t('Đang chờ xử lý');
+    : s === 'MANUAL' ? t('HR đang xem hồ sơ của bạn') : t('Đang chờ xử lý');
 
   const submitProfile = async (e: React.FormEvent) => {
     e.preventDefault();
