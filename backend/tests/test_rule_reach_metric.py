@@ -50,11 +50,14 @@ class _FakeDB:
     test đỏ, và đó là điều mong muốn.
     """
 
-    def __init__(self, *, totals, by_criterion=None, disagreement=None, explode=False):
+    def __init__(self, *, totals, by_criterion=None, disagreement=None, review=None,
+                 explode=False):
         self._queue = [
             _Result(one=totals),
             _Result(all=by_criterion or []),
             _Result(one=disagreement or {"comparable_pairs": 0, "disagreeing_pairs": 0}),
+            _Result(one=review or {"reviewed": 0, "changed": 0, "reviewed_rule": 0,
+                                   "changed_rule": 0, "rule_overclaimed": 0}),
         ]
         self._explode = explode
 
@@ -174,3 +177,71 @@ def test_a_broken_database_does_not_break_the_admin_page(monkeypatch):
 
     assert report["available"] is False
     assert report["days"] == 30
+
+
+# ---------------------------------------------------------------------------
+# Nhãn của NGƯỜI — sự thật duy nhất về chất lượng lớp luật.
+#
+# Mọi chỉ số khác trong module này là máy tự đo về chính nó: một lớp luật
+# "quyết định nhiều" có thể quyết định sai nhiều. Chỉ verdict của HR mới nói
+# được điều đó, và nó chỉ tồn tại khi có người thật đã đọc và sửa.
+#
+# Đo trên production 2026-12-02: 0 verdict sau 84 kết quả chấm — vì quyền review
+# chưa mở cho HR_LEAD/HR_RECRUITER toàn hệ thống (sửa cùng ngày). Nghĩa là
+# `rule_precision` phải là None, và giao diện phải nói được "chưa ai kiểm" thay
+# vì hiện 100%.
+# ---------------------------------------------------------------------------
+
+
+def test_precision_is_none_before_anyone_reviews_the_rule_layer(monkeypatch):
+    """"Chưa ai kiểm" KHÔNG được hiện thành "luật đúng 100%".
+
+    Một lớp luật chưa từng bị kiểm không phải một lớp luật hoàn hảo. Trả 1.0 ở
+    đây sẽ khiến đúng chỉ số dùng để đánh giá bản sửa lại nói dối theo hướng
+    lạc quan nhất.
+    """
+    _install(monkeypatch, _FakeDB(
+        totals={"all_decisions": 84, "rule_decisions": 3, "hybrid_decisions": 0,
+                "criteria_with_evidence": 3, "rule_on_present": 1},
+        review={"reviewed": 0, "changed": 0, "reviewed_rule": 0,
+                "changed_rule": 0, "rule_overclaimed": 0},
+    ))
+    report = rule_reach.read_reach(30)
+
+    assert report["human_review"]["reviewed"] == 0
+    assert report["human_review"]["rule_precision"] is None
+    assert report["human_review"]["changed_rate"] is None
+
+
+def test_precision_measures_only_rule_decisions_hr_checked(monkeypatch):
+    """Độ chính xác tính trên đúng những kết luận do LUẬT đưa ra và đã được kiểm.
+
+    Trộn verdict của dòng LLM vào đây sẽ làm con số nói về chất lượng model chứ
+    không phải chất lượng lớp luật — hai thứ cần sửa theo hai cách khác nhau.
+    """
+    _install(monkeypatch, _FakeDB(
+        totals={"all_decisions": 84, "rule_decisions": 3, "hybrid_decisions": 0,
+                "criteria_with_evidence": 3, "rule_on_present": 1},
+        review={"reviewed": 10, "changed": 4, "reviewed_rule": 4,
+                "changed_rule": 1, "rule_overclaimed": 1},
+    ))
+    report = rule_reach.read_reach(30)
+
+    assert report["human_review"]["reviewed_rule"] == 4
+    assert report["human_review"]["rule_precision"] == pytest.approx(0.75)
+    assert report["human_review"]["changed_rate"] == pytest.approx(0.4)
+    # Hạ cấp từ một kết luận dương là chiều nguy hiểm nhất; nó có ô riêng.
+    assert report["human_review"]["rule_overclaimed"] == 1
+
+
+def test_a_perfect_record_is_reported_as_perfect_only_when_reviewed(monkeypatch):
+    """100% chỉ được hiện khi thật sự đã có người kiểm và không phát hiện sai."""
+    _install(monkeypatch, _FakeDB(
+        totals={"all_decisions": 84, "rule_decisions": 3, "hybrid_decisions": 0,
+                "criteria_with_evidence": 3, "rule_on_present": 1},
+        review={"reviewed": 6, "changed": 0, "reviewed_rule": 6,
+                "changed_rule": 0, "rule_overclaimed": 0},
+    ))
+    report = rule_reach.read_reach(30)
+
+    assert report["human_review"]["rule_precision"] == 1.0

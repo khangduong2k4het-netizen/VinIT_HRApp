@@ -153,6 +153,33 @@ def read_reach(days: int) -> dict[str, Any]:
                 FROM d GROUP BY application_id, criterion_id HAVING count(*) > 1
             ) x
         """), {"days": days}).mappings().one()
+        # Verdict của HR — nguồn sự thật duy nhất về "máy có đúng không".
+        #
+        # Vì sao tách khỏi mọi chỉ số phía trên: tất cả chúng đều là máy tự đo
+        # về chính nó. Một lớp luật "quyết định nhiều" có thể quyết định sai
+        # nhiều. Chỉ con số dưới đây mới nói được điều đó, và nó chỉ tồn tại khi
+        # có người thật đã đọc và sửa.
+        #
+        # `rule_precision` trả None khi chưa có verdict nào — "chưa ai kiểm" khác
+        # hoàn toàn "luật đúng 100%". Giao diện phải hiện được sự khác biệt đó,
+        # nếu không một hệ thống chưa từng được kiểm sẽ trông hoàn hảo.
+        reviewed = db.execute(text("""
+            WITH v AS (
+                SELECT hv.decided_outcome, hv.machine_outcome, hv.machine_source
+                FROM app_private.hr_criterion_verdicts hv
+                WHERE hv.created_at >= now() - make_interval(days => :days)
+            )
+            SELECT count(*) AS reviewed,
+                   count(*) FILTER (WHERE decided_outcome <> machine_outcome) AS changed,
+                   count(*) FILTER (WHERE machine_source = 'RULE') AS reviewed_rule,
+                   count(*) FILTER (WHERE machine_source = 'RULE'
+                                      AND decided_outcome <> machine_outcome) AS changed_rule,
+                   -- Hạ cấp là chiều nguy hiểm: máy nói ứng viên đạt, người nói
+                   -- không. Đếm riêng vì nó khác với "máy nói trượt, người nâng".
+                   count(*) FILTER (WHERE machine_outcome IN ('MATCH', 'STRONG_MATCH')
+                                      AND decided_outcome IN ('NO_MATCH', 'UNCLEAR')) AS rule_overclaimed
+            FROM v
+        """), {"days": days}).mappings().one()
     except Exception:  # noqa: BLE001 - tab chẩn đoán không được làm sập trang Admin
         return {"available": False, "days": days, "min_sample_size": MIN_SAMPLE_SIZE}
     finally:
@@ -195,5 +222,23 @@ def read_reach(days: int) -> dict[str, Any]:
             "disagreeing_pairs": int(disagreements["disagreeing_pairs"] or 0),
             "rate": _rate(int(disagreements["disagreeing_pairs"] or 0),
                           int(disagreements["comparable_pairs"] or 0)),
+        },
+        # Sự thật duy nhất về chất lượng — và nó chỉ có khi HR đã review. Tách
+        # thành khối riêng để giao diện không trộn "máy tự đo" với "người kiểm".
+        "human_review": {
+            "reviewed": int(reviewed["reviewed"] or 0),
+            "changed": int(reviewed["changed"] or 0),
+            "changed_rate": _rate(int(reviewed["changed"] or 0),
+                                  int(reviewed["reviewed"] or 0)),
+            "reviewed_rule": int(reviewed["reviewed_rule"] or 0),
+            "changed_rule": int(reviewed["changed_rule"] or 0),
+            # Độ chính xác của lớp luật theo nhãn người. None = chưa ai kiểm một
+            # kết luận nào do luật đưa ra. KHÔNG trả 1.0: một lớp luật chưa từng
+            # bị kiểm không phải một lớp luật hoàn hảo.
+            "rule_precision": (
+                None if not int(reviewed["reviewed_rule"] or 0)
+                else 1 - int(reviewed["changed_rule"] or 0) / int(reviewed["reviewed_rule"])
+            ),
+            "rule_overclaimed": int(reviewed["rule_overclaimed"] or 0),
         },
     }
