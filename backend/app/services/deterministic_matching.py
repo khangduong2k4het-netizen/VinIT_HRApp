@@ -894,24 +894,7 @@ class DeterministicMatchingEngine:
         # niệm mà CV không bao giờ viết, và mẫu số coverage tăng thêm một đơn vị
         # không có thật. Chỉ cắt theo liên từ dạng từ.
         #
-        # Cắt cả theo "+", vì đó là cách HR THẬT SỰ viết trong production:
-        # `Testing+Collaboration`, `REST+Python Web Fw`, `SQL+Relational DB`.
-        # Đo trên DB: ba trong bốn tiêu chí MUST dùng "+".
-        #
-        # Trước khi sửa, cùng một tiêu chí cho hai kết quả khác hẳn nhau tuỳ
-        # cách viết dấu:
-        #
-        #     "Testing and Collaboration" -> ['testing', 'collaboration']  ✅
-        #     "Testing+Collaboration"     -> ['testing collaboration']     ❌
-        #
-        # Cụm thứ hai chỉ khớp khi hai từ đứng cạnh nhau trong CV — chuyện gần
-        # như không bao giờ xảy ra (CV viết "wrote pytest suites" ở một câu và
-        # "coordinated with product teams" ở câu khác). Nên tiêu chí không bao
-        # giờ được luật quyết định, và mọi hồ sơ phải chờ LLM. Một ký tự gõ
-        # trong ô tên tiêu chí quyết định toàn bộ chi phí của hệ thống.
-        #
-        # Giữ "/" KHÔNG cắt: xem lý do ngay dưới.
-        parts = re.split(r"\s*(?:\+|\s+(?:and|or|&|va|hoac)\s+)\s*", cleaned, flags=re.IGNORECASE)
+        parts = re.split(r"\s+(?:and|or|&|va|hoac)\s+", cleaned, flags=re.IGNORECASE)
         concepts: list[str] = []
         for part in parts:
             words = [word for word in normalize_text(part).split()

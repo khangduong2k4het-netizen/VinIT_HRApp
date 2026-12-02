@@ -27,32 +27,19 @@ def _criteria(*names):
 
 
 # ---------------------------------------------------------------------------
-# (a) Tên tiêu chí dùng "+" làm dấu phân cách
-#
-# Ba trong bốn tiêu chí MUST trong production viết bằng "+":
-# `Testing+Collaboration`, `REST+Python Web Fw`, `SQL+Relational DB`.
-# Bộ tách chỉ hiểu "and|or|&", nên "+" biến cả cụm thành MỘT khái niệm không bao
-# giờ khớp — và cùng một tiêu chí cho hai kết quả khác hẳn nhau tuỳ dấu HR gõ.
-# ---------------------------------------------------------------------------
-@pytest.mark.parametrize("name,expected", [
-    ("Testing+Collaboration", ["testing", "collaboration"]),
-    ("REST+Python Web Fw", ["rest", "python web fw"]),
-    ("SQL+Relational DB", ["sql", "relational db"]),
-    # Viết bằng "and" phải cho CÙNG kết quả — đó là cả điểm của bản sửa này.
-    ("Testing and Collaboration", ["testing", "collaboration"]),
-])
-def test_plus_separator_splits_like_the_word_and(name, expected):
-    assert DeterministicMatchingEngine._criterion_name_concepts(name) == expected
-
-
-def test_ci_cd_survives_the_plus_fix():
-    """"+" được cắt, "/" thì KHÔNG: CI/CD là một thuật ngữ, không phải phép chia."""
-    assert DeterministicMatchingEngine._criterion_name_concepts("CI/CD Pipelines") == [
-        "ci cd pipelines"]
-
-
-# ---------------------------------------------------------------------------
 # (b) Tiêu chí ghép: hai vế, hai chỗ trong CV
+#
+# LƯU Ý VỀ GIÁ TRỊ ĐO ĐƯỢC: phần (b) và (c) dưới đây KHÔNG đóng góp gì vào việc
+# `so_rule=0` trên hồ sơ 80615386. Đo bằng cách tắt riêng từng phần, `so_rule`
+# không đổi với cả hai. Chúng ở lại vì sửa những lỗi ĐÚNG, độc lập với hồ sơ đó:
+#
+#   (b) tiêu chí ghép hai vế, CV chỉ có một vế, coverage 0.5 -> MATCH.
+#       Sai về nghiệp vụ bất kể dữ liệu nào.
+#   (c) "Looking to move away from Docker" bị luật dương khớp thành MATCH.
+#       Loại sai tệ nhất: tự tin, có trích dẫn, trích dẫn nói ngược kết luận.
+#
+# Nguyên nhân thật của `so_rule=0` được xử lý ở mục (d) cuối file, và được đo
+# trên dữ liệu production. Đừng gán công của (d) cho (b) hay (c).
 # ---------------------------------------------------------------------------
 CV_BOTH_HALVES = """A
 WORK EXPERIENCE
