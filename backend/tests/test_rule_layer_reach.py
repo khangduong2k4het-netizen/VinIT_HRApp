@@ -167,3 +167,91 @@ def test_a_negation_outside_work_evidence_is_not_decisive():
     cv = "A\nSUMMARY\n- Looking to move away from Docker work.\n"
     result = deterministic_matcher.evaluate_criteria(cv, _criteria("Docker"), None)
     assert result["findings"] == []
+
+
+# ---------------------------------------------------------------------------
+# (d) `requirement_spec` do AI sinh không được mở rộng umbrella
+#
+# Đây là nguyên nhân THẬT của so_rule=0, tìm ra bằng cách chạy engine trên đúng
+# dữ liệu production (hồ sơ 80615386, Java developer chuyển sang Python).
+#
+# `_add_concept_group` có mở rộng "sản phẩm cụ thể chứng minh khái niệm rộng",
+# nhưng nó chỉ được gọi cho spec TỰ SINH từ tên tiêu chí. Spec do AI sinh và lưu
+# trong `criteria_items.requirement_spec` đi qua `_add_term` — nơi trước bản sửa
+# này không hề mở rộng.
+#
+# Hệ quả đo được: tiêu chí "SQL" với terms ["SQL", "PostgreSQL", ...], CV ghi
+# MySQL. " sql " không phải chuỗi con của " mysql ", nên từ khoá "SQL" KHÔNG BAO
+# GIỜ khớp — coverage dừng ở 0.40, dưới ngưỡng 0.50, cả 7 tiêu chí rơi sang LLM.
+# ---------------------------------------------------------------------------
+_JAVA_CV = """Andrei Popescu
+WORK EXPERIENCE
+- Developed Java APIs for the credit product catalogue.
+- Wrote JUnit tests for the business layer, raising coverage from 30% to 78%.
+- Designed relational database schemas in MySQL, tuned slow queries.
+- Performed code reviews for two junior developers.
+SKILLS
+Java, Spring Boot, MySQL, REST, JUnit, Git, Maven
+"""
+
+_STORED_SPECS = [
+    ("SQL and Relational Database Experience",
+     ["SQL", "PostgreSQL", "database", "transaction", "relational"]),
+    ("Testing and Team Collaboration",
+     ["unit test", "integration test", "pytest", "code review", "collaboration"]),
+]
+
+
+def _stored_spec_criteria():
+    return [{"criterion_id": f"c{index}", "name": name, "category": "MUST_HAVE",
+             "weight_in_group": 1, "display_order": index,
+             "requirement_spec": {"kind": "SKILL", "terms": terms}}
+            for index, (name, terms) in enumerate(_STORED_SPECS)]
+
+
+def test_a_stored_spec_expands_product_names_to_their_family():
+    """CV ghi MySQL phải chứng minh được tiêu chí "SQL".
+
+    Đây là ca đã làm cả 7 tiêu chí rơi sang LLM trên production.
+    """
+    result = deterministic_matcher.evaluate_criteria(_JAVA_CV, _stored_spec_criteria(), None)
+    sql_finding = next((f for f in result["findings"] if f["criterion_id"] == "c0"), None)
+    assert sql_finding is not None, "tiêu chí SQL phải được luật quyết định"
+    assert sql_finding["outcome"] in {"MATCH", "STRONG_MATCH"}
+
+
+def test_junit_proves_a_unit_test_criterion():
+    """CV ghi JUnit, spec ghi "unit test" — cùng một thứ, khác cách viết."""
+    result = deterministic_matcher.evaluate_criteria(_JAVA_CV, _stored_spec_criteria(), None)
+    testing = next((f for f in result["findings"] if f["criterion_id"] == "c1"), None)
+    assert testing is not None, "tiêu chí Testing phải được luật quyết định"
+
+
+def test_the_family_expansion_only_goes_one_way():
+    """MySQL chứng minh SQL, nhưng KHÔNG chứng minh PostgreSQL.
+
+    Mở rộng hai chiều sẽ khiến tiêu chí "Kinh nghiệm PostgreSQL" được đáp ứng
+    bởi một CV chỉ có MySQL — sai về nghiệp vụ và không có gì phát hiện.
+    """
+    cv = "A\nWORK EXPERIENCE\n- Designed relational schemas in MySQL.\n"
+    pg = [{"criterion_id": "c0", "name": "PostgreSQL", "category": "MUST_HAVE",
+           "weight_in_group": 1, "display_order": 1,
+           "requirement_spec": {"kind": "SKILL", "terms": ["PostgreSQL"]}}]
+    result = deterministic_matcher.evaluate_criteria(cv, pg, None)
+    assert [f["outcome"] for f in result["findings"]] != ["MATCH", "STRONG_MATCH"]
+
+
+def test_a_candidate_who_lacks_python_is_still_not_matched():
+    """"Looking to move towards Python" là CHƯA có Python, không phải có.
+
+    Đây là ca mà việc luật không quyết định là ĐÚNG: hồ sơ thật là Java
+    developer đang chuyển sang. Mở rộng từ khoá không được biến nó thành đạt.
+    """
+    python = [{"criterion_id": "c0", "name": "Python Application Development Experience",
+               "category": "MUST_HAVE", "weight_in_group": 1, "display_order": 1,
+               "requirement_spec": {"kind": "SKILL",
+                                    "terms": ["Python", "application", "backend",
+                                              "development", "scripting"]}}]
+    cv = ("A\nSUMMARY\nExperienced Java backend developer looking to move towards Python.\n")
+    result = deterministic_matcher.evaluate_criteria(cv, python, None)
+    assert result["findings"] == []

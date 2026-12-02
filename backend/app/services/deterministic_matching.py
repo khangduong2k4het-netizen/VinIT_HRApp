@@ -104,6 +104,22 @@ _UMBRELLA_TERMS: dict[str, tuple[str, ...]] = {
         "unit test", "unit testing", "integration test", "integration testing",
         "end to end testing", "regression testing", "test automation", "qa",
     ),
+    #: Nhãn cụm trong `requirement_spec` do AI sinh thường là dạng mô tả
+    #: ("unit test", "code review") chứ không phải khái niệm gốc ("testing").
+    #: Tra thẳng nhãn phải trúng, nếu không thì vòng lặp từng từ cũng trượt vì
+    #: "unit" và "test" đều không phải khoá.
+    #:
+    #: Đo được: CV ghi JUnit, spec ghi "unit test" -> không khớp -> coverage
+    #: 0.25 -> tiêu chí rơi sang LLM.
+    "unit test": (
+        "junit", "pytest", "unittest", "unittesting", "xunit", "nunit", "testng",
+        "mocha", "jest", "jasmine", "rspec", "unit testing", "unit tests",
+        "vitest", "junit5",
+    ),
+    "integration test": (
+        "integration testing", "integration tests", "end to end testing",
+        "testcontainers", "cypress", "playwright", "selenium", "postman",
+    ),
     "ci cd": (
         "jenkins", "github actions", "gitlab ci", "circleci", "travis ci",
         "teamcity", "bamboo", "azure devops", "argo cd",
@@ -613,6 +629,45 @@ class DeterministicMatchingEngine:
             label = normalized
         if label in GENERIC_TERMS and label not in TERM_ALIASES:
             return
+        # ------------------------------------------------------------------
+        # Mở rộng "sản phẩm cụ thể chứng minh khái niệm rộng".
+        #
+        # `_add_concept_group` đã làm việc này, nhưng nó chỉ được gọi cho spec
+        # TỰ SINH từ tên tiêu chí. `requirement_spec` do AI sinh và lưu trong DB
+        # đi qua `_add_term` — và ở đây, trước bản sửa này, không hề mở rộng.
+        #
+        # Đo trên production, hồ sơ 80615386, tiêu chí "SQL and Relational
+        # Database Experience" với `terms` lưu sẵn ["SQL","PostgreSQL","database",
+        # "transaction","relational"]. CV ghi MySQL — một sản phẩm SQL — nhưng
+        # " sql " không phải chuỗi con của " mysql ", nên từ khoá "SQL" KHÔNG
+        # BAO GIỜ khớp. Coverage dừng ở 0.40, dưới ngưỡng 0.50, và cả 7 tiêu chí
+        # đều rơi sang LLM (so_rule=0 đo được trên 9/9 lần chấm).
+        #
+        # Cùng lỗi ở "Testing": CV ghi JUnit, luật đi tìm "unit test".
+        #
+        # Mở rộng variants KHÔNG đổi mẫu số của coverage (vẫn 5 term), nên nó
+        # không làm loãng ngưỡng — chỉ làm từ khoá dò được đúng thứ nó đại diện.
+        # ------------------------------------------------------------------
+        # Nhãn có thể là cụm nhiều từ ("unit test", "ci cd pipelines") trong khi
+        # khoá umbrella là khái niệm gốc ("testing", "ci cd"). Thử nhãn trước,
+        # rồi từng từ, rồi các dạng rút gọn — cùng thứ tự với
+        # `_add_concept_group`, để hai đường đi cho cùng kết quả.
+        #
+        # Đo được: `unit test` tra trực tiếp thì trượt, nên CV ghi "JUnit" không
+        # được nhận là bằng chứng cho "unit test" — dù `junit` nằm ngay trong
+        # nhóm umbrella của "testing".
+        umbrella = _UMBRELLA_TERMS.get(label)
+        if umbrella is None:
+            for word in label.split():
+                umbrella = _UMBRELLA_TERMS.get(word)
+                if umbrella is not None:
+                    break
+        if umbrella is None:
+            for variant in _concept_variants(label):
+                umbrella = _UMBRELLA_TERMS.get(variant)
+                if umbrella is not None:
+                    break
+        variants.update(umbrella or ())
         if label in groups:
             merged = tuple(sorted(set(groups[label].variants) | variants))
             groups[label] = TermGroup(label=label, variants=merged)
