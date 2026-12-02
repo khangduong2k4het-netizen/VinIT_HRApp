@@ -4321,3 +4321,56 @@ def test_cost_distinguishes_unknown_from_zero(client, seed):
     assert by_id[legacy]["cost_usd"] is None, "có lần gọi nhưng chưa có giá thì tổng chưa biết"
     assert by_id[legacy]["cost_attempts"] == 1
     assert by_id[legacy]["cost_priced_attempts"] == 0
+
+
+def test_admin_can_toggle_and_reorder_active_fallback_chain(client, seed, monkeypatch):
+    """Gạt công tắc trên thẻ route chỉ đổi chuỗi tham chiếu của phiên bản ACTIVE.
+
+    Nội dung model/khóa của từng phiên bản vẫn bất biến, nên thao tác này không
+    làm sai lệch cấu hình mà tác vụ đã ghim.
+    """
+    from cryptography.fernet import Fernet
+
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "AI_CONFIG_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    monkeypatch.setattr(settings, "ALLOW_EXTERNAL_API", False)
+    with engine.begin() as conn:
+        conn.execute(text("INSERT INTO app_private.user_role_assignments(user_id,role_code) VALUES (:id,'ADMIN')"),
+                     {"id": seed["other"]})
+    admin = headers(seed["other"])
+
+    def create(name, port, **kwargs):
+        return client.post("/v1/admin/ai/config", headers=admin, json={
+            "provider": "compatible", "provider_name": name, "model_name": name,
+            "api_base": f"http://127.0.0.1:{port}/v1", "api_key": f"key-{name}-123456789", **kwargs})
+
+    backup_a = create("backupA", 11435).json()["config_id"]
+    backup_b = create("backupB", 11436).json()["config_id"]
+    primary = create("primary", 11434, fallback_config_ids=[backup_a],
+                     fallback_destinations_approved=True).json()["config_id"]
+    assert client.post(f"/v1/admin/ai/config/{primary}/enable", headers=admin).status_code == 200
+
+    def chain(ids, who=None):
+        return client.post("/v1/admin/ai/chain", headers=who or admin, json={"fallback_config_ids": ids})
+
+    assert chain([backup_b, backup_a]).status_code == 200
+    active = client.get("/v1/admin/ai/active-config", headers=admin).json()["config"]
+    assert [route["config_id"] for route in active["fallbacks"]] == [backup_b, backup_a]
+
+    assert chain([backup_a]).status_code == 200
+    active = client.get("/v1/admin/ai/active-config", headers=admin).json()["config"]
+    assert [route["config_id"] for route in active["fallbacks"]] == [backup_a]
+
+    assert chain([backup_a, backup_a]).status_code == 422
+    assert chain([str(uid())]).status_code == 400
+    assert chain([primary]).status_code == 400
+    active = client.get("/v1/admin/ai/active-config", headers=admin).json()["config"]
+    assert [route["config_id"] for route in active["fallbacks"]] == [backup_a], "chuỗi phải giữ nguyên khi yêu cầu sai"
+
+    with engine.connect() as conn:
+        model = conn.execute(text("SELECT model_name FROM app_private.ai_configuration_versions WHERE config_id=:id"),
+                             {"id": backup_a}).scalar_one()
+    assert model == "backupA", "không được sửa nội dung phiên bản khi đổi chuỗi"
+
+    assert chain([backup_a], headers(seed["hr"])).status_code == 403

@@ -9,6 +9,49 @@ nhánh đang làm, (3) push lên nhánh đó. Nhánh chung duy nhất của dự
 `freebuff/1434fda45407dc1a68600843` (nhánh `feature/ux-finish-application` đã được
 bỏ; nội dung của nó nằm trọn trong nhánh chung).
 
+## 2026-12-02 — Thẻ nhà cung cấp LLM sửa tại chỗ, thay cho chuỗi chỉ đọc
+
+**Vấn đề.** Chuỗi nhà cung cấp đang chạy chỉ hiển thị để đọc. Muốn đổi model, Base URL,
+giá hay khóa của một nhà cung cấp, người dùng phải cuộn xuống form, tạo một bản nháp mới,
+rồi quay lại hộp "Dự phòng & phê duyệt" để chọn nó thay chỗ bản cũ. Ba bước rời rạc cho
+một thay đổi nhỏ, và rất dễ lưu xong mà quên thay vào chuỗi.
+
+**Thay đổi.**
+- Mỗi nhà cung cấp trong chuỗi là một thẻ sửa được tại chỗ (`LlmRouteCard.tsx`): tên +
+  chip "Chính"/"Dự phòng N" + công tắc bật/tắt, Model, Base URL, API Key, "Tham số nâng cao"
+  (temperature và giá vào/ra mỗi triệu token), nút "Test kết nối", "Lưu thẻ"; thẻ dự phòng có
+  thêm "Thứ tự: Lên/Xuống".
+- "Lưu thẻ" vẫn tạo phiên bản mới (cấu hình bất biến, tác vụ đã ghim không đổi), nhưng tự thay
+  đúng vị trí trong chuỗi; nếu là thẻ chính thì kích hoạt luôn. Sửa thẻ chính giữ nguyên chuỗi
+  dự phòng đang chạy thay vì xóa trắng.
+- Công tắc và Lên/Xuống gọi endpoint mới `POST /v1/admin/ai/chain`: chỉ sửa mảng
+  `fallback_config_ids` của phiên bản ACTIVE, validate tối đa 3 route, không trùng nhau, không
+  trùng nhà cung cấp chính, id phải tồn tại; ghi audit `UPDATE_AI_CHAIN`.
+- Phiên bản đã lưu nhưng chưa nằm trong chuỗi có nút "Thêm vào chuỗi" trong lịch sử, để bật lại
+  một nhà cung cấp vừa tắt.
+- Form "Khai báo LLM chính" cũ gấp vào accordion **Nhà cung cấp chưa có trong chuỗi** (mở ra khi
+  cần thêm nhà cung cấp mới), nên phần đầu tab chỉ còn chuỗi đang chạy và lịch sử.
+
+**Đã chạy.**
+- Backend: `pytest backend/tests -q` với `TEST_DATABASE_URL` trỏ DB local trắng — **1195 passed,
+  0 skipped**. Test mới `test_admin_can_toggle_and_reorder_active_fallback_chain` phủ đổi thứ tự,
+  bớt route, trùng id (422), id không tồn tại (400), trùng nhà cung cấp chính (400), chuỗi giữ
+  nguyên khi yêu cầu sai, nội dung phiên bản không bị sửa, HR bị 403.
+- Kiểm ngược hai lần, mỗi lần đều đỏ đúng test đó: bỏ `_validate_llm_fallbacks` và bỏ câu UPDATE.
+- `ruff check --select F,B023,PLR0124,PLW0602 backend/` sạch.
+- Frontend: `npm run type-check` sạch; `npx eslint` ba file đã sửa sạch; `npm run test:i18n` 6/6;
+  `npm run test:unit` 277/277.
+
+**Đã xem trên trình duyệt** (dev server + API giả lập, 1440 px và 390 px): thẻ Chính và hai thẻ
+Dự phòng xếp lưới hai cột, ô nhập thẳng hàng, công tắc và chip không tràn; ở 390 px không có
+cuộn ngang (`scrollWidth - clientWidth = 0`). Accordion "Nhà cung cấp chưa có trong chuỗi" đóng
+sẵn. Ảnh: `preview-shots/final-cards-1440.png`, `preview-shots/final-cards-390.png` (không commit).
+
+**Chưa kiểm.** Chưa bấm "Lưu thẻ"/công tắc với backend thật (API giả lập chỉ trả 200), nên chưa
+xác nhận luồng tạo phiên bản mới rồi thay chỗ chạy end-to-end trên UI. Chưa làm nhiều API key cho
+một nhà cung cấp: backend vẫn chỉ lưu một `api_key_ciphertext`, thẻ dùng một ô khóa và
+`reuse_config_id` khi Base URL không đổi. Chưa thử bàn phím/trình đọc màn hình.
+
 ## 2026-12-02 — Tách giao diện khai báo LLM chính và LLM phụ
 
 **Vấn đề.** Tab "LLM" gộp bốn cảnh báo dài, chuỗi provider, form khai báo, giá, dự phòng,

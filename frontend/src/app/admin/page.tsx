@@ -15,6 +15,7 @@ import { adminApi } from '@/lib/api';
 import { moveRoute } from '@/lib/orderedRoutes';
 import { formatUsd } from '@/lib/llmCost';
 import LlmOperations from './LlmOperations';
+import LlmRouteCard, { type LlmRoute } from './LlmRouteCard';
 import AiQuality from './AiQuality';
 import QuotaHealth from './QuotaHealth';
 import HrSettings from './HrSettings';
@@ -263,6 +264,32 @@ export default function AdminPage() {
     } catch (err: any) { setError(err.response?.data?.detail || t("Không thể chọn cấu hình LTR.")); }
     finally { setSaving(false); }
   };
+  const chainIds = () => (config?.fallbacks || [])
+    .map(item => item.config_id)
+    .filter((id): id is string => Boolean(id));
+  // Ba thao tác dưới đây chỉ đổi mảng tham chiếu của phiên bản đang chạy, không
+  // sửa nội dung phiên bản đã lưu — tác vụ đã ghim cấu hình cũ giữ nguyên.
+  const replaceRoute = async (oldId: string, newId: string) => {
+    await adminApi.updateAiChain({ fallback_config_ids: chainIds().map(id => (id === oldId ? newId : id)) });
+    await load({ llm: true });
+  };
+  const toggleRoute = async (id: string, enabled: boolean) => {
+    const ids = chainIds();
+    const next = enabled ? [...ids, id] : ids.filter(item => item !== id);
+    await adminApi.updateAiChain({ fallback_config_ids: next });
+    await load({ llm: true });
+  };
+  const moveChainRoute = async (id: string, delta: -1 | 1) => {
+    const ids = chainIds();
+    const from = ids.indexOf(id);
+    const to = from + delta;
+    if (from < 0 || to < 0 || to >= ids.length) return;
+    const next = [...ids];
+    [next[from], next[to]] = [next[to], next[from]];
+    await adminApi.updateAiChain({ fallback_config_ids: next });
+    await load({ llm: true });
+  };
+
   const activate = async (id: string) => {
     if (!window.confirm(t("Kích hoạt cấu hình LLM mới cho các tác vụ tiếp theo?"))) return;
     try {
@@ -298,25 +325,40 @@ export default function AdminPage() {
             <Typography variant="h4">{t("Chuỗi LLM đang chạy")}</Typography>
           </Box>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{t("Các thẻ dưới đây là cấu hình đang lưu, không xác nhận kết nối worker. Chỉnh sửa tạo phiên bản mới; chuỗi chỉ đổi sau khi kích hoạt.")}</Typography>
-          {[config, ...(config.fallbacks || [])].map((item, index) => <Card variant="outlined" key={item.config_id || `route-${index}`} sx={{ mb: 2, borderColor: index === 0 ? 'primary.light' : 'divider' }}><CardContent sx={{ p: 2.5 }}>
-            <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}><Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}><Chip size="small" color={index === 0 ? 'primary' : 'default'} label={index === 0 ? t("Chính") : `${t("Dự phòng")} ${index}`} /><Typography fontWeight={700}>{item.provider_name || item.provider}</Typography></Box><Button size="small" onClick={() => editLlm(item)}>{t("Tạo phiên bản từ thẻ này")}</Button></Box>
-            <Grid container spacing={1} sx={{ mt: 1 }}>
-              <Grid item xs={12} sm={6}><Typography variant="caption" color="text.secondary">Model</Typography><Typography variant="body2">{item.model_name}</Typography></Grid>
-              <Grid item xs={12} sm={6}><Typography variant="caption" color="text.secondary">Base URL</Typography><Typography variant="body2" sx={{ wordBreak: 'break-all' }}>{item.api_base || '—'}</Typography></Grid>
-              <Grid item xs={12} sm={6}><Typography variant="caption" color="text.secondary">API Key</Typography><Typography variant="body2">{item.api_key_configured ? `${t("Đã lưu API key")} ${item.api_key_hint || ''}` : t("Chưa lưu API key")}</Typography></Grid>
-              <Grid item xs={12} sm={6}><Typography variant="caption" color="text.secondary">{t("Giá USD / 1 triệu token (vào / ra)")}</Typography><Typography variant="body2">{item.input_price_per_million_usd ?? '—'} / {item.output_price_per_million_usd ?? '—'}</Typography></Grid>
-            </Grid>
-          </CardContent></Card>)}
+          <Grid container spacing={2}>
+            {[config, ...(config.fallbacks || [])].map((item, index) => (
+              <Grid item xs={12} md={6} key={item.config_id || `route-${index}`}>
+                <LlmRouteCard
+                  route={item as LlmRoute}
+                  index={index}
+                  primary={index === 0}
+                  saving={saving}
+                  onReplace={replaceRoute}
+                  onToggle={toggleRoute}
+                  onMove={moveChainRoute}
+                  onChanged={() => load({ llm: true })}
+                  canMoveUp={index > 1}
+                  canMoveDown={index > 0 && index < (config.fallbacks || []).length}
+                  chainFallbackIds={chainIds()}
+                />
+              </Grid>
+            ))}
+          </Grid>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mt: 3, mb: 1 }}>
             <Chip size="small" color="primary" label="2" />
-            <Typography variant="h4">{t("Khai báo LLM chính")}</Typography>
+            <Typography variant="h4">{t("Thêm nhà cung cấp mới")}</Typography>
           </Box>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{t("Lưu bản nháp không thay đổi chuỗi đang chạy. Muốn thay dự phòng, lưu bản nháp rồi chọn nó trong chuỗi của phiên bản chính mới.")}</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{t("Thẻ phía trên sửa tại chỗ từng nhà cung cấp. Mục này chỉ dùng khi thêm một nhà cung cấp chưa từng có trong chuỗi.")}</Typography>
           {isCompatible && !apiKeyEncryptionReady && <Alert severity="warning" sx={{ mb: 2 }}>{t("Server chưa cấu hình khóa mã hóa để lưu API Key. Quản trị viên hệ thống cần đặt AI_CONFIG_ENCRYPTION_KEY trong môi trường backend rồi khởi động lại.")}</Alert>}
           {isCompatible && !options.external_api_allowed && <Alert severity="warning" sx={{ mb: 2 }}>{t("Endpoint HTTPS bên ngoài chỉ gửi được khi server bật ALLOW_EXTERNAL_API=true. Endpoint nội bộ/loopback vẫn phải qua kiểm tra chính sách mạng.")}</Alert>}
           {!allowed && <Alert severity="warning" sx={{ mb: 2 }}>{t("Cấu hình hiện tại chưa hợp lệ theo chính sách của tiến trình này. Kiểm tra danh sách cho phép và kết nối trước khi dùng AI.")}</Alert>}
           {!isCompatible && options.endpoints.length === 0 && <Alert severity="warning" sx={{ mb: 2 }}>{t("Chưa có endpoint được phép. Quản trị viên hệ thống cần cấu hình môi trường trước.")}</Alert>}
-          <Card id="llm-editor" variant="outlined"><CardContent sx={{ p: 3 }}>
+          <Accordion disableGutters variant="outlined">
+            <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+              <Typography variant="subtitle1" fontWeight={700}>{t("Nhà cung cấp chưa có trong chuỗi")}</Typography>
+            </AccordionSummary>
+            <AccordionDetails sx={{ p: 0 }}>
+          <Card id="llm-editor" variant="outlined" sx={{ border: 0 }}><CardContent sx={{ p: 3 }}>
             <Box sx={{ mb: 2 }}>
               <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>{t("Mẫu nhanh (chỉ điền Base URL)")}:</Typography>
               <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
@@ -407,6 +449,8 @@ export default function AdminPage() {
               {t(testResult.message)}{testResult.status_code ? ` · HTTP ${testResult.status_code}` : ''}{testResult.latency_ms != null ? ` · ${testResult.latency_ms} ms` : ''}{testResult.provider_returned_model ? ` · ${testResult.provider_returned_model}` : ''}
             </Alert>}
           </CardContent></Card>
+            </AccordionDetails>
+          </Accordion>
           {versions.length > 0 && <Card variant="outlined" sx={{ mt: 3 }}><CardContent sx={{ p: 3 }}>
             <Typography variant="h4" sx={{ mb: 2 }}>{t("Lịch sử phiên bản")}</Typography>
             {versions.map(version => <Box key={version.config_id} sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap', py: 1 }}>
@@ -417,7 +461,13 @@ export default function AdminPage() {
                 </Box>
                 <Typography variant="caption" color="text.secondary" sx={{ wordBreak: 'break-all' }}>{version.api_base || t("Không có endpoint")} · {new Date(version.created_at).toLocaleString(dateLocale)} · {version.api_key_configured ? `${t("Đã lưu API key")} ${version.api_key_hint || ''}`.trim() : t("Chưa lưu API key")}</Typography>
               </Box>
-              <Box sx={{ display: 'flex', gap: 0.5, flexShrink: 0 }}><Button size="small" disabled={saving} onClick={() => editLlm(version)}>{t("Tạo phiên bản từ thẻ này")}</Button>{version.status !== 'ACTIVE' && <Button size="small" disabled={saving} onClick={() => activate(version.config_id)}>{t("Kích hoạt")}</Button>}</Box>
+              <Box sx={{ display: 'flex', gap: 0.5, flexShrink: 0, flexWrap: 'wrap' }}>
+                <Button size="small" disabled={saving} onClick={() => editLlm(version)}>{t("Tạo phiên bản từ thẻ này")}</Button>
+                {!chainIds().includes(version.config_id) && version.config_id !== config?.config_id && (
+                  <Button size="small" disabled={saving || chainIds().length >= 3} onClick={() => toggleRoute(version.config_id, true)}>{t("Thêm vào chuỗi")}</Button>
+                )}
+                {version.status !== 'ACTIVE' && <Button size="small" disabled={saving} onClick={() => activate(version.config_id)}>{t("Kích hoạt")}</Button>}
+              </Box>
             </Box>)}
           </CardContent></Card>}
           </Grid>
