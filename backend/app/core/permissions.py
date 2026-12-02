@@ -209,7 +209,8 @@ def _application_access_flags(user_id: str, position_id: str, application_id: st
                            WHERE pa.user_id = :user_id AND pa.position_id = :position_id
                              AND pa.revoked_at IS NULL AND pa.position_role IN ('HR_RECRUITER', 'HR_LEAD')) AS hr_access,
                 EXISTS (SELECT 1 FROM app_private.user_role_assignments ur
-                        WHERE ur.user_id = :user_id AND ur.revoked_at IS NULL AND ur.role_code = 'HR_LEAD')
+                        WHERE ur.user_id = :user_id AND ur.revoked_at IS NULL
+                          AND ur.role_code IN ('ADMIN', 'HR_LEAD', 'HR_RECRUITER'))
                 OR EXISTS (SELECT 1 FROM app_private.position_assignments pa
                            WHERE pa.user_id = :user_id AND pa.position_id = :position_id
                              AND pa.revoked_at IS NULL AND pa.position_role IN ('HR_RECRUITER', 'HR_LEAD')) AS hr_notes_access,
@@ -233,8 +234,29 @@ def _application_access_flags(user_id: str, position_id: str, application_id: st
             raise HTTPException(status_code=403, detail="Bạn không có quyền xem hồ sơ này")
         hr, notes = bool(row["hr_access"]), bool(row["hr_notes_access"])
         # review_evidence is deliberately NOT update_status: the review endpoint
-        # requires the HR-notes capability, so a status-only reviewer (a global
-        # ADMIN, for example) must not be offered buttons that answer 403.
+        # requires the HR-notes capability, so a status-only reviewer must not be
+        # offered buttons that answer 403.
+        #
+        # Ai được review kết luận tiêu chí (2026-12-02)
+        # -------------------------------------------
+        # Trước: chỉ HR_LEAD toàn hệ thống, hoặc HR_RECRUITER/HR_LEAD gán vào
+        # CHÍNH vị trí đó. Đo trên production: 84 kết quả chấm, 0 verdict HR.
+        # Nguyên nhân không phải thiếu tính năng — bảng, API, dialog, nút đều có
+        # — mà vì 3/5 tài khoản (một HR_LEAD, một HR_RECRUITER, một VIEWER)
+        # không được gán vào vị trí nào, nên nút review không bao giờ hiện.
+        # Hệ quả: hệ thống có đủ khả năng thu dữ liệu hiệu chuẩn cho ML mà không
+        # ai dùng được, và "AI chấm có đúng không" chỉ còn là suy đoán.
+        #
+        # Nay: ADMIN, HR_LEAD, HR_RECRUITER toàn hệ thống đều review được. Đây
+        # là quyết định của chủ hệ thống (2026-12-02), không phải nới quyền cho
+        # tiện: ba role này vốn đã xem được toàn bộ CV và đã có quyền cập nhật
+        # trạng thái hồ sơ, nên cho họ nói "kết luận này sai" không mở thêm dữ
+        # liệu nào họ chưa thấy. Ràng buộc thật nằm ở nơi khác và vẫn giữ:
+        # hạ cấp phải nêu lý do, và mọi quyết định trên tiêu chí MUST_HAVE cũng
+        # vậy — một cú bấm không phải một lần review.
+        #
+        # HIRING_MANAGER vẫn cần share hoạt động như trước: họ là người ra quyết
+        # định tuyển, không phải người hiệu chỉnh cách máy chấm.
         # view_evidence starts at hr and is narrowed per assessment by the caller.
         return {
             "view_cv": hr or bool(row["shared_cv"]),
