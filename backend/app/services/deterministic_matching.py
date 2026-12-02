@@ -1805,7 +1805,21 @@ class DeterministicMatchingEngine:
         "have not used", "has not used", "did not use", "do not use",
         "not familiar with", "unfamiliar with", "without experience in",
         "khong co kinh nghiem", "chua tung dung", "chua su dung", "khong biet",
+        #: Dạng ngắn "no Docker", "no Kubernetes" — cách viết phổ biến nhất của
+        #: một CV nói rõ mình KHÔNG có công nghệ đó. Đo trên CV production:
+        #:
+        #:     "Strong on process and documentation; no Docker or CI experience"
+        #:
+        #: Câu này nói rõ cả Docker lẫn CI đều không có. Trước bản sửa, luật âm
+        #: chỉ hiểu cụm dài ("no experience with"), nên cả hai tiêu chí rơi sang
+        #: LLM — dù bằng chứng mạnh nhất có thể (ứng viên tự nói) nằm ngay đó.
+        "no", "without",
     )
+
+    #: Liên từ nối các mục trong một phủ định ghép: "no Docker **or** CI".
+    #: Một cue phủ định áp cho MỌI mục trong danh sách, nên phải tách ra để
+    #: từng mục đều được xét — nếu không "CI" không bao giờ khớp cue "no".
+    _NEGATED_LIST_JOINERS = ("or", "and", "nor", "hay", "va", "hoac")
 
     #: Cụm chứa từ phủ định nhưng nghĩa là KHẲNG ĐỊNH. Phải kiểm trước, nếu
     #: không "not only X" sẽ bị đọc thành "không dùng X" — biến một câu khen
@@ -1813,18 +1827,55 @@ class DeterministicMatchingEngine:
     _NOT_A_NEGATION = ("not only", "khong chi", "no longer needed", "nothing but")
 
     @classmethod
+    def _negation_scope_texts(cls, text: str) -> list[str]:
+        """Các dạng của câu để dò phủ định, gồm cả phủ định ghép.
+
+        "no Docker or CI experience" phủ định **cả** Docker lẫn CI. Dò thẳng
+        " no ci " thì trượt, vì `ci` đứng sau `or` chứ không ngay sau `no`.
+
+        Cách xử lý: với mỗi cue phủ định, dựng lại câu sao cho mọi mục trong
+        danh sách ghép đứng ngay sau cue. Câu gốc giữ nguyên — nó vẫn cần cho
+        các cue dài ("no experience with") và cho trường hợp chỉ một mục.
+
+        Chỉ tách theo liên từ ĐỨNG SAU một cue phủ định: "Docker and Kubernetes"
+        trong một câu khẳng định là hai kỹ năng có thật, không được tách.
+        """
+        forms = [text]
+        for joiner in cls._NEGATED_LIST_JOINERS:
+            # "no docker or ci" -> "no docker no ci"
+            pattern = re.compile(
+                r"\b(no|without|never|khong|chua)\b"
+                r"((?:\s+[a-z0-9][a-z0-9+#./-]*)+?)"
+                r"\s+" + joiner + r"\s+"
+                r"([a-z0-9][a-z0-9+#./-]*)"
+            )
+
+            def _expand(match: re.Match[str]) -> str:
+                cue, first_items, last_item = match.group(1), match.group(2), match.group(3)
+                # Giữ nguyên độ dài tương đối: mục đầu vẫn nằm sau cue gốc, mục
+                # sau được gắn thêm một cue cùng loại.
+                return f"{cue}{first_items} {cue} {last_item}"
+
+            expanded = pattern.sub(_expand, text)
+            if expanded != text:
+                forms.append(expanded)
+        return forms
+
+    @classmethod
     def _explicitly_negated(cls, spec: RequirementSpec, chunk: DocumentChunk) -> str | None:
         """Thuật ngữ bị CV phủ định dứt khoát, nếu có.
 
         Trả về nhãn bị phủ định để ghi vào lý do, ``None`` nếu không có.
         """
-        text = f" {normalize_text(chunk.text)} "
+        raw = f" {normalize_text(chunk.text)} "
         for phrase in cls._NOT_A_NEGATION:
-            text = text.replace(f" {phrase} ", " <<affirmative>> ")
+            raw = raw.replace(f" {phrase} ", " <<affirmative>> ")
+        texts = cls._negation_scope_texts(raw)
         for term in spec.terms:
             for variant in term.variants:
                 for cue in cls._NEGATION_CUES:
-                    if f" {cue} {variant} " in text:
+                    needle = f" {cue} {variant} "
+                    if any(needle in text for text in texts):
                         return term.label
         return None
 

@@ -168,7 +168,7 @@ class Settings(BaseSettings):
     #: hồ sơ đã chấm bằng luật cũ sẽ được coi là "đã chấm" và **tái sử dụng** —
     #: chấm lại không có tác dụng gì, kể cả sau khi xoá dữ liệu, vì fingerprint
     #: vẫn trùng.
-    DETERMINISTIC_RULES_VERSION: str = "deterministic-rules-v1.7"
+    DETERMINISTIC_RULES_VERSION: str = "deterministic-rules-v1.8"
     MANDATORY_CRITERIA_WEIGHT_DEFAULT: float = 0.7
     NICE_TO_HAVE_WEIGHT_DEFAULT: float = 0.3
     MIN_EVIDENCE_COVERAGE: float = 0.7

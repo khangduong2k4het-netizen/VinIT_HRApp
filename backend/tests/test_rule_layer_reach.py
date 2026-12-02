@@ -241,3 +241,84 @@ def test_a_candidate_who_lacks_python_is_still_not_matched():
     cv = ("A\nSUMMARY\nExperienced Java backend developer looking to move towards Python.\n")
     result = deterministic_matcher.evaluate_criteria(cv, python, None)
     assert result["findings"] == []
+
+
+# ---------------------------------------------------------------------------
+# (e) Luật âm phải hiểu câu phủ định NGẮN, và phủ định GHÉP
+#
+# Đo trên CV production (hồ sơ 80615386), nguyên văn:
+#
+#     "Strong on process and documentation; no Docker or CI experience"
+#
+# Câu này nói rõ cả Docker lẫn CI đều không có — dạng bằng chứng mạnh nhất có
+# thể, vì ứng viên tự nói. Nhưng `_NEGATION_CUES` chỉ có cụm DÀI ("no experience
+# with", "no knowledge of"), không có dạng ngắn "no <X>". Kết quả: cả hai tiêu
+# chí rơi sang LLM, và `so_rule` đứng ở 1/7 khi đáng lẽ phải là 3/7.
+#
+# Vì sao phải cẩn thận: "no" và "without" là hai cue RẤT phổ biến trong câu
+# khẳng định ("no problem using Docker", "I have no doubt Docker..."). Thêm
+# chúng vào có thể biến một câu khen thành một lời loại — đúng loại sai tệ nhất.
+# ---------------------------------------------------------------------------
+_DOCKER_TERMS = ["Docker", "container", "Dockerfile", "deployment", "containerised"]
+_CI_TERMS = ["CI", "CI/CD", "pipeline", "GitHub Actions", "Jenkins"]
+
+
+def _outcome_for(sentence: str, terms: list[str], name: str = "Docker"):
+    items = [{"criterion_id": "c0", "name": name, "category": "MUST_HAVE",
+              "weight_in_group": 1, "display_order": 1,
+              "requirement_spec": {"kind": "SKILL", "terms": terms}}]
+    result = deterministic_matcher.evaluate_criteria(
+        f"A\nWORK EXPERIENCE\n- {sentence}\n", items, None)
+    return [(f["outcome"], f["decision_source"]) for f in result["findings"]]
+
+
+@pytest.mark.parametrize("sentence", [
+    "no Docker experience",
+    "Never used Docker in production",
+    "without Docker experience",
+    "chua tung dung Docker",
+])
+def test_short_negation_makes_the_rule_decide(sentence):
+    """Câu phủ định ngắn phải để LUẬT kết luận, không đẩy sang model."""
+    assert _outcome_for(sentence, _DOCKER_TERMS) == [("NO_MATCH", "RULE")]
+
+
+def test_listed_negation_applies_to_every_item():
+    """"no Docker or CI experience" phủ định CẢ HAI, không chỉ mục đầu.
+
+    Đây là ca production thật. Tách danh sách là điều kiện để `ci` khớp cue
+    `no` — nếu không, nó đứng sau `or` và không bao giờ khớp.
+    """
+    cv = ("A\nWORK EXPERIENCE\n"
+          "- Strong on process and documentation; no Docker or CI experience\n")
+    items = [
+        {"criterion_id": "c4", "name": "Containerised Deployment with Docker",
+         "category": "NICE_TO_HAVE", "weight_in_group": 1, "display_order": 1,
+         "requirement_spec": {"kind": "SKILL", "terms": _DOCKER_TERMS}},
+        {"criterion_id": "c5", "name": "Automated Testing in CI Pipeline",
+         "category": "NICE_TO_HAVE", "weight_in_group": 1, "display_order": 2,
+         "requirement_spec": {"kind": "SKILL", "terms": _CI_TERMS}},
+    ]
+    result = deterministic_matcher.evaluate_criteria(cv, items, None)
+    decided = {f["criterion_id"]: f["outcome"] for f in result["findings"]}
+    assert decided == {"c4": "NO_MATCH", "c5": "NO_MATCH"}
+
+
+@pytest.mark.parametrize("sentence", [
+    "Not only Docker but also Kubernetes",
+    "No problem using Docker daily",
+    "I have no doubt Docker is the right tool and I use it",
+])
+def test_affirmative_sentences_are_never_turned_into_a_rejection(sentence):
+    """"no" xuất hiện trong câu KHẲNG ĐỊNH — không được kết luận trượt.
+
+    Ba câu này đều chứa "no"/"not". Nếu luật âm khớp bừa theo cue, mỗi câu
+    thành một lời loại cho một ứng viên đang nói tốt về chính kỹ năng đó.
+    """
+    assert _outcome_for(sentence, _DOCKER_TERMS) != [("NO_MATCH", "RULE")]
+
+
+def test_positive_mention_still_wins_when_negation_is_absent():
+    """Câu khẳng định đơn giản không được biến thành NO_MATCH bởi bản sửa này."""
+    assert _outcome_for("Deployed Docker containers to production",
+                        _DOCKER_TERMS) != [("NO_MATCH", "RULE")]
