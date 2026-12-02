@@ -171,7 +171,7 @@ def test_portal_is_off_by_default_and_lists_only_published_positions(client, por
         conn.execute(text("UPDATE app_private.positions SET posting_content = 'Competitive salary and health insurance' WHERE position_id = :p"),
                      {"p": seed["pos"]})
     listed = client.get("/v1/public/positions").json()["positions"]
-    assert [p["code"] for p in listed] == [seed["pos"]] and set(listed[0]) == {"code", "title", "unit", "location", "employment_type"}
+    assert [p["code"] for p in listed] == [seed["pos"]] and set(listed[0]) == {"code", "title", "unit", "location", "employment_type", "level", "work_mode", "opened_at", "headcount"}
     detail = client.get(f"/v1/public/positions/{seed['pos']}")
     assert detail.status_code == 200
     body = detail.json()

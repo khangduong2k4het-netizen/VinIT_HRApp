@@ -61,7 +61,8 @@ def _require_enabled():
 
 
 OPEN_POSITION_SQL = """
-    SELECT p.position_id, p.position_code, p.title, p.org_unit, p.work_location, p.employment_type
+    SELECT p.position_id, p.position_code, p.title, p.org_unit, p.work_location, p.employment_type,
+           p.level, p.work_mode, p.opened_at, p.headcount
     FROM app_private.positions p
     WHERE p.status = 'OPEN' AND p.public_apply_enabled
       AND EXISTS (SELECT 1 FROM app_private.criteria_versions cv
@@ -78,7 +79,9 @@ def list_public_positions():
     try:
         rows = db.execute(text(OPEN_POSITION_SQL + " ORDER BY p.opened_at DESC NULLS LAST LIMIT 200")).fetchall()
         return {"positions": [{"code": r.position_code, "title": r.title, "unit": r.org_unit,
-                               "location": r.work_location, "employment_type": r.employment_type} for r in rows]}
+                               "location": r.work_location, "employment_type": r.employment_type,
+                               "level": r.level, "work_mode": r.work_mode, "opened_at": r.opened_at,
+                               "headcount": r.headcount} for r in rows]}
     finally:
         db.close()
 
@@ -91,7 +94,7 @@ def get_public_position(position_code: str):
     try:
         row = db.execute(text("""
             SELECT q.position_code, q.title, q.org_unit, q.work_location, q.employment_type,
-                   p.level, p.work_mode, p.posting_content, p.opened_at,
+                   p.level, p.work_mode, p.posting_content, p.opened_at, p.headcount,
                    (SELECT content_text FROM app_private.jd_versions j WHERE j.position_id = q.position_id
                     ORDER BY version_number DESC LIMIT 1) AS jd_content,
                    (SELECT language_code FROM app_private.jd_versions j WHERE j.position_id = q.position_id
@@ -105,7 +108,7 @@ def get_public_position(position_code: str):
         return {
             "code": row["position_code"], "title": row["title"], "unit": row["org_unit"],
             "location": row["work_location"], "employment_type": row["employment_type"],
-            "level": row["level"], "work_mode": row["work_mode"], "opened_at": row["opened_at"],
+            "level": row["level"], "work_mode": row["work_mode"], "opened_at": row["opened_at"], "headcount": row["headcount"],
             "posting_content": row["posting_content"], "jd": row["jd_content"], "jd_language": row["jd_language"],
         }
     finally:
