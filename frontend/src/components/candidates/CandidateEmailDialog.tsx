@@ -159,7 +159,7 @@ export default function CandidateEmailDialog({ open, applicationId, templateCode
 
   return (
     <Dialog open={open} onClose={() => !busy && onClose()} maxWidth="md" fullWidth>
-      <DialogTitle sx={{ color: '#0A2B57', fontWeight: 700 }}>{draft ? t('Bản nháp thư gửi ứng viên') : t('Soạn thư gửi ứng viên')}</DialogTitle>
+      <DialogTitle sx={{ color: 'primary.main', fontWeight: 700 }}>{draft ? t('Bản nháp thư gửi ứng viên') : t('Soạn thư gửi ứng viên')}</DialogTitle>
       <DialogContent dividers>
         {loading ? <Box sx={{ py: 6, textAlign: 'center' }}><CircularProgress size={28} /></Box> : (
           <>
@@ -195,7 +195,7 @@ export default function CandidateEmailDialog({ open, applicationId, templateCode
               </Grid>
               {needsInterview && (
                 <Grid item xs={12}>
-                  <Box sx={{ p: 1.5, border: '1px dashed #C9D3E0', borderRadius: 2, bgcolor: '#F8FAFC' }}>
+                  <Box sx={{ p: 1.5, border: '1px dashed #C9D3E0', borderRadius: 2, bgcolor: 'background.subtle' }}>
                     <Typography variant="subtitle2" sx={{ mb: 1 }}>{t('Thông tin buổi phỏng vấn')}</Typography>
                     <Grid container spacing={1.5} alignItems="center">
                       <Grid item xs={12} sm={5}>

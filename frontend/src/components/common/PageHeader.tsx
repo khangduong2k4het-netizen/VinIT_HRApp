@@ -29,7 +29,7 @@ export default function PageHeader({ eyebrow, title, description, actions }: Pag
           <Typography
             variant="overline"
             sx={{
-              color: '#C72127',
+              color: 'secondary.main',
               display: 'inline-flex',
               alignItems: 'center',
               gap: 0.75,
@@ -42,7 +42,7 @@ export default function PageHeader({ eyebrow, title, description, actions }: Pag
         <Typography
           component="h1"
           variant="h1"
-          sx={{ color: '#0F172A', overflowWrap: 'anywhere' }}
+          sx={{ color: 'text.primary', overflowWrap: 'anywhere' }}
         >
           {title}
         </Typography>

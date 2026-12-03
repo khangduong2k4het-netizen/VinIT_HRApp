@@ -12,7 +12,7 @@ export default function JdText({ text, body2 = false }: { text: string; body2?: 
     <Box sx={{ color: '#1E293B' }}>
       {blocks.map((block, index) => {
         if (block.type === 'heading') {
-          return <Typography key={index} component="h4" sx={{ fontWeight: 700, color: '#0A2B57', fontSize: 15, mt: index === 0 ? 0 : 2.25, mb: 0.75 }}>{block.text}</Typography>;
+          return <Typography key={index} component="h4" sx={{ fontWeight: 700, color: 'primary.main', fontSize: 15, mt: index === 0 ? 0 : 2.25, mb: 0.75 }}>{block.text}</Typography>;
         }
         if (block.type === 'bullets') {
           return (

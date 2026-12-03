@@ -16,7 +16,7 @@ export default function LanguageSwitcher({ light = false }: { light?: boolean })
         p: '2px',
         borderRadius: '8px',
         flexShrink: 0,
-        backgroundColor: light ? 'rgba(255,255,255,0.14)' : '#F1F5F9',
+        backgroundColor: light ? 'rgba(255,255,255,0.14)' : 'background.muted',
         border: light ? '1px solid rgba(255,255,255,0.22)' : '1px solid #E2E8F0',
       }}
     >
@@ -38,13 +38,13 @@ export default function LanguageSwitcher({ light = false }: { light?: boolean })
               borderRadius: '6px',
               fontWeight: active ? 700 : 500,
               color: light
-                ? (active ? '#0A2B57' : 'rgba(255,255,255,0.85)')
-                : (active ? '#0A2B57' : '#64748B'),
-              backgroundColor: active ? '#FFFFFF' : 'transparent',
+                ? (active ? 'primary.main' : 'rgba(255,255,255,0.85)')
+                : (active ? 'primary.main' : 'text.muted'),
+              backgroundColor: active ? 'background.paper' : 'transparent',
               boxShadow: active ? '0 1px 2px rgba(15,23,42,0.08)' : 'none',
               '&:hover': {
                 backgroundColor: active
-                  ? '#FFFFFF'
+                  ? 'background.paper'
                   : (light ? 'rgba(255,255,255,0.12)' : 'rgba(15,23,42,0.04)'),
               },
             }}

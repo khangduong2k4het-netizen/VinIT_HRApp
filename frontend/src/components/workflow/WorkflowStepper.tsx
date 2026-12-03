@@ -25,9 +25,9 @@ const STATUS_LABELS: Record<string, string> = {
 };
 
 function StepIcon({ status }: { status: string }) {
-  if (status === 'COMPLETED') return <CheckCircleIcon sx={{ color: '#067647', fontSize: 22 }} aria-hidden />;
-  if (status === 'BLOCKED') return <ErrorOutlineIcon sx={{ color: '#B42318', fontSize: 22 }} aria-hidden />;
-  if (status === 'CURRENT') return <RadioButtonCheckedIcon sx={{ color: '#C72127', fontSize: 22 }} aria-hidden />;
+  if (status === 'COMPLETED') return <CheckCircleIcon sx={{ color: 'success.main', fontSize: 22 }} aria-hidden />;
+  if (status === 'BLOCKED') return <ErrorOutlineIcon sx={{ color: 'error.main', fontSize: 22 }} aria-hidden />;
+  if (status === 'CURRENT') return <RadioButtonCheckedIcon sx={{ color: 'secondary.main', fontSize: 22 }} aria-hidden />;
   return <RadioButtonUncheckedIcon sx={{ color: '#CBD5E1', fontSize: 22 }} aria-hidden />;
 }
 
@@ -39,11 +39,11 @@ export default function WorkflowStepper({ workspace }: { workspace: PositionWork
     <Card sx={{ mb: 2.5 }} aria-label={t('Tiến trình tuyển dụng của vị trí')}>
       <CardContent sx={{ py: 2.25 }}>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2, flexWrap: 'wrap', mb: 2 }}>
-          <Typography variant="h4" sx={{ color: '#0F172A' }}>{t('Tiến trình vị trí')}</Typography>
+          <Typography variant="h4" sx={{ color: 'text.primary' }}>{t('Tiến trình vị trí')}</Typography>
           <Chip
             size="small"
             label={`${t('Bước hiện tại:')} ${t(STEP_LABELS[workspace.workflow.current_step])}`}
-            sx={{ bgcolor: '#EEF4FC', color: '#0A2B57', border: '1px solid #C7DDF7', fontWeight: 600 }}
+            sx={{ bgcolor: 'background.tint', color: 'primary.main', border: '1px solid #C7DDF7', fontWeight: 600 }}
           />
         </Box>
         <Stepper

@@ -22,6 +22,12 @@ export const monoFontFamily = [
   'monospace',
 ].join(',');
 
+// Extra palette tokens used in `sx` (plan 6.6): `text.muted` for icons and captions, and three light backgrounds.
+declare module '@mui/material/styles' {
+  interface TypeText { muted: string }
+  interface TypeBackground { subtle: string; muted: string; tint: string }
+}
+
 // VinUni Brand Colors — Academic Light Design System
 export const brandColors = {
   primary: '#0A2B57',       // VinUni Deep Navy
@@ -84,11 +90,15 @@ const theme = createTheme({
     background: {
       default: brandColors.canvas,
       paper: brandColors.surface,
+      subtle: '#F8FAFC',
+      muted: brandColors.subtle,
+      tint: brandColors.primarySoft,
     },
     text: {
       primary: '#0F172A',
       secondary: '#475569',
       disabled: '#94A3B8',
+      muted: '#64748B',
     },
     divider: brandColors.border,
   },

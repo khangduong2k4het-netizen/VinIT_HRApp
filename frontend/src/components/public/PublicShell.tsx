@@ -10,14 +10,14 @@ import LanguageSwitcher from '@/i18n/LanguageSwitcher';
 export default function PublicShell({ children, width = 'sm' }: { children: React.ReactNode; width?: 'sm' | 'md' }) {
   const { t } = useI18n();
   return (
-    <Box sx={{ minHeight: '100vh', bgcolor: '#F6F8FB' }}>
-      <Box component="header" sx={{ bgcolor: '#fff', borderBottom: '1px solid #E5EAF0' }}>
+    <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
+      <Box component="header" sx={{ bgcolor: 'background.paper', borderBottom: '1px solid #E5EAF0' }}>
         <Container maxWidth="lg" sx={{ height: 60, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <Stack component={Link} href="/apply" direction="row" spacing={1.5} alignItems="center" sx={{ textDecoration: 'none' }}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/vinuni-logo.png" alt="VinUniversity" height={30} style={{ display: 'block' }} />
             <Divider orientation="vertical" flexItem sx={{ my: 1.5 }} />
-            <Typography component="span" sx={{ fontWeight: 700, fontSize: 14, color: '#0A2B57' }}>
+            <Typography component="span" sx={{ fontWeight: 700, fontSize: 14, color: 'primary.main' }}>
               {t('Cơ hội nghề nghiệp tại VinUni')}
             </Typography>
           </Stack>

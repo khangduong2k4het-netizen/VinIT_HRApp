@@ -154,7 +154,7 @@ export default function EvidenceCard({
               sx={{
                 fontWeight: 600,
                 fontSize: 11,
-                color: result.category === 'MUST_HAVE' ? '#941616' : '#475569',
+                color: result.category === 'MUST_HAVE' ? 'secondary.dark' : 'text.secondary',
                 textTransform: 'uppercase',
                 letterSpacing: '0.04em',
               }}
@@ -177,7 +177,7 @@ export default function EvidenceCard({
           )}
         </Box>
 
-        <Typography variant="body1" sx={{ fontWeight: 600, fontSize: 14, color: '#0F172A', mb: 0.5 }}>
+        <Typography variant="body1" sx={{ fontWeight: 600, fontSize: 14, color: 'text.primary', mb: 0.5 }}>
           {result.criterion_name}
         </Typography>
         {result.reasoning && (
@@ -190,9 +190,9 @@ export default function EvidenceCard({
           <Paper
             elevation={0}
             sx={{
-              backgroundColor: selected ? '#EEF6FE' : '#F8FAFC',
+              backgroundColor: selected ? '#EEF6FE' : 'background.subtle',
               border: '1px solid',
-              borderColor: selected ? '#B2DDFF' : '#E5EAF0',
+              borderColor: selected ? '#B2DDFF' : 'divider',
               borderLeft: '3px solid',
               borderLeftColor: selected ? '#2599DC' : '#CBD5E1',
               p: 1.5,
@@ -217,7 +217,7 @@ export default function EvidenceCard({
                   size="small"
                   variant="text"
                   endIcon={<OpenInNewIcon sx={{ fontSize: '13px !important' }} />}
-                  sx={{ py: 0.25, px: 1, fontSize: 11.5, color: '#0A2B57', fontWeight: 600 }}
+                  sx={{ py: 0.25, px: 1, fontSize: 11.5, color: 'primary.main', fontWeight: 600 }}
                   onClick={e => { e.stopPropagation(); if (page) onJumpToPage(page, result.criterion_id); }}
                 >
                   {t('Trang {0} · Đã xác minh', page)}
@@ -227,8 +227,8 @@ export default function EvidenceCard({
                   label={!verified ? t('Trích dẫn chưa xác minh') : t('Đoạn trích đã xác minh')}
                   size="small"
                   sx={{
-                    backgroundColor: verified ? '#EEF4FC' : '#FFFAEB',
-                    color: verified ? '#0A2B57' : '#B54708',
+                    backgroundColor: verified ? 'background.tint' : '#FFFAEB',
+                    color: verified ? 'primary.main' : 'warning.main',
                     fontWeight: 600,
                     fontSize: 11,
                     height: 21,
@@ -266,7 +266,7 @@ export default function EvidenceCard({
                     }
                     sx={{
                       bgcolor: signoff.verdict === 'CONFIRMED' ? '#ECFDF3' : '#FEF2F2',
-                      color: signoff.verdict === 'CONFIRMED' ? '#067647' : '#941616',
+                      color: signoff.verdict === 'CONFIRMED' ? 'success.main' : 'secondary.dark',
                       border: `1px solid ${signoff.verdict === 'CONFIRMED' ? '#A6F4C5' : '#FECACA'}`,
                       fontWeight: 600,
                       fontSize: 11.5,
@@ -336,7 +336,7 @@ export default function EvidenceCard({
                     value={reasonCode}
                     onChange={e => setReasonCode(e.target.value as EvidenceSignoffReasonCode)}
                     disabled={saving}
-                    sx={{ bgcolor: '#FFFFFF' }}
+                    sx={{ bgcolor: 'background.paper' }}
                   >
                     {SIGNOFF_REASON_LIST.map(code => (
                       <MenuItem key={code} value={code}>{t(SIGNOFF_REASON_LABELS[code])}</MenuItem>
@@ -350,7 +350,7 @@ export default function EvidenceCard({
                     onChange={e => setNote(e.target.value)}
                     disabled={saving}
                     inputProps={{ maxLength: 500 }}
-                    sx={{ bgcolor: '#FFFFFF' }}
+                    sx={{ bgcolor: 'background.paper' }}
                   />
                   <Stack direction="row" spacing={1} justifyContent="flex-end">
                     <Button size="small" onClick={() => setDisputeOpen(false)} disabled={saving}>

@@ -103,7 +103,7 @@ export default function RateTrendChart({ points, markers, grain, ariaLabel }: {
             px: 1.5,
             py: 0.75,
             borderRadius: '8px',
-            bgcolor: '#F8FAFC',
+            bgcolor: 'background.subtle',
             border: '1px solid #E5EAF0',
             display: 'flex',
             justifyContent: 'space-between',
@@ -112,14 +112,14 @@ export default function RateTrendChart({ points, markers, grain, ariaLabel }: {
             flexWrap: 'wrap',
           }}
         >
-          <Typography variant="caption" className="tabular-nums" sx={{ color: '#0F172A', fontWeight: 600 }}>
+          <Typography variant="caption" className="tabular-nums" sx={{ color: 'text.primary', fontWeight: 600 }}>
             {periodLabel(hovered.period, grain)}:{' '}
             {hovered.insufficient
               ? `${hovered.count}/${hovered.total} · ${t('chưa đủ dữ liệu')}`
               : `${pct(hovered.value)} (${hovered.count}/${hovered.total}) · 95% CI [${pct(hovered.low)}–${pct(hovered.high)}]`}
           </Typography>
           {hoveredMarkers.length > 0 && (
-            <Typography variant="caption" sx={{ color: '#C72127', fontWeight: 600 }}>
+            <Typography variant="caption" sx={{ color: 'secondary.main', fontWeight: 600 }}>
               {hoveredMarkers.map(m => m.title).join(' · ')}
             </Typography>
           )}

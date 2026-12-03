@@ -77,10 +77,10 @@ export default function NextActionCard({ workspace, onAction }: NextActionCardPr
       <CardContent sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap', py: 2 }}>
         <Box sx={{ minWidth: 260, flex: 1 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 0.5 }}>
-            <Typography variant="overline" sx={{ color: '#C72127' }}>{t('Hành động tiếp theo')}</Typography>
+            <Typography variant="overline" sx={{ color: 'secondary.main' }}>{t('Hành động tiếp theo')}</Typography>
             {action.blocked_reason_code && <Chip size="small" label={t('Đang chờ')} color="warning" variant="outlined" />}
           </Box>
-          <Typography variant="h3" sx={{ fontSize: 17, color: '#0F172A' }}>{t(label)}</Typography>
+          <Typography variant="h3" sx={{ fontSize: 17, color: 'text.primary' }}>{t(label)}</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.35 }}>{t(description)}</Typography>
         </Box>
         {onAction ? (

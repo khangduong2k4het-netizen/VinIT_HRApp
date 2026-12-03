@@ -25,7 +25,7 @@ export default function PositionSummary({ workspace }: { workspace: PositionWork
             <CardContent sx={{ py: 1.75, px: 2, '&:last-child': { pb: 1.75 } }}>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mb: 0.5 }}>
                 <Box component="span" aria-hidden sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: card.dot, flexShrink: 0 }} />
-                <Typography variant="caption" noWrap sx={{ color: '#64748B', fontWeight: 500 }}>{card.label}</Typography>
+                <Typography variant="caption" noWrap sx={{ color: 'text.muted', fontWeight: 500 }}>{card.label}</Typography>
               </Box>
               <Typography className="tabular-nums" sx={{ fontSize: 26, fontWeight: 700, color: card.color, lineHeight: 1.2 }}>
                 {card.value}

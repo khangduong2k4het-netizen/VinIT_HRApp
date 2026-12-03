@@ -81,7 +81,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   if (isPublicPath(pathname)) return <>{children}</>;
   if (isLoading || (!authenticated && !authError)) return (
-    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '100vh', bgcolor: '#F6F8FB' }}>
+    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '100vh', bgcolor: 'background.default' }}>
       <CircularProgress color="primary" size={32} aria-label={t('Đang xác thực')} />
     </Box>
   );
@@ -97,7 +97,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const drawerWidth = sidebarCollapsed ? DRAWER_COLLAPSED_WIDTH : DRAWER_WIDTH;
 
   return (
-    <Box sx={{ display: 'flex', minHeight: '100vh', backgroundColor: '#F6F8FB' }}>
+    <Box sx={{ display: 'flex', minHeight: '100vh', backgroundColor: 'background.default' }}>
       <Sidebar
         mobileOpen={mobileOpen}
         onClose={() => setMobileOpen(false)}
@@ -118,7 +118,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         sx={{
           flexGrow: 1,
           minWidth: 0,
-          backgroundColor: '#F6F8FB',
+          backgroundColor: 'background.default',
           minHeight: '100vh',
         }}
       >

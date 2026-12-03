@@ -57,19 +57,19 @@ function ResultRow({
         </Typography>
       </TableCell>
       <TableCell className="tabular-nums">
-        <Typography variant="body2" className="mono-code" sx={{ fontWeight: 700, color: '#0A2B57' }}>
+        <Typography variant="body2" className="mono-code" sx={{ fontWeight: 700, color: 'primary.main' }}>
           {scoreText(result.matching_score)}
         </Typography>
         {result.matching_score != null && (
           <LinearProgress
             variant="determinate"
             value={Math.max(0, Math.min(100, result.matching_score))}
-            sx={{ height: 5, mt: 0.5, width: 72, '& .MuiLinearProgress-bar': { bgcolor: result.matching_score >= 75 ? '#067647' : '#0A2B57' } }}
+            sx={{ height: 5, mt: 0.5, width: 72, '& .MuiLinearProgress-bar': { bgcolor: result.matching_score >= 75 ? 'success.main' : 'primary.main' } }}
           />
         )}
       </TableCell>
       <TableCell className="tabular-nums">
-        <Typography variant="body2" className="mono-code" sx={{ fontWeight: 600, color: result.evidence_coverage < 0.7 ? '#B54708' : '#0F172A' }}>
+        <Typography variant="body2" className="mono-code" sx={{ fontWeight: 600, color: result.evidence_coverage < 0.7 ? 'warning.main' : 'text.primary' }}>
           {Math.round(result.evidence_coverage * 100)}%
         </Typography>
         <LinearProgress
@@ -294,7 +294,7 @@ export default function ScanPanel({ positionId }: { positionId: string }) {
         {contactError && <Alert severity="error">{contactError}</Alert>}
         {contact && (
           <Stack spacing={2}>
-            <Box sx={{ p: 1.5, bgcolor: '#F8FAFC', borderRadius: 1, border: '1px solid #E2E8F0' }}>
+            <Box sx={{ p: 1.5, bgcolor: 'background.subtle', borderRadius: 1, border: '1px solid #E2E8F0' }}>
               <Typography variant="body2"><strong>{t('Ứng viên')}:</strong> {contact.display_name || poolRef(contact.application_id)}</Typography>
               <Typography variant="body2"><strong>Email:</strong> {contact.email || '—'}</Typography>
               <Typography variant="body2"><strong>{t('Số điện thoại')}:</strong> {contact.phone || '—'}</Typography>

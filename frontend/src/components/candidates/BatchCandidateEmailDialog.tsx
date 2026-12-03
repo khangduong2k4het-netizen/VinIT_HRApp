@@ -263,7 +263,7 @@ export default function BatchCandidateEmailDialog({
 
   return (
     <Dialog open={open} onClose={() => !sending && onClose()} maxWidth="md" fullWidth>
-      <DialogTitle sx={{ color: '#0A2B57', fontWeight: 700 }}>
+      <DialogTitle sx={{ color: 'primary.main', fontWeight: 700 }}>
         {t('Soạn thư hàng loạt (duyệt từng người)')}
       </DialogTitle>
 
@@ -288,7 +288,7 @@ export default function BatchCandidateEmailDialog({
             </TextField>
 
             {template === 'INTERVIEW_INVITE' && (
-              <Box sx={{ p: 1.5, border: '1px dashed #C9D3E0', borderRadius: 2, bgcolor: '#F8FAFC' }}>
+              <Box sx={{ p: 1.5, border: '1px dashed #C9D3E0', borderRadius: 2, bgcolor: 'background.subtle' }}>
                 <Typography variant="subtitle2" sx={{ mb: 1 }}>
                   {t('Thông tin phỏng vấn dùng chung (tùy chọn — vẫn chỉnh được theo từng người)')}
                 </Typography>

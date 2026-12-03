@@ -145,10 +145,10 @@ export default function Sidebar({
           />
           {!isCollapsed && (
             <Box sx={{ pl: 1, borderLeft: '1px solid #E2E8F0', lineHeight: 1.15 }}>
-              <Typography sx={{ fontSize: 12, fontWeight: 700, color: '#0A2B57', letterSpacing: '0.02em' }}>
+              <Typography sx={{ fontSize: 12, fontWeight: 700, color: 'primary.main', letterSpacing: '0.02em' }}>
                 HRA
               </Typography>
-              <Typography sx={{ fontSize: 10, fontWeight: 500, color: '#64748B' }}>
+              <Typography sx={{ fontSize: 10, fontWeight: 500, color: 'text.muted' }}>
                 CV Screening
               </Typography>
             </Box>
@@ -164,8 +164,8 @@ export default function Sidebar({
                 display: { xs: 'none', md: 'inline-flex' },
                 width: 40,
                 height: 40,
-                color: '#64748B',
-                '&:hover': { backgroundColor: '#F1F5F9', color: '#0A2B57' },
+                color: 'text.muted',
+                '&:hover': { backgroundColor: 'background.muted', color: 'primary.main' },
               }}
             >
               <ChevronLeftIcon fontSize="small" />
@@ -182,8 +182,8 @@ export default function Sidebar({
               onClick={onToggleCollapse}
               aria-label={t('Mở rộng thanh bên')}
               sx={{
-                width: 40, height: 40, color: '#0A2B57', backgroundColor: '#FFFFFF', border: '1px solid #D5DCE6',
-                '&:hover': { backgroundColor: '#EEF4FC', borderColor: '#0A2B57' },
+                width: 40, height: 40, color: 'primary.main', backgroundColor: 'background.paper', border: '1px solid #D5DCE6',
+                '&:hover': { backgroundColor: 'background.tint', borderColor: 'primary.main' },
               }}
             >
               <ChevronRightIcon fontSize="small" />
@@ -216,7 +216,7 @@ export default function Sidebar({
                       px: 1.5,
                       pt: 0.75,
                       pb: 0.5,
-                      color: '#64748B',
+                      color: 'text.muted',
                       fontSize: 10.5,
                       letterSpacing: '0.06em',
                     }}
@@ -241,8 +241,8 @@ export default function Sidebar({
                         px: isCollapsed ? 0 : 1.5,
                         justifyContent: isCollapsed ? 'center' : 'flex-start',
                         position: 'relative',
-                        color: selected ? '#0A2B57' : '#334155',
-                        backgroundColor: selected ? '#EEF4FC' : 'transparent',
+                        color: selected ? 'primary.main' : '#334155',
+                        backgroundColor: selected ? 'background.tint' : 'transparent',
                         '&::before': selected
                           ? {
                               content: '""',
@@ -252,24 +252,24 @@ export default function Sidebar({
                               bottom: 7,
                               width: 3,
                               borderRadius: '0 3px 3px 0',
-                              backgroundColor: '#C72127',
+                              backgroundColor: 'secondary.main',
                             }
                           : undefined,
                         '&.Mui-selected': {
-                          backgroundColor: '#EEF4FC',
-                          color: '#0A2B57',
+                          backgroundColor: 'background.tint',
+                          color: 'primary.main',
                           '&:hover': { backgroundColor: '#E3EEFA' },
-                          '& .MuiListItemIcon-root': { color: '#0A2B57' },
+                          '& .MuiListItemIcon-root': { color: 'primary.main' },
                         },
                         '&:hover': {
-                          backgroundColor: '#F1F5F9',
-                          color: '#0F172A',
+                          backgroundColor: 'background.muted',
+                          color: 'text.primary',
                         },
                       }}
                     >
                       <ListItemIcon
                         sx={{
-                          color: selected ? '#0A2B57' : '#64748B',
+                          color: selected ? 'primary.main' : 'text.muted',
                           minWidth: isCollapsed ? 0 : 32,
                           justifyContent: 'center',
                         }}
@@ -313,13 +313,13 @@ export default function Sidebar({
               size="small"
               onClick={onToggleCollapse}
               aria-label={t('Mở rộng thanh bên')}
-              sx={{ width: 40, height: 40, color: '#64748B', '&:hover': { backgroundColor: '#F1F5F9', color: '#0A2B57' } }}
+              sx={{ width: 40, height: 40, color: 'text.muted', '&:hover': { backgroundColor: 'background.muted', color: 'primary.main' } }}
             >
               <ChevronRightIcon fontSize="small" />
             </IconButton>
           </Tooltip>
         ) : (
-          <Typography variant="caption" sx={{ color: '#94A3B8', fontSize: 11, display: 'block', lineHeight: 1.4 }}>
+          <Typography variant="caption" sx={{ color: 'text.disabled', fontSize: 11, display: 'block', lineHeight: 1.4 }}>
             © {new Date().getFullYear()} VinUniversity · {t('Nội bộ sử dụng')}
           </Typography>
         )}
@@ -339,7 +339,7 @@ export default function Sidebar({
           '& .MuiDrawer-paper': {
             width: DRAWER_WIDTH,
             boxSizing: 'border-box',
-            backgroundColor: '#FFFFFF',
+            backgroundColor: 'background.paper',
             borderRight: '1px solid #E5EAF0',
           },
         }}
@@ -357,7 +357,7 @@ export default function Sidebar({
           '& .MuiDrawer-paper': {
             width,
             boxSizing: 'border-box',
-            backgroundColor: '#FFFFFF',
+            backgroundColor: 'background.paper',
             borderRight: '1px solid #E5EAF0',
             transition: 'width 0.18s ease',
             overflowX: 'hidden',

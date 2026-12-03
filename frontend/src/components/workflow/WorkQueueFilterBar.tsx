@@ -42,7 +42,7 @@ export default function WorkQueueFilterBar({ items, filter, shown, onChange }: {
           placeholder={t('Tìm mã hoặc tên vị trí')}
           inputProps={{ 'aria-label': t('Tìm mã hoặc tên vị trí') }}
           InputProps={{ startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> }}
-          sx={{ flex: '1 1 240px', minWidth: 0, bgcolor: '#fff' }}
+          sx={{ flex: '1 1 240px', minWidth: 0, bgcolor: 'background.paper' }}
         />
         <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', rowGap: 0.75 }} aria-label={t('Mức ưu tiên')}>
           {priorityCounts.filter(([p, n]) => n > 0 || filter.priorities.includes(p)).map(([p]) => {
@@ -56,7 +56,7 @@ export default function WorkQueueFilterBar({ items, filter, shown, onChange }: {
           exclusive size="small" value={filter.byPosition ? 'position' : 'list'}
           onChange={(_, value) => value && set({ byPosition: value === 'position' })}
           aria-label={t('Cách hiển thị')}
-          sx={{ bgcolor: '#fff' }}
+          sx={{ bgcolor: 'background.paper' }}
         >
           <ToggleButton value="list" sx={{ gap: 0.5, px: 1.25 }}><ViewListIcon fontSize="small" />{t('Từng việc')}</ToggleButton>
           <ToggleButton value="position" sx={{ gap: 0.5, px: 1.25 }}><ViewAgendaOutlinedIcon fontSize="small" />{t('Theo vị trí')}</ToggleButton>
@@ -71,7 +71,7 @@ export default function WorkQueueFilterBar({ items, filter, shown, onChange }: {
             label={`${t(group.label)} · ${groupCounts[group.id]}`}
             color={on ? 'primary' : 'default'} variant={on ? 'filled' : 'outlined'}
             onClick={() => set({ groups: toggle<WorkGroup>(filter.groups, group.id) })}
-            sx={{ fontWeight: on ? 600 : 500, bgcolor: on ? undefined : '#fff' }}
+            sx={{ fontWeight: on ? 600 : 500, bgcolor: on ? undefined : 'background.paper' }}
           />;
         })}
       </Stack>

@@ -110,7 +110,7 @@ test('a collapsed sidebar has a clear, labelled, 40px way back near the top', ()
   // The top one sits before the navigation list, and every toggle is at least 40px.
   assert.ok(sidebar.indexOf("aria-label={t('Mở rộng thanh bên')}") < sidebar.indexOf('{/* Navigation groups */}'));
   assert.ok((sidebar.match(/width: 40, height: 40/g) || []).length >= 2);
-  assert.match(sidebar, /width: 40,\s*height: 40,\s*color: '#64748B'/);
+  assert.match(sidebar, /width: 40,\s*height: 40,\s*color: 'text.muted'/);
 });
 
 test('only the language provider stores the chosen language, so /apply cannot reset it', () => {

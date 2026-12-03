@@ -70,7 +70,7 @@ function ItemCard({ item }: { item: WorkQueueItem }) {
           <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap', mb: 0.5 }}>
             <PriorityChip priority={item.priority} />
             {item.position_code && (
-              <Typography variant="caption" className="mono-code" sx={{ color: '#64748B', fontSize: 11.5 }}>
+              <Typography variant="caption" className="mono-code" sx={{ color: 'text.muted', fontSize: 11.5 }}>
                 {item.position_code}
               </Typography>
             )}
@@ -111,8 +111,8 @@ function PositionStatusChip({ status }: { status?: string }) {
 function CountBox({ item, compact = false }: { item: WorkQueueItem; compact?: boolean }) {
   const high = item.priority === 'HIGH';
   return (
-    <Box sx={{ minWidth: compact ? 40 : 48, px: compact ? 1 : 1.5, py: compact ? 0.25 : 0.5, borderRadius: '8px', bgcolor: high ? '#FEF2F2' : '#EEF4FC', textAlign: 'center' }}>
-      <Typography className="tabular-nums" sx={{ fontSize: compact ? 16 : 20, fontWeight: 700, color: high ? '#B42318' : '#0A2B57', lineHeight: 1.2 }}>
+    <Box sx={{ minWidth: compact ? 40 : 48, px: compact ? 1 : 1.5, py: compact ? 0.25 : 0.5, borderRadius: '8px', bgcolor: high ? '#FEF2F2' : 'background.tint', textAlign: 'center' }}>
+      <Typography className="tabular-nums" sx={{ fontSize: compact ? 16 : 20, fontWeight: 700, color: high ? 'error.main' : 'primary.main', lineHeight: 1.2 }}>
         {item.count}
       </Typography>
     </Box>
@@ -147,7 +147,7 @@ function PositionCard({ block }: { block: PositionWork }) {
             <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap', mb: 0.25 }}>
               <PriorityChip priority={block.priority} />
               {block.position_code && (
-                <Typography variant="caption" className="mono-code" sx={{ color: '#64748B', fontSize: 11.5 }}>{block.position_code}</Typography>
+                <Typography variant="caption" className="mono-code" sx={{ color: 'text.muted', fontSize: 11.5 }}>{block.position_code}</Typography>
               )}
               <PositionStatusChip status={block.position_status} />
             </Box>

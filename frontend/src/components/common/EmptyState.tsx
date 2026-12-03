@@ -17,7 +17,7 @@ export default function EmptyState({ title, description, action }: EmptyStatePro
       sx={{
         borderStyle: 'dashed',
         borderColor: '#CBD5E1',
-        backgroundColor: '#FFFFFF',
+        backgroundColor: 'background.paper',
         boxShadow: 'none',
       }}
     >
@@ -27,8 +27,8 @@ export default function EmptyState({ title, description, action }: EmptyStatePro
             width: 52,
             height: 52,
             borderRadius: '12px',
-            backgroundColor: '#F1F5F9',
-            color: '#64748B',
+            backgroundColor: 'background.muted',
+            color: 'text.muted',
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -37,7 +37,7 @@ export default function EmptyState({ title, description, action }: EmptyStatePro
         >
           <InboxOutlinedIcon sx={{ fontSize: 26 }} aria-hidden />
         </Box>
-        <Typography variant="h3" sx={{ fontSize: 16, color: '#0F172A' }}>{title}</Typography>
+        <Typography variant="h3" sx={{ fontSize: 16, color: 'text.primary' }}>{title}</Typography>
         {description && (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, maxWidth: 520, mx: 'auto' }}>
             {description}

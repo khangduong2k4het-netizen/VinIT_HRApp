@@ -22,7 +22,7 @@ export default function CVDocumentViewer({ cvUrl, cvError, isPdf, isImage = fals
   return (
     <>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
-        <Typography variant="h4" sx={{ fontSize: 16, fontWeight: 600, color: '#0A2B57' }}>{t("CV gốc")}</Typography>
+        <Typography variant="h4" sx={{ fontSize: 16, fontWeight: 600, color: 'primary.main' }}>{t("CV gốc")}</Typography>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           <Tooltip title={t("Trang trước")}>
             <span>

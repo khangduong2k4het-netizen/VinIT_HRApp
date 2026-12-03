@@ -95,7 +95,7 @@ export default function Header({ onOpenMenu, profile, drawerWidth = DRAWER_WIDTH
         zIndex: theme => theme.zIndex.drawer + 1,
         backgroundColor: 'rgba(255, 255, 255, 0.88)',
         backdropFilter: 'blur(10px)',
-        color: '#0F172A',
+        color: 'text.primary',
         borderBottom: '1px solid #E5EAF0',
         boxShadow: 'none',
         transition: 'width 0.18s ease, margin-left 0.18s ease',
@@ -116,7 +116,7 @@ export default function Header({ onOpenMenu, profile, drawerWidth = DRAWER_WIDTH
         <Box sx={{ flexGrow: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 1 }}>
           <Typography
             variant="caption"
-            sx={{ color: '#64748B', fontWeight: 500, display: { xs: 'none', sm: 'inline' } }}
+            sx={{ color: 'text.muted', fontWeight: 500, display: { xs: 'none', sm: 'inline' } }}
           >
             VinUni HRA
           </Typography>
@@ -130,7 +130,7 @@ export default function Header({ onOpenMenu, profile, drawerWidth = DRAWER_WIDTH
           <Typography
             variant="body2"
             noWrap
-            sx={{ color: '#0F172A', fontWeight: 600, fontSize: 13.5 }}
+            sx={{ color: 'text.primary', fontWeight: 600, fontSize: 13.5 }}
           >
             {t(sectionLabel)}
           </Typography>
@@ -145,12 +145,12 @@ export default function Header({ onOpenMenu, profile, drawerWidth = DRAWER_WIDTH
                 onClick={e => setBellAnchor(e.currentTarget)}
                 aria-label={t('Thông báo lưu trữ & xóa dữ liệu')}
                 sx={{
-                  color: '#475569',
+                  color: 'text.secondary',
                   border: '1px solid #E5EAF0',
                   borderRadius: '8px',
                   width: 34,
                   height: 34,
-                  '&:hover': { backgroundColor: '#F1F5F9', color: '#0A2B57' },
+                  '&:hover': { backgroundColor: 'background.muted', color: 'primary.main' },
                 }}
               >
                 <Badge badgeContent={reminders.length} color="secondary" max={9}>
@@ -169,7 +169,7 @@ export default function Header({ onOpenMenu, profile, drawerWidth = DRAWER_WIDTH
               }}
             >
               <Box sx={{ px: 2, py: 1.5, borderBottom: '1px solid #EEF2F7', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#0F172A' }}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 700, color: 'text.primary' }}>
                   {t('Nhắc hạn lưu trữ')}
                 </Typography>
                 <Button component={Link} href="/retention" size="small" onClick={() => setBellAnchor(null)}>
@@ -184,7 +184,7 @@ export default function Header({ onOpenMenu, profile, drawerWidth = DRAWER_WIDTH
                 <Stack divider={<Divider />} sx={{ maxHeight: 320, overflowY: 'auto' }}>
                   {reminders.slice(0, 6).map(item => (
                     <Box key={item.notification_id} sx={{ px: 2, py: 1.25 }}>
-                      <Typography variant="body2" sx={{ fontWeight: 600, color: '#0F172A' }}>
+                      <Typography variant="body2" sx={{ fontWeight: 600, color: 'text.primary' }}>
                         {item.position_code} · {item.position_title}
                       </Typography>
                       <Typography variant="caption" color="text.secondary" display="block">
@@ -215,22 +215,22 @@ export default function Header({ onOpenMenu, profile, drawerWidth = DRAWER_WIDTH
             aria-label={t('Mở menu tài khoản')}
             aria-haspopup="menu"
             aria-expanded={!!anchor}
-            endIcon={<KeyboardArrowDownIcon sx={{ fontSize: 16, color: '#64748B' }} />}
+            endIcon={<KeyboardArrowDownIcon sx={{ fontSize: 16, color: 'text.muted' }} />}
             sx={{
               p: '3px 8px 3px 4px',
               minWidth: 0,
               borderRadius: '999px',
               border: '1px solid #E5EAF0',
-              backgroundColor: '#FFFFFF',
-              color: '#0F172A',
-              '&:hover': { backgroundColor: '#F8FAFC', borderColor: '#CBD5E1' },
+              backgroundColor: 'background.paper',
+              color: 'text.primary',
+              '&:hover': { backgroundColor: 'background.subtle', borderColor: '#CBD5E1' },
             }}
           >
             <Avatar
               sx={{
                 width: 28,
                 height: 28,
-                backgroundColor: '#0A2B57',
+                backgroundColor: 'primary.main',
                 fontSize: 12,
                 fontWeight: 700,
                 mr: { xs: 0, sm: 1 },
@@ -246,7 +246,7 @@ export default function Header({ onOpenMenu, profile, drawerWidth = DRAWER_WIDTH
                 maxWidth: 140,
                 fontSize: 13,
                 fontWeight: 600,
-                color: '#0F172A',
+                color: 'text.primary',
               }}
             >
               {name}
@@ -282,7 +282,7 @@ export default function Header({ onOpenMenu, profile, drawerWidth = DRAWER_WIDTH
           onClick={() => { setAnchor(null); router.push('/change-password'); }}
           sx={{ gap: 1.25, py: 1, fontSize: 13.5 }}
         >
-          <KeyIcon fontSize="small" sx={{ color: '#64748B' }} />
+          <KeyIcon fontSize="small" sx={{ color: 'text.muted' }} />
           {t('Đổi mật khẩu')}
         </MenuItem>
         <MenuItem

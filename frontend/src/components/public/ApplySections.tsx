@@ -30,7 +30,7 @@ export function CommitmentBadges() {
   return (
     <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap sx={{ mb: 2 }}>
       {items.map(item => (
-        <Stack key={item.label} direction="row" spacing={0.5} alignItems="center" sx={{ color: '#067647', fontSize: 12.5, fontWeight: 600 }}>
+        <Stack key={item.label} direction="row" spacing={0.5} alignItems="center" sx={{ color: 'success.main', fontSize: 12.5, fontWeight: 600 }}>
           {item.icon}<span>{item.label}</span>
         </Stack>
       ))}
@@ -54,11 +54,11 @@ export function JobSnapshot({ position }: { position: PublicPosition }) {
     <Grid container spacing={1.5} sx={{ mt: 2 }} data-testid="job-snapshot">
       {cells.map(cell => (
         <Grid item xs={6} md={4} key={cell.label}>
-          <Stack direction="row" spacing={1.25} alignItems="flex-start" sx={{ p: 1.5, borderRadius: '10px', bgcolor: '#F8FAFC', border: '1px solid #E5EAF0', height: '100%' }}>
+          <Stack direction="row" spacing={1.25} alignItems="flex-start" sx={{ p: 1.5, borderRadius: '10px', bgcolor: 'background.subtle', border: '1px solid #E5EAF0', height: '100%' }}>
             <Box sx={{ color: NAVY, display: 'flex', mt: 0.25, '& svg': { fontSize: 20 } }}>{cell.icon}</Box>
             <Box sx={{ minWidth: 0 }}>
               <Typography variant="caption" color="text.secondary" display="block">{cell.label}</Typography>
-              <Typography variant="body2" sx={{ fontWeight: 600, color: '#0F172A', wordBreak: 'break-word' }}>{cell.value}</Typography>
+              <Typography variant="body2" sx={{ fontWeight: 600, color: 'text.primary', wordBreak: 'break-word' }}>{cell.value}</Typography>
             </Box>
           </Stack>
         </Grid>
@@ -76,13 +76,13 @@ export function NextStepsTimeline() {
   ];
   return (
     <Box>
-      <Typography variant="body2" sx={{ fontWeight: 700, color: '#0F172A', mb: 1.25 }}>{t('Điều gì sẽ xảy ra tiếp theo?')}</Typography>
+      <Typography variant="body2" sx={{ fontWeight: 700, color: 'text.primary', mb: 1.25 }}>{t('Điều gì sẽ xảy ra tiếp theo?')}</Typography>
       <Stack spacing={1.5}>
         {steps.map((step, i) => (
           <Stack key={step.title} direction="row" spacing={1.5} alignItems="flex-start">
-            <Box sx={{ width: 24, height: 24, borderRadius: '50%', bgcolor: i === 0 ? '#067647' : '#E2E8F0', color: i === 0 ? '#fff' : '#475569', fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{i + 1}</Box>
+            <Box sx={{ width: 24, height: 24, borderRadius: '50%', bgcolor: i === 0 ? 'success.main' : '#E2E8F0', color: i === 0 ? 'common.white' : 'text.secondary', fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{i + 1}</Box>
             <Box>
-              <Typography variant="body2" sx={{ fontWeight: 600, color: '#0F172A' }}>{step.title}</Typography>
+              <Typography variant="body2" sx={{ fontWeight: 600, color: 'text.primary' }}>{step.title}</Typography>
               <Typography variant="caption" color="text.secondary">{step.body}</Typography>
             </Box>
           </Stack>
@@ -101,7 +101,7 @@ export function WhyVinUni() {
     { icon: <TrendingUpIcon />, title: t('Phát triển chuyên môn'), body: t('Cơ hội học hỏi và phát triển nghề nghiệp trong đơn vị bạn gia nhập.') },
   ];
   return (
-    <Box component="section" id="tai-sao" sx={{ py: { xs: 4, md: 6 }, bgcolor: '#FFFFFF', borderTop: '1px solid #E5EAF0', scrollMarginTop: 76 }}>
+    <Box component="section" id="tai-sao" sx={{ py: { xs: 4, md: 6 }, bgcolor: 'background.paper', borderTop: '1px solid #E5EAF0', scrollMarginTop: 76 }}>
       <Container maxWidth="lg">
         <Typography component="h2" sx={{ fontSize: { xs: 22, md: 26 }, fontWeight: 700, color: NAVY, mb: 3 }}>{t('Tại sao làm việc tại VinUni?')}</Typography>
         <Grid container spacing={2.5}>
@@ -109,8 +109,8 @@ export function WhyVinUni() {
             <Grid item xs={12} sm={6} md={3} key={p.title}>
               <Card variant="outlined" sx={{ height: '100%' }}>
                 <CardContent>
-                  <Box sx={{ color: '#C72127', mb: 1, '& svg': { fontSize: 28 } }}>{p.icon}</Box>
-                  <Typography variant="h3" sx={{ color: '#0F172A', mb: 0.5 }}>{p.title}</Typography>
+                  <Box sx={{ color: 'secondary.main', mb: 1, '& svg': { fontSize: 28 } }}>{p.icon}</Box>
+                  <Typography variant="h3" sx={{ color: 'text.primary', mb: 0.5 }}>{p.title}</Typography>
                   <Typography variant="body2" color="text.secondary">{p.body}</Typography>
                 </CardContent>
               </Card>
@@ -131,7 +131,7 @@ export function HiringProcess() {
     { n: '04', title: t('Gia nhập'), body: t('Nhận thư mời và bắt đầu hành trình tại VinUniversity.') },
   ];
   return (
-    <Box component="section" id="quy-trinh" sx={{ py: { xs: 4, md: 6 }, bgcolor: '#F6F8FB', scrollMarginTop: 76 }}>
+    <Box component="section" id="quy-trinh" sx={{ py: { xs: 4, md: 6 }, bgcolor: 'background.default', scrollMarginTop: 76 }}>
       <Container maxWidth="lg">
         <Typography component="h2" sx={{ fontSize: { xs: 22, md: 26 }, fontWeight: 700, color: NAVY, mb: 3 }}>{t('Quy trình tuyển dụng')}</Typography>
         <Grid container spacing={2.5}>
@@ -139,7 +139,7 @@ export function HiringProcess() {
             <Grid item xs={12} sm={6} md={3} key={s.n}>
               <Box sx={{ borderTop: '3px solid #C72127', pt: 1.5 }}>
                 <Typography sx={{ fontSize: 28, fontWeight: 800, color: '#CBD5E1' }}>{s.n}</Typography>
-                <Typography variant="h3" sx={{ color: '#0F172A', mb: 0.5 }}>{s.title}</Typography>
+                <Typography variant="h3" sx={{ color: 'text.primary', mb: 0.5 }}>{s.title}</Typography>
                 <Typography variant="body2" color="text.secondary">{s.body}</Typography>
               </Box>
             </Grid>
@@ -159,12 +159,12 @@ export function ApplyFaq() {
     { q: t('Bao lâu thì tôi nhận được phản hồi?'), a: t('Bộ phận Nhân sự sẽ liên hệ nếu hồ sơ phù hợp; thời gian có thể khác nhau tùy vị trí.') },
   ];
   return (
-    <Box component="section" id="cau-hoi" sx={{ py: { xs: 4, md: 6 }, bgcolor: '#FFFFFF', borderTop: '1px solid #E5EAF0', scrollMarginTop: 76 }}>
+    <Box component="section" id="cau-hoi" sx={{ py: { xs: 4, md: 6 }, bgcolor: 'background.paper', borderTop: '1px solid #E5EAF0', scrollMarginTop: 76 }}>
       <Container maxWidth="lg">
         <Typography component="h2" sx={{ fontSize: { xs: 22, md: 26 }, fontWeight: 700, color: NAVY, mb: 2.5 }}>{t('Câu hỏi thường gặp')}</Typography>
         <Stack spacing={1.25}>
           {items.map(item => (
-            <Box component="details" key={item.q} sx={{ border: '1px solid #E5EAF0', borderRadius: '10px', px: 2, py: 1.25, bgcolor: '#F8FAFC', '& summary': { cursor: 'pointer', fontWeight: 600, color: '#0F172A', fontSize: 14.5 } }}>
+            <Box component="details" key={item.q} sx={{ border: '1px solid #E5EAF0', borderRadius: '10px', px: 2, py: 1.25, bgcolor: 'background.subtle', '& summary': { cursor: 'pointer', fontWeight: 600, color: 'text.primary', fontSize: 14.5 } }}>
               <summary>{item.q}</summary>
               <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{item.a}</Typography>
             </Box>
@@ -197,7 +197,7 @@ export function ApplyFooter({ accountsOn = false }: { accountsOn?: boolean }) {
     HR_CONTACT.address && { label: t('Địa chỉ'), value: HR_CONTACT.address, href: '' },
   ].filter(Boolean) as { label: string; value: string; href: string }[];
   return (
-    <Box component="footer" id="lien-he" sx={{ bgcolor: NAVY, color: '#fff', pt: { xs: 4, md: 5 }, pb: 2.5, mt: 'auto', scrollMarginTop: 76 }}>
+    <Box component="footer" id="lien-he" sx={{ bgcolor: NAVY, color: 'common.white', pt: { xs: 4, md: 5 }, pb: 2.5, mt: 'auto', scrollMarginTop: 76 }}>
       <Container maxWidth="lg">
         <Grid container spacing={{ xs: 3, md: 4 }}>
           <Grid item xs={12} md={5}>
