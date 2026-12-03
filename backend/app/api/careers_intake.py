@@ -122,7 +122,7 @@ async def apply(position_id: UUID, request_id: UUID = Form(...), name: str = For
 
 
 def _commit_intake(pos, req, digest, path, name, email, phone, filename, data, mime, declared_type, pool_opt_in, pool_token, backend, bucket, identity, source="CAREERS", unscanned=False):
-    if source not in ("CAREERS", "EMAIL_TEST"):
+    if source not in ("CAREERS", "EMAIL", "EMAIL_TEST"):
         raise ValueError("Invalid intake source")
     # Persist the intended path before external I/O. Stale STAGING receipts are
     # a durable reconciliation queue, not proof that an object exists.

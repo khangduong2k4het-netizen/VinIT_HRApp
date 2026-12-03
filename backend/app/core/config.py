@@ -57,6 +57,38 @@ class Settings(BaseSettings):
     GMAIL_TEST_GMAIL_SPAM_ONLY: bool = False
     SPAMD_UNIX_SOCKET: str = ""
 
+    # --- Nhận CV thật từ hộp thư tuyển dụng (IMAP) -------------------------
+    #
+    # Cố ý là IMAP chứ không phải OAuth/Gmail API: chỉ cần một App Password,
+    # không cần consent screen, client JSON, token 0600, callback HTTPS hay
+    # endpoint công khai. Đó là toàn bộ phần khó nhất của luồng OAuth, và nó
+    # không mang lại gì cho một cron chạy mỗi 2 phút.
+    #
+    # Mặc định TẮT, và tách khỏi `GMAIL_TEST_*`: hai luồng khác nhau về bản
+    # chất. Luồng test chỉ nhận thư có marker `[HRA-TEST] ` và ghi đè danh tính
+    # bằng hằng số; luồng này nhận thư thật và dùng danh tính thật. Dùng chung
+    # một cờ là cách để bật luồng test rồi vô tình nhận dữ liệu thật.
+    MAIL_INTAKE_ENABLED: bool = False
+    MAIL_INTAKE_IMAP_HOST: str = "imap.gmail.com"
+    MAIL_INTAKE_IMAP_PORT: int = 993
+    MAIL_INTAKE_IMAP_USER: str = ""
+    #: App Password. Đọc từ biến môi trường, không bao giờ ghi vào DB hay log.
+    MAIL_INTAKE_IMAP_PASSWORD: str = ""
+    #: Hộp thư để đọc. Gmail coi `INBOX` là mọi thư tới.
+    MAIL_INTAKE_MAILBOX: str = "INBOX"
+    #: Chỉ đọc thư trong bao nhiêu ngày gần đây. Chặn cron lần đầu quét cả hộp
+    #: thư nhiều năm và nhập hàng nghìn hồ sơ cũ trong một lần chạy.
+    MAIL_INTAKE_LOOKBACK_DAYS: int = 2
+    #: Số thư tối đa xử lý mỗi lần chạy, để một lần chạy không chạy quá lâu
+    #: (cron 2 phút mà một lần chạy 10 phút thì các lần sau chồng lên nhau).
+    MAIL_INTAKE_BATCH_LIMIT: int = 25
+    #: Nhận CV ngay cả khi KHÔNG có ClamAV.
+    #:
+    #: Mặc định TẮT và nên giữ như vậy. CV là tệp do người lạ gửi. Không quét
+    #: được thì để thư nằm trong hàng đợi cho HR tải tay — chậm một chút, nhưng
+    #: không đưa tệp chưa kiểm vào hệ thống.
+    MAIL_INTAKE_ALLOW_UNSCANNED: bool = False
+
     # Keep withdrawal available whenever existing consents depend on it.
     TALENT_POOL_STORAGE_READY: bool = False
     TALENT_POOL_REDISCOVERY_ENABLED: bool = False
