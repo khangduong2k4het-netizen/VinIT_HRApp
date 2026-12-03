@@ -52,7 +52,7 @@ export default function ApplyHeader({ accountsOn, candidate, onHome, onNavigate 
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/vinuni-logo.png" alt="VinUniversity" height={30} style={{ display: 'block' }} />
           <Divider orientation="vertical" flexItem sx={{ my: 1.5, display: { xs: 'none', sm: 'block', md: 'none' } }} />
-          <Typography component="span" sx={{ fontWeight: 700, fontSize: 14, color: '#0A2B57', whiteSpace: 'nowrap', display: { xs: 'none', sm: 'inline', md: 'none' } }}>
+          <Typography component="span" sx={{ fontWeight: 700, fontSize: 14, color: 'primary.main', whiteSpace: 'nowrap', display: { xs: 'none', sm: 'inline', md: 'none' } }}>
             {t('Cơ hội nghề nghiệp tại VinUni')}
           </Typography>
         </Stack>
@@ -69,7 +69,7 @@ export default function ApplyHeader({ accountsOn, candidate, onHome, onNavigate 
               {candidate ? candidate.display_name : t('Đăng nhập bằng Google')}
             </Button>
           )}
-          <Button component={Link} href="/apply/withdraw" size="small" color="inherit" sx={{ color: '#475569', display: { xs: 'none', xl: 'inline-flex' }, whiteSpace: 'nowrap' }}>
+          <Button component={Link} href="/apply/withdraw" size="small" color="inherit" sx={{ color: 'text.secondary', display: { xs: 'none', xl: 'inline-flex' }, whiteSpace: 'nowrap' }}>
             {t('Rút lại đồng ý Talent Pool')}
           </Button>
           <LanguageSwitcher />

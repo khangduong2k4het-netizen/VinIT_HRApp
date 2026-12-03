@@ -27,7 +27,7 @@ export default function WithdrawPage() {
   };
 
   return (
-    <Box sx={{ minHeight: '100vh', bgcolor: '#F6F8FB' }}>
+    <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
       <Box
         component="header"
         sx={{
@@ -41,7 +41,7 @@ export default function WithdrawPage() {
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/vinuni-logo.png" alt="VinUniversity" height={28} style={{ display: 'block' }} />
             <Divider orientation="vertical" flexItem sx={{ my: 1.5 }} />
-            <Typography component="h1" sx={{ fontWeight: 700, fontSize: 14, color: '#0A2B57' }}>
+            <Typography component="h1" sx={{ fontWeight: 700, fontSize: 14, color: 'primary.main' }}>
               {t('Rút lại đồng ý Talent Pool')}
             </Typography>
           </Stack>
@@ -49,16 +49,16 @@ export default function WithdrawPage() {
         </Container>
       </Box>
       <Container maxWidth="sm" sx={{ py: { xs: 3, md: 5 } }}>
-        <Button component={Link} href="/apply" size="small" startIcon={<ArrowBackIcon fontSize="small" />} sx={{ mb: 2, color: '#475569' }}>
+        <Button component={Link} href="/apply" size="small" startIcon={<ArrowBackIcon fontSize="small" />} sx={{ mb: 2, color: 'text.secondary' }}>
           {t('Quay lại danh sách vị trí')}
         </Button>
         {state === 'done' ? (
           <Alert severity="success" role="status">{t('Nếu mã hợp lệ, lựa chọn Talent Pool đã được rút.')}</Alert>
         ) : (
           <Card component="form" onSubmit={submit} noValidate sx={{ overflow: 'hidden' }}>
-            <Box sx={{ height: 3.5, bgcolor: '#0A2B57' }} />
+            <Box sx={{ height: 3.5, bgcolor: 'primary.main' }} />
             <CardContent sx={{ p: 3 }}>
-              <Typography variant="h3" sx={{ color: '#0F172A', mb: 0.75 }}>{t('Rút lại đồng ý Talent Pool')}</Typography>
+              <Typography variant="h3" sx={{ color: 'text.primary', mb: 0.75 }}>{t('Rút lại đồng ý Talent Pool')}</Typography>
               <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>
                 {t('Nhập mã 64 ký tự bạn đã nhận sau khi nộp hồ sơ để ngừng sử dụng hồ sơ cho các vị trí tuyển dụng khác.')}
               </Typography>

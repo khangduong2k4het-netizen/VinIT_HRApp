@@ -22,7 +22,7 @@ export default function ApplyHero({ browser, accountsOn, candidate }: Props) {
     <Box
       sx={{
         background: 'linear-gradient(135deg, #0A2B57 0%, #134D8B 100%)',
-        color: '#FFFFFF',
+        color: 'common.white',
         borderBottom: '3px solid #C72127',
         py: { xs: 4, md: 6 },
       }}
@@ -46,11 +46,11 @@ export default function ApplyHero({ browser, accountsOn, candidate }: Props) {
               value={search}
               onChange={e => setSearch(e.target.value)}
               inputProps={{ 'aria-label': t('Tìm vị trí') }}
-              sx={{ mt: 3, bgcolor: '#fff', borderRadius: '10px', '& fieldset': { border: 'none' } }}
+              sx={{ mt: 3, bgcolor: 'background.paper', borderRadius: '10px', '& fieldset': { border: 'none' } }}
               InputProps={{
                 startAdornment: (
                   <InputAdornment position="start">
-                    <SearchIcon sx={{ color: '#64748B' }} />
+                    <SearchIcon sx={{ color: 'text.muted' }} />
                   </InputAdornment>
                 ),
               }}
@@ -66,7 +66,7 @@ export default function ApplyHero({ browser, accountsOn, candidate }: Props) {
                     label={`${f.value} (${f.count})`}
                     onClick={() => setUnitFilter(unitFilter === f.value ? '' : f.value)}
                     sx={{
-                      color: '#fff', fontWeight: 600, border: '1px solid rgba(255,255,255,0.35)',
+                      color: 'common.white', fontWeight: 600, border: '1px solid rgba(255,255,255,0.35)',
                       bgcolor: unitFilter === f.value ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.08)',
                       '&:hover': { bgcolor: 'rgba(255,255,255,0.2)' },
                     }}
@@ -99,7 +99,7 @@ export default function ApplyHero({ browser, accountsOn, candidate }: Props) {
                   [t('Theo dõi hồ sơ'), t('Bộ phận Nhân sự xem xét hồ sơ. Đăng nhập bằng Google (không bắt buộc) để xem hồ sơ đã gửi tới HR chưa.')],
                 ].map(([title, body], i) => (
                   <Stack key={title} direction="row" spacing={1.75} alignItems="flex-start">
-                    <Box sx={{ width: 28, height: 28, borderRadius: '50%', bgcolor: '#C72127', color: '#fff', fontSize: 13, fontWeight: 700, display: 'grid', placeItems: 'center', flexShrink: 0 }}>{i + 1}</Box>
+                    <Box sx={{ width: 28, height: 28, borderRadius: '50%', bgcolor: 'secondary.main', color: 'common.white', fontSize: 13, fontWeight: 700, display: 'grid', placeItems: 'center', flexShrink: 0 }}>{i + 1}</Box>
                     <Box>
                       <Typography sx={{ fontWeight: 600, fontSize: 14.5 }}>{title}</Typography>
                       <Typography sx={{ color: 'rgba(255,255,255,0.8)', fontSize: 13.5 }}>{body}</Typography>
@@ -117,7 +117,7 @@ export default function ApplyHero({ browser, accountsOn, candidate }: Props) {
                   href="/apply/account"
                   size="small"
                   variant="contained"
-                  sx={{ mt: 1.5, alignSelf: 'flex-start', bgcolor: '#fff', color: '#0A2B57', fontWeight: 700, '&:hover': { bgcolor: '#E8EEF7' } }}
+                  sx={{ mt: 1.5, alignSelf: 'flex-start', bgcolor: 'background.paper', color: 'primary.main', fontWeight: 700, '&:hover': { bgcolor: '#E8EEF7' } }}
                 >
                   {candidate ? t('Xem hồ sơ đã nộp') : t('Đăng nhập để theo dõi hồ sơ')}
                 </Button>

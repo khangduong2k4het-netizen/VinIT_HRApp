@@ -50,7 +50,7 @@ export default function PositionListing({ browser, onOpen }: Props) {
             <Stack spacing={1.5}>
               {filterRows.map(([label, facets, current, setCurrent]) => (
                 <Stack key={label} direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-                  <Typography variant="caption" sx={{ fontWeight: 700, color: '#475569', minWidth: 120 }}>{label}</Typography>
+                  <Typography variant="caption" sx={{ fontWeight: 700, color: 'text.secondary', minWidth: 120 }}>{label}</Typography>
                   <Chip
                     size="small"
                     label={t('Tất cả')}
@@ -131,7 +131,7 @@ export default function PositionListing({ browser, onOpen }: Props) {
                 flexDirection: 'column',
                 cursor: 'pointer',
                 '&:hover': {
-                  borderColor: '#0A2B57',
+                  borderColor: 'primary.main',
                   boxShadow: '0 8px 22px rgba(10, 43, 87, 0.08)',
                 },
               }}
@@ -143,14 +143,14 @@ export default function PositionListing({ browser, onOpen }: Props) {
                       size="small"
                       label={position.code}
                       className="mono-code"
-                      sx={{ bgcolor: '#EEF4FC', color: '#0A2B57', border: '1px solid #C7DDF7', fontSize: 11 }}
+                      sx={{ bgcolor: 'background.tint', color: 'primary.main', border: '1px solid #C7DDF7', fontSize: 11 }}
                     />
                     {position.opened_at && (
                       <Typography variant="caption" color="text.secondary">{formatPostedDate(position.opened_at)}</Typography>
                     )}
                   </Stack>
-                  <Typography variant="h3" sx={{ color: '#0F172A', mb: 0.75 }}>{position.title}</Typography>
-                  <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap sx={{ color: '#64748B' }}>
+                  <Typography variant="h3" sx={{ color: 'text.primary', mb: 0.75 }}>{position.title}</Typography>
+                  <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap sx={{ color: 'text.muted' }}>
                     {position.unit && (
                       <Stack direction="row" spacing={0.5} alignItems="center">
                         <BusinessOutlinedIcon sx={{ fontSize: 15 }} />
@@ -187,25 +187,25 @@ export default function PositionListing({ browser, onOpen }: Props) {
       )}
 
       {view === 'table' && positions && sortedPositions.length > 0 && (
-        <Box sx={{ overflowX: 'auto', bgcolor: '#fff', border: '1px solid #E5EAF0', borderRadius: '12px' }} data-testid="positions-table">
+        <Box sx={{ overflowX: 'auto', bgcolor: 'background.paper', border: '1px solid #E5EAF0', borderRadius: '12px' }} data-testid="positions-table">
           <Table size="small" aria-label={t('Bảng danh sách vị trí')} sx={{ '& .MuiTableCell-root': { px: 0.9, py: 1.25, fontSize: 13 } }}>
             <TableHead>
               <TableRow>
                 {tableColumns(t).map(c => (
-                  <TableCell key={c.key} sortDirection={sort.key === c.key ? sort.dir : false} sx={{ fontWeight: 700, whiteSpace: 'nowrap', bgcolor: '#F8FAFC' }}>
+                  <TableCell key={c.key} sortDirection={sort.key === c.key ? sort.dir : false} sx={{ fontWeight: 700, whiteSpace: 'nowrap', bgcolor: 'background.subtle' }}>
                     <TableSortLabel active={sort.key === c.key} direction={sort.key === c.key ? sort.dir : 'asc'} onClick={() => toggleSort(c.key)}>
                       {c.label}
                     </TableSortLabel>
                   </TableCell>
                 ))}
-                <TableCell sx={{ bgcolor: '#F8FAFC' }} />
+                <TableCell sx={{ bgcolor: 'background.subtle' }} />
               </TableRow>
             </TableHead>
             <TableBody>
               {sortedPositions.map(p => (
                 <TableRow key={p.code} hover onClick={() => onOpen(p)} sx={{ cursor: 'pointer' }}>
-                  <TableCell className="mono-code" sx={{ whiteSpace: 'nowrap', color: '#0A2B57', fontWeight: 600 }}>{p.code}</TableCell>
-                  <TableCell sx={{ minWidth: 140, fontWeight: 600, color: '#0F172A' }}>{p.title}</TableCell>
+                  <TableCell className="mono-code" sx={{ whiteSpace: 'nowrap', color: 'primary.main', fontWeight: 600 }}>{p.code}</TableCell>
+                  <TableCell sx={{ minWidth: 140, fontWeight: 600, color: 'text.primary' }}>{p.title}</TableCell>
                   <TableCell>{p.unit || '-'}</TableCell>
                   <TableCell>{p.location || '-'}</TableCell>
                   <TableCell>{p.level || '-'}</TableCell>

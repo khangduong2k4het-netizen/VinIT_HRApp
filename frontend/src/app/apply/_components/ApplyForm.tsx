@@ -84,9 +84,9 @@ export default function ApplyForm({ positionCode, accountsOn, candidate, onSubmi
 
   return (
     <Card component="form" id="apply-form" onSubmit={submit} noValidate sx={{ overflow: 'hidden', scrollMarginTop: 76 }}>
-      <Box sx={{ height: 3.5, bgcolor: '#C72127' }} />
+      <Box sx={{ height: 3.5, bgcolor: 'secondary.main' }} />
       <CardContent sx={{ p: { xs: 2.5, md: 3 } }}>
-        <Typography variant="h3" sx={{ color: '#0F172A', mb: 0.5 }}>{t('Nộp hồ sơ ứng tuyển')}</Typography>
+        <Typography variant="h3" sx={{ color: 'text.primary', mb: 0.5 }}>{t('Nộp hồ sơ ứng tuyển')}</Typography>
         <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.5 }}>
           {t('PDF, DOCX, JPG hoặc PNG, tối đa 10 MB.')}
         </Typography>
@@ -116,7 +116,7 @@ export default function ApplyForm({ positionCode, accountsOn, candidate, onSubmi
                 p: 1.5,
                 borderRadius: '10px',
                 border: '1px solid #C7DDF7',
-                bgcolor: '#EEF4FC',
+                bgcolor: 'background.tint',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
@@ -124,9 +124,9 @@ export default function ApplyForm({ positionCode, accountsOn, candidate, onSubmi
               }}
             >
               <Stack direction="row" spacing={1.25} alignItems="center" sx={{ minWidth: 0 }}>
-                <InsertDriveFileOutlinedIcon sx={{ color: '#0A2B57', flexShrink: 0 }} />
+                <InsertDriveFileOutlinedIcon sx={{ color: 'primary.main', flexShrink: 0 }} />
                 <Box sx={{ minWidth: 0 }}>
-                  <Typography variant="body2" noWrap sx={{ fontWeight: 600, color: '#0A2B57' }}>{file.name}</Typography>
+                  <Typography variant="body2" noWrap sx={{ fontWeight: 600, color: 'primary.main' }}>{file.name}</Typography>
                   <Typography variant="caption" color="text.secondary" className="tabular-nums">
                     {formatBytes(file.size)}
                   </Typography>
@@ -152,15 +152,15 @@ export default function ApplyForm({ positionCode, accountsOn, candidate, onSubmi
                 px: 2,
                 borderRadius: '10px',
                 border: '1.5px dashed',
-                borderColor: dragOver ? '#0A2B57' : '#CBD5E1',
-                bgcolor: dragOver ? '#EEF4FC' : '#F8FAFC',
+                borderColor: dragOver ? 'primary.main' : '#CBD5E1',
+                bgcolor: dragOver ? 'background.tint' : 'background.subtle',
                 cursor: 'pointer',
                 transition: 'border-color 0.15s ease, background-color 0.15s ease',
-                '&:hover': { borderColor: '#0A2B57', bgcolor: '#F1F5FA' },
+                '&:hover': { borderColor: 'primary.main', bgcolor: '#F1F5FA' },
               }}
             >
-              <CloudUploadOutlinedIcon sx={{ fontSize: 32, color: '#0A2B57', mb: 0.75 }} />
-              <Typography variant="body2" sx={{ fontWeight: 600, color: '#0F172A' }}>
+              <CloudUploadOutlinedIcon sx={{ fontSize: 32, color: 'primary.main', mb: 0.75 }} />
+              <Typography variant="body2" sx={{ fontWeight: 600, color: 'text.primary' }}>
                 {t('Kéo thả CV vào đây hoặc bấm để chọn tệp')}
               </Typography>
               <Typography variant="caption" color="text.secondary" sx={{ mt: 0.25 }}>
@@ -176,7 +176,7 @@ export default function ApplyForm({ positionCode, accountsOn, candidate, onSubmi
             </Box>
           )}
 
-          <Box sx={{ p: 1.5, bgcolor: '#F8FAFC', borderRadius: '10px', border: '1px solid #E5EAF0' }}>
+          <Box sx={{ p: 1.5, bgcolor: 'background.subtle', borderRadius: '10px', border: '1px solid #E5EAF0' }}>
             <FormControlLabel
               required
               sx={{ alignItems: 'flex-start', m: 0 }}

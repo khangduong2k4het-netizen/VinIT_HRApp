@@ -41,7 +41,7 @@ export default function JobDetail({ position, detail, detailLoading, onBack, for
         size="small"
         startIcon={<ArrowBackIcon fontSize="small" />}
         onClick={onBack}
-        sx={{ mb: 2, color: '#475569' }}
+        sx={{ mb: 2, color: 'text.secondary' }}
       >
         {t('Quay lại danh sách vị trí')}
       </Button>
@@ -52,11 +52,11 @@ export default function JobDetail({ position, detail, detailLoading, onBack, for
           <Card>
             <CardContent sx={{ p: { xs: 2.5, md: 3.5 } }}>
               <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 1.5 }}>
-                <Chip size="small" label={position.code} className="mono-code" sx={{ bgcolor: '#EEF4FC', color: '#0A2B57', border: '1px solid #C7DDF7' }} />
+                <Chip size="small" label={position.code} className="mono-code" sx={{ bgcolor: 'background.tint', color: 'primary.main', border: '1px solid #C7DDF7' }} />
                 {position.employment_type && <Chip size="small" label={position.employment_type} variant="outlined" />}
               </Stack>
               <Stack direction="row" spacing={1} alignItems="flex-start" justifyContent="space-between">
-                <Typography component="h1" variant="h1" sx={{ color: '#0F172A' }}>{position.title}</Typography>
+                <Typography component="h1" variant="h1" sx={{ color: 'text.primary' }}>{position.title}</Typography>
                 <Button size="small" variant="outlined" color="inherit" startIcon={<LinkIcon fontSize="small" />} onClick={copyLink} sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
                   {linkCopied ? t('Đã sao chép liên kết') : t('Sao chép liên kết')}
                 </Button>
@@ -80,7 +80,7 @@ export default function JobDetail({ position, detail, detailLoading, onBack, for
 
               {detail?.posting_content && (
                 <Box sx={{ mb: 3 }}>
-                  <Typography variant="h3" sx={{ color: '#0A2B57', mb: 1 }}>{t('Thông tin tuyển dụng')}</Typography>
+                  <Typography variant="h3" sx={{ color: 'primary.main', mb: 1 }}>{t('Thông tin tuyển dụng')}</Typography>
                   <CollapsibleText enabled={narrow}>
                     <JdText text={detail.posting_content} />
                   </CollapsibleText>
@@ -90,7 +90,7 @@ export default function JobDetail({ position, detail, detailLoading, onBack, for
               {detail?.jd && (
                 <Box>
                   {detail?.posting_content && <Divider sx={{ my: 2.5 }} />}
-                  <Typography variant="h3" sx={{ color: '#0A2B57', mb: 1 }}>{t('Mô tả công việc')}</Typography>
+                  <Typography variant="h3" sx={{ color: 'primary.main', mb: 1 }}>{t('Mô tả công việc')}</Typography>
                   <CollapsibleText enabled={narrow}>
                     <JdText text={detail.jd} body2 />
                   </CollapsibleText>

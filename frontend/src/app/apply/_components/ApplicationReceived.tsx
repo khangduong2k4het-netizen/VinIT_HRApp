@@ -47,21 +47,21 @@ export default function ApplicationReceived({ position, withdrawalToken, sameUni
 
   return (
     <Card sx={{ maxWidth: 680, mx: 'auto', overflow: 'hidden' }}>
-      <Box sx={{ height: 4, bgcolor: '#067647' }} />
+      <Box sx={{ height: 4, bgcolor: 'success.main' }} />
       <CardContent sx={{ p: { xs: 3, md: 4 } }}>
         <Stack spacing={2.5}>
           <Stack direction="row" spacing={1.5} alignItems="center" role="status">
-            <CheckCircleOutlineIcon sx={{ fontSize: 34, color: '#067647' }} />
+            <CheckCircleOutlineIcon sx={{ fontSize: 34, color: 'success.main' }} />
             <Box>
-              <Typography variant="h2" sx={{ color: '#0F172A' }}>{t('Đã nhận hồ sơ của bạn.')}</Typography>
+              <Typography variant="h2" sx={{ color: 'text.primary' }}>{t('Đã nhận hồ sơ của bạn.')}</Typography>
               <Typography variant="body2" color="text.secondary">
                 {t('Bộ phận Nhân sự sẽ xem xét hồ sơ và liên hệ nếu phù hợp.')}
               </Typography>
             </Box>
           </Stack>
           {withdrawalToken && (
-            <Box sx={{ p: 2, bgcolor: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '10px' }}>
-              <Typography variant="body2" sx={{ fontWeight: 600, color: '#0F172A' }}>
+            <Box sx={{ p: 2, bgcolor: 'background.subtle', border: '1px solid #E2E8F0', borderRadius: '10px' }}>
+              <Typography variant="body2" sx={{ fontWeight: 600, color: 'text.primary' }}>
                 {t('Mã để rút lại đồng ý dùng hồ sơ cho các vị trí khác. Hãy lưu mã này, hệ thống chỉ hiển thị một lần:')}
               </Typography>
               <Typography
@@ -73,10 +73,10 @@ export default function ApplicationReceived({ position, withdrawalToken, sameUni
                   fontSize: 12.5,
                   mt: 1,
                   p: 1.25,
-                  bgcolor: '#FFFFFF',
+                  bgcolor: 'background.paper',
                   border: '1px solid #CBD5E1',
                   borderRadius: '8px',
-                  color: '#0A2B57',
+                  color: 'primary.main',
                 }}
               >
                 {withdrawalToken}
@@ -98,7 +98,7 @@ export default function ApplicationReceived({ position, withdrawalToken, sameUni
           <NextStepsTimeline />
           {sameUnit.length > 0 && (
             <Box>
-              <Typography variant="body2" sx={{ fontWeight: 700, color: '#0F172A', mb: 1 }}>
+              <Typography variant="body2" sx={{ fontWeight: 700, color: 'text.primary', mb: 1 }}>
                 {t('Các vị trí khác tại')} {position?.unit}
               </Typography>
               <Stack spacing={1}>

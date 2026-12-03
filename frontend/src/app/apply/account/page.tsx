@@ -100,13 +100,13 @@ export default function CandidateAccountPage() {
 
       {enabled && !me && (
         <Card><CardContent sx={{ p: 4 }}>
-          <Typography variant="h1" sx={{ fontSize: 24, color: '#0A2B57', mb: 1 }}>{t('Tài khoản ứng viên')}</Typography>
-          <Typography sx={{ color: '#475569', mb: 2 }}>
+          <Typography variant="h1" sx={{ fontSize: 24, color: 'primary.main', mb: 1 }}>{t('Tài khoản ứng viên')}</Typography>
+          <Typography sx={{ color: 'text.secondary', mb: 2 }}>
             {t('Đăng nhập bằng Google để lưu họ tên, email, số điện thoại và theo dõi hồ sơ đã nộp. Chúng tôi không gửi email xác minh và không lưu mật khẩu của bạn.')}
           </Typography>
           {urlMessage && <Alert severity="warning" sx={{ mb: 2 }}>{urlMessage}</Alert>}
           <Button href={GOOGLE_START_URL} variant="contained" size="large">{t('Tiếp tục với Google')}</Button>
-          <Typography variant="body2" sx={{ mt: 3, color: '#64748B' }}>
+          <Typography variant="body2" sx={{ mt: 3, color: 'text.muted' }}>
             {t('Tài khoản là tùy chọn: bạn vẫn có thể nộp hồ sơ mà không cần đăng nhập.')} <Link href="/apply">{t('Xem vị trí đang tuyển')}</Link>
           </Typography>
         </CardContent></Card>
@@ -114,19 +114,19 @@ export default function CandidateAccountPage() {
 
       {enabled && me && (!me.profile_complete || editing) && (
         <Card><CardContent sx={{ p: 4 }}>
-          <Typography variant="h1" sx={{ fontSize: 24, color: '#0A2B57', mb: 1 }}>
+          <Typography variant="h1" sx={{ fontSize: 24, color: 'primary.main', mb: 1 }}>
             {me.profile_complete ? t('Sửa thông tin') : t('Hoàn tất thông tin')}
           </Typography>
-          {!me.profile_complete && <Typography sx={{ color: '#475569', mb: 2 }}>{t('Chỉ cần thêm số điện thoại một lần để nhà tuyển dụng liên hệ.')}</Typography>}
+          {!me.profile_complete && <Typography sx={{ color: 'text.secondary', mb: 2 }}>{t('Chỉ cần thêm số điện thoại một lần để nhà tuyển dụng liên hệ.')}</Typography>}
           {profileForm}
         </CardContent></Card>
       )}
 
       {enabled && me && me.profile_complete && !editing && (
         <Card><CardContent sx={{ p: 4 }}>
-          <Typography variant="h1" sx={{ fontSize: 24, color: '#0A2B57', mb: 0.5 }}>{t('Tài khoản ứng viên')}</Typography>
-          <Typography sx={{ color: '#475569' }}>{me.display_name}</Typography>
-          <Typography sx={{ color: '#475569' }}>{me.email} · {me.phone}</Typography>
+          <Typography variant="h1" sx={{ fontSize: 24, color: 'primary.main', mb: 0.5 }}>{t('Tài khoản ứng viên')}</Typography>
+          <Typography sx={{ color: 'text.secondary' }}>{me.display_name}</Typography>
+          <Typography sx={{ color: 'text.secondary' }}>{me.email} · {me.phone}</Typography>
           <Stack direction="row" spacing={1.5} sx={{ mt: 2 }}>
             <Button component={Link} href="/apply" variant="contained">{t('Xem vị trí đang tuyển')}</Button>
             <Button onClick={() => { setEditing(true); setConsent(false); }}>{t('Sửa thông tin')}</Button>
@@ -134,7 +134,7 @@ export default function CandidateAccountPage() {
           </Stack>
           <Divider sx={{ my: 3 }} />
           <Typography sx={{ fontWeight: 700, mb: 1 }}>{t('Hồ sơ đã nộp')}</Typography>
-          {apps.length === 0 && <Typography sx={{ color: '#64748B' }}>{t('Bạn chưa nộp hồ sơ nào bằng tài khoản này.')}</Typography>}
+          {apps.length === 0 && <Typography sx={{ color: 'text.muted' }}>{t('Bạn chưa nộp hồ sơ nào bằng tài khoản này.')}</Typography>}
           {apps.map((a, i) => (
             <Stack key={`${a.code}-${i}`} direction="row" spacing={1.5} alignItems="center" sx={{ py: 0.75 }}>
               <Typography sx={{ flexGrow: 1 }}>{a.title} ({a.code}) · {new Date(a.submitted_at).toLocaleDateString(dateLocale)}</Typography>
@@ -147,7 +147,7 @@ export default function CandidateAccountPage() {
             <Button color="error" onClick={() => setConfirmDelete(true)}>{t('Xóa tài khoản')}</Button>
           ) : (
             <Stack spacing={1.5}>
-              <Typography variant="body2" sx={{ color: '#475569' }}>
+              <Typography variant="body2" sx={{ color: 'text.secondary' }}>
                 {t('Xóa tài khoản sẽ xóa họ tên, số điện thoại và email của tài khoản này. Hồ sơ đã nộp vẫn được xử lý theo chính sách lưu trữ; bạn có thể rút đồng ý Talent Pool bằng mã đã nhận khi nộp hồ sơ.')}
               </Typography>
               <Stack direction="row" spacing={1}>

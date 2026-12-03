@@ -44,7 +44,7 @@ export default function ApplyPage() {
   };
 
   return (
-    <Box sx={{ minHeight: '100vh', bgcolor: '#F6F8FB', display: 'flex', flexDirection: 'column' }}>
+    <Box sx={{ minHeight: '100vh', bgcolor: 'background.default', display: 'flex', flexDirection: 'column' }}>
       <ApplyHeader accountsOn={accountsOn} candidate={candidate} onHome={() => startOver(null)} onNavigate={goToSection} />
 
       {/* Hero with integrated search and live stats (position listing only) */}
