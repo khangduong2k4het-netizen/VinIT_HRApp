@@ -7,13 +7,13 @@ from app.core.access import require_global
 from app.core.permissions import check_position_access, can_update_application_status
 from app.schemas.positions import (Position, PositionCreate, PositionUpdate, PositionWithStats, PositionStatus,
                                    PositionStatusEvent, JDVersionCreate, PositionOwnerChange, JDChangeRequest)
-from app.services import position_owner
+from app.services.positions import position_owner
 from app.db.database import SessionLocal
-from app.services.retention_automation import cancel_cases_of_reopened_positions
-from app.services.departments import DepartmentError, next_position_code
-from app.services.workspace import build_workflow
-from app.services import jd_import
-from app.services.llm_client import llm_client, LLMError
+from app.services.retention.retention_automation import cancel_cases_of_reopened_positions
+from app.services.positions.departments import DepartmentError, next_position_code
+from app.services.positions.workspace import build_workflow
+from app.services.intake import jd_import
+from app.services.ai.llm_client import llm_client, LLMError
 from app.core.config import settings
 from pydantic import BaseModel, Field
 from urllib.parse import urlsplit

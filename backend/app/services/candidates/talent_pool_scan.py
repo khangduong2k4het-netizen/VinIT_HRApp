@@ -24,11 +24,11 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from app.core.config import settings
-from app.services.deterministic_matching import deterministic_matcher
-from app.services.identity_matching import normalize_email, normalize_phone
-from app.services.matching import matching_engine
-from app.services.redaction import redact_text
-from app.services.talent_pool import eligible_pool, pool_block_message, pool_expiry
+from app.services.matching.deterministic_matching import deterministic_matcher
+from app.services.intake.identity_matching import normalize_email, normalize_phone
+from app.services.matching.matching import matching_engine
+from app.services.intake.redaction import redact_text
+from app.services.candidates.talent_pool import eligible_pool, pool_block_message, pool_expiry
 from app.services import audit
 
 DECISIONS = ("CONTACT", "SKIP", "LATER")

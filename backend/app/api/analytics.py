@@ -12,11 +12,11 @@ from app.core.access import is_global
 from app.core.permissions import require_admin_role
 from app.core.security import get_current_user
 from app.db.database import SessionLocal
-from app.services.ai_quality import (
+from app.services.ai.ai_quality import (
     MARKER_NOTE_MAX, MARKER_TITLE_MAX, QualityError, evidence_calibration, golden_set_csv, golden_set_rows,
     quality_breakdown, quality_trends, resolve_period, version_markers,
 )
-from app.services.analytics import AnalyticsError, has_any_hr_scope, operational_report, resolve_range
+from app.services.quality.analytics import AnalyticsError, has_any_hr_scope, operational_report, resolve_range
 from app.services import audit
 
 router = APIRouter()

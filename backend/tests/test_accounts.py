@@ -146,7 +146,7 @@ def reset_disposable_database():
 @pytest.fixture
 def fake_auth(monkeypatch):
     from app.api import auth
-    from app.services import accounts
+    from app.services.accounts import accounts
     reset_disposable_database()
     fake = FakeAuth()
     monkeypatch.setattr(settings, "ADMIN_BOOTSTRAP_TOKEN", SETUP)
@@ -459,7 +459,7 @@ def test_auth_password_policy_errors_are_safe_and_actionable(client, fake_auth, 
 
 
 def test_definite_precommit_failure_compensates_auth_identity(client, fake_auth, monkeypatch):
-    from app.services import accounts
+    from app.services.accounts import accounts
     def fail(*args, **kwargs):
         raise RuntimeError('synthetic db-side failure')
     monkeypatch.setattr(accounts.audit, 'record', fail)  # fails inside the transaction, before commit

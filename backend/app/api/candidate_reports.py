@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.core.permissions import check_position_access
 from app.core.security import get_current_user
 from app.db.database import SessionLocal
-from app.services.candidate_report import (COLUMNS, DEFAULT_COLUMNS, MAX_COMPARE, ReportError,
+from app.services.candidates.candidate_report import (COLUMNS, DEFAULT_COLUMNS, MAX_COMPARE, ReportError,
                                            build_comparison, build_export, to_pdf, to_xlsx)
 from app.services import audit
 

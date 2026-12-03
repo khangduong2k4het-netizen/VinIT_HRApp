@@ -17,33 +17,33 @@ from uuid import UUID, uuid4
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
-from app.services.candidate_name import guess_candidate_name
+from app.services.intake.candidate_name import guess_candidate_name
 from app.db.database import SessionLocal, engine
 from app.core.config import settings
 from app.core.logging import get_logger
-from app.services import langfuse_observability as observability
-from app.services.document_processor import (
+from app.services.ai import langfuse_observability as observability
+from app.services.intake.document_processor import (
     DocumentQualityError,
     document_processor,
     document_quality_summary,
 )
-from app.services.llm_client import (
+from app.services.ai.llm_client import (
     llm_client, LLMError, normalize_profile_page_number, sanitize_profile_page_numbers,
 )
-from app.services.matching import matching_engine
-from app.services.portal_dispatch import dispatch_held_portal_cvs
-from app.services.deterministic_matching import deterministic_matcher
-from app.services.embedding import (
+from app.services.matching.matching import matching_engine
+from app.services.candidates.portal_dispatch import dispatch_held_portal_cvs
+from app.services.matching.deterministic_matching import deterministic_matcher
+from app.services.matching.embedding import (
     chunk_text_sha256, get_embedding_provider, parse_vector_literal,
     requirement_query_text, semantic_config_fingerprint, vector_literal,
 )
-from app.services.semantic_diagnostics import record_semantic_run
-from app.services.ltr import LTRModel, artifact_sha256, extract_ranking_features
-from app.services.semantic_retrieval import merge_candidate_chunks, retrieve_semantic_candidates
-from app.services.redaction import redact_text
-from app.services.talent_pool_scan import ScanError, mark_scan_failed, run_scan_for_operation
-from app.services.identity_matching import extract_phone
-from app.services.ai_config import (
+from app.services.matching.semantic_diagnostics import record_semantic_run
+from app.services.matching.ltr import LTRModel, artifact_sha256, extract_ranking_features
+from app.services.matching.semantic_retrieval import merge_candidate_chunks, retrieve_semantic_candidates
+from app.services.intake.redaction import redact_text
+from app.services.candidates.talent_pool_scan import ScanError, mark_scan_failed, run_scan_for_operation
+from app.services.intake.identity_matching import extract_phone
+from app.services.ai.ai_config import (
     get_active_runtime, hydrate_runtime_secret, runtime_context, runtime_snapshot,
 )
 from datetime import date
@@ -546,7 +546,7 @@ class ProcessingWorker:
                                                            db.info["owner"]["token"])
 
                 # Update document processing run
-                from app.services.quality import ocr_mean_confidence
+                from app.services.quality.quality import ocr_mean_confidence
                 quality_summary = document_quality_summary(raw_pages)
                 run_filter = "run_id = :run_id" if doc.get("processing_run_id") else "document_id = :document_id"
                 db.execute(text(f"""
@@ -693,7 +693,7 @@ class ProcessingWorker:
 
                     # Update application identity
                     apply_extracted_identity(db, application_id, display_name, email, phone)
-                    from app.services.cross_duplicates import refresh_application
+                    from app.services.intake.cross_duplicates import refresh_application
                     refresh_application(db, str(application_id))
                     db.commit()
 
@@ -1650,7 +1650,7 @@ class ProcessingWorker:
                 )
             """), {"position_id": position_id, "first": first, "second": second,
                     "signal_type": signal_type, "confidence": confidence})
-        from app.services.quality import generate_samples
+        from app.services.quality.quality import generate_samples
         generate_samples(db, str(position_id))
         db.commit()
         logger.info("Ranking generated", position_id=position_id, ranking_run_id=ranking_run_id, count=len(ranked))

@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.core.config import settings
-from app.services.embedding import get_embedding_provider
+from app.services.matching.embedding import get_embedding_provider
 
 _LOCK = threading.Lock()
 _RUNTIME: dict[str, Any] = {

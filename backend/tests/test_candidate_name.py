@@ -1,6 +1,6 @@
 import pytest
 
-from app.services.candidate_name import guess_candidate_name
+from app.services.intake.candidate_name import guess_candidate_name
 
 
 @pytest.mark.parametrize("text,expected", [

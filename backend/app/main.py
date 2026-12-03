@@ -8,7 +8,7 @@ from app.core.exceptions import HRAException
 from app.core.config import settings
 from app.core.logging import setup_logging, get_logger
 from app.api import api_router
-from app.services.langfuse_observability import shutdown as shutdown_langfuse
+from app.services.ai.langfuse_observability import shutdown as shutdown_langfuse
 from app.workers.processor import worker
 from app.workers.retention_scheduler import retention_scheduler
 from app.workers.mail_listener import mail_listener

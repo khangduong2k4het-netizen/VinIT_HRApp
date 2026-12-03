@@ -6,7 +6,7 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import text
 
-from app.services.workflow_rules import add_business_days, scorecard_completion_errors, template_publish_errors
+from app.services.positions.workflow_rules import add_business_days, scorecard_completion_errors, template_publish_errors
 
 # ---------------------------------------------------------------- unit tests
 

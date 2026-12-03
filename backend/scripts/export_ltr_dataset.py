@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from sqlalchemy import text  # noqa: E402
 
 from app.db.database import SessionLocal  # noqa: E402
-from app.services.ltr import extract_ranking_features  # noqa: E402
+from app.services.matching.ltr import extract_ranking_features  # noqa: E402
 
 
 def weak_label(application_status: str) -> int | None:

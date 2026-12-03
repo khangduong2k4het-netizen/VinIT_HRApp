@@ -12,7 +12,7 @@ from typing import Optional
 from sqlalchemy import text
 
 from app.core.config import settings
-from app.services.retention import add_months
+from app.services.retention.retention import add_months
 
 MARK_REASONS = ("STRONG_FIT", "NEAR_MISS", "OTHER_ROLE_FIT")
 MARKABLE_STATUSES = ("SHORTLIST", "INTERVIEW", "REJECTED_INTERVIEW")

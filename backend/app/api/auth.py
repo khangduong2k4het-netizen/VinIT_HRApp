@@ -18,9 +18,9 @@ from app.db.database import SessionLocal
 from app.schemas.accounts import (BootstrapRequest, ForgotPasswordRequest, PasswordChange, PasswordResetRequestInput,
                                   RegisterRequest,
                                   ResetPasswordRequest, VerifyEmailRequest)
-from app.services import local_auth, password_reset
-from app.services.mailer import MailError, email_enabled, send_email
-from app.services.accounts import provision_user
+from app.services.accounts import local_auth, password_reset
+from app.services.candidates.mailer import MailError, email_enabled, send_email
+from app.services.accounts.accounts import provision_user
 from app.services import audit
 
 router = APIRouter()

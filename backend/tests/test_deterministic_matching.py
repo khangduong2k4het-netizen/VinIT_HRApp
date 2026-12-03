@@ -1,6 +1,6 @@
 import pytest
 
-from app.services.deterministic_matching import deterministic_matcher
+from app.services.matching.deterministic_matching import deterministic_matcher
 
 
 def criterion(criterion_id, name, description, category="MUST_HAVE", keywords=None):

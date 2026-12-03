@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from sqlalchemy import text  # noqa: E402
 
 from app.db.database import SessionLocal  # noqa: E402
-from app.services.ltr import LTRModel, artifact_sha256  # noqa: E402
+from app.services.matching.ltr import LTRModel, artifact_sha256  # noqa: E402
 
 
 def main() -> int:

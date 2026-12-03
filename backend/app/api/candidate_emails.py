@@ -25,8 +25,8 @@ from app.core.config import settings
 from app.core.security import get_current_user
 from app.core.logging import get_logger
 from app.db.database import SessionLocal
-from app.services.mailer import MailError, email_enabled, send_email
-from app.services.talent_pool import ELIGIBLE_POOL_SQL, pool_block_message
+from app.services.candidates.mailer import MailError, email_enabled, send_email
+from app.services.candidates.talent_pool import ELIGIBLE_POOL_SQL, pool_block_message
 from app.services import audit
 
 router = APIRouter()
@@ -405,7 +405,7 @@ async def compose(application_id: UUID, body: ComposeRequest, current_user: dict
             if not template:
                 raise HTTPException(status_code=404, detail="Không tìm thấy mẫu thư")
             # A file name is not a name: greet "Anh/Chị" unless the CV gave a real one.
-            from app.services.talent_pool_scan import usable_candidate_name
+            from app.services.candidates.talent_pool_scan import usable_candidate_name
             cv_file = db.execute(text("""SELECT d.original_filename FROM app_private.application_documents d
                 WHERE d.application_id = :a AND d.document_type = 'CV' ORDER BY d.created_at LIMIT 1"""),
                                  {"a": str(application_id)}).scalar()

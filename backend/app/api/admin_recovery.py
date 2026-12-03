@@ -20,8 +20,8 @@ from app.core.config import settings
 from app.core.logging import get_logger
 from app.db.database import SessionLocal
 from app.schemas.accounts import validate_password
-from app.services import local_auth
-from app.services.mailer import MailError, email_enabled, send_email
+from app.services.accounts import local_auth
+from app.services.candidates.mailer import MailError, email_enabled, send_email
 from app.services import audit
 
 router = APIRouter()

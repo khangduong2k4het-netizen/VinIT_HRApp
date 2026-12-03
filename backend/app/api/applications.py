@@ -6,9 +6,9 @@ from app.core.security import get_current_user
 from app.core.permissions import (
     application_access, can_update_application_status, check_position_access, is_system_admin,
 )
-from app.services.ai_config import sanitize_provider_snapshot
+from app.services.ai.ai_config import sanitize_provider_snapshot
 from app.core.config import settings
-from app.services.override_rules import REASON_CODES, classify_override, override_reason_error
+from app.services.matching.override_rules import REASON_CODES, classify_override, override_reason_error
 from app.core.logging import get_logger
 from app.core.exceptions import (
     FileValidationError,
@@ -25,7 +25,7 @@ from app.schemas.common import OperationResponse
 from app.db.supabase import get_supabase_client
 from app.db.database import SessionLocal
 from sqlalchemy import text
-from app.services.document_processor import MIME_EXTENSIONS, document_processor
+from app.services.intake.document_processor import MIME_EXTENSIONS, document_processor
 import os
 import aiofiles
 from app.services import audit

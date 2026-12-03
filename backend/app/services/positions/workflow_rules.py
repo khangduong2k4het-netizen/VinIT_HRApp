@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any, Iterable
 
-from app.services.criteria_fairness import fairness_warnings
+from app.services.matching.criteria_fairness import fairness_warnings
 
 DEFAULT_SCORECARD_BUSINESS_DAYS = 3  # D-08
 RECOMMENDATIONS = ("STRONG_YES", "YES", "NO", "STRONG_NO")  # D-06

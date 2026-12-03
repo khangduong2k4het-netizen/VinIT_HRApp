@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from app.core.security import get_current_user
 from app.db.database import SessionLocal
 from app.schemas.departments import Department, DepartmentCreate, DepartmentUpdate
-from app.services.departments import (
+from app.services.positions.departments import (
     DepartmentError,
     normalize_code_format,
     normalize_department_name,

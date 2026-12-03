@@ -19,7 +19,7 @@ from app.core.security import get_current_user
 from app.db.database import SessionLocal
 from app.core.access import is_global
 from app.core.config import settings
-from app.services.retention import (
+from app.services.retention.retention import (
     CASE_COLUMNS,
     CASE_JOINS,
     RetentionError,
@@ -35,7 +35,7 @@ from app.services.retention import (
     public_case,
     release_hold,
 )
-from app.services.retention_automation import (
+from app.services.retention.retention_automation import (
     create_purge_challenge,
     notification_rows,
     run_retention_cycle,

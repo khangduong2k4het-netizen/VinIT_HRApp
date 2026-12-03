@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.services.embedding import cosine_similarity
+from app.services.matching.embedding import cosine_similarity
 
 
 def retrieve_semantic_candidates(

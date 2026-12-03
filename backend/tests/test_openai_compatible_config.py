@@ -13,7 +13,7 @@ def encryption_key(monkeypatch):
 
 
 def test_provider_api_key_is_encrypted_and_only_hint_is_exposed(encryption_key):
-    from app.services.ai_secrets import (
+    from app.services.ai.ai_secrets import (
         api_key_hint,
         decrypt_api_key,
         encrypt_api_key,
@@ -32,7 +32,7 @@ def test_provider_api_key_is_encrypted_and_only_hint_is_exposed(encryption_key):
 
 def test_provider_api_key_requires_server_encryption_key(monkeypatch):
     from app.core.config import settings
-    from app.services.ai_secrets import (
+    from app.services.ai.ai_secrets import (
         AISecretConfigurationError,
         encrypt_api_key,
         encryption_ready,
@@ -47,7 +47,7 @@ def test_provider_api_key_requires_server_encryption_key(monkeypatch):
 
 def test_openai_compatible_runtime_allows_custom_name_base_and_model(monkeypatch):
     from app.core.config import settings
-    from app.services.ai_config import AIConfigError, validate_runtime
+    from app.services.ai.ai_config import AIConfigError, validate_runtime
 
     monkeypatch.setattr(settings, "LLM_ALLOWED_MODELS", ["approved-only"])
     monkeypatch.setattr(settings, "LLM_ALLOWED_API_BASES", [])
@@ -77,7 +77,7 @@ def test_openai_compatible_runtime_allows_custom_name_base_and_model(monkeypatch
 
 def test_non_compatible_runtime_still_uses_environment_allowlists(monkeypatch):
     from app.core.config import settings
-    from app.services.ai_config import AIConfigError, validate_runtime
+    from app.services.ai.ai_config import AIConfigError, validate_runtime
 
     monkeypatch.setattr(settings, "LLM_ALLOWED_MODELS", ["approved-only"])
     monkeypatch.setattr(settings, "LLM_ALLOWED_API_BASES", [])
@@ -94,7 +94,7 @@ def test_non_compatible_runtime_still_uses_environment_allowlists(monkeypatch):
 
 
 def test_public_runtime_and_snapshot_never_include_provider_secret():
-    from app.services.ai_config import public_runtime, runtime_snapshot
+    from app.services.ai.ai_config import public_runtime, runtime_snapshot
 
     runtime = {
         "source": "database",
@@ -146,7 +146,7 @@ def test_admin_request_accepts_write_only_openai_compatible_fields():
 @pytest.mark.asyncio
 async def test_llm_client_uses_config_key_and_does_not_leak_environment_key(monkeypatch):
     from app.core.config import settings
-    from app.services.llm_client import LLMClient
+    from app.services.ai.llm_client import LLMClient
 
     captured = []
 
@@ -171,7 +171,7 @@ async def test_llm_client_uses_config_key_and_does_not_leak_environment_key(monk
             captured.append((url, kwargs))
             return Reply()
 
-    monkeypatch.setattr("app.services.llm_client.httpx.AsyncClient", Transport)
+    monkeypatch.setattr("app.services.ai.llm_client.httpx.AsyncClient", Transport)
     monkeypatch.setattr(settings, "ALLOW_EXTERNAL_API", False)
     monkeypatch.setattr(settings, "LLM_API_BASE", "http://127.0.0.1:11434/v1")
     monkeypatch.setattr(settings, "LLM_API_KEY", "environment-key-1234567890")
@@ -188,7 +188,7 @@ async def test_llm_client_uses_config_key_and_does_not_leak_environment_key(monk
         "api_key_configured": True,
         "api_key": "provider-key-1234567890",
     }
-    monkeypatch.setattr("app.services.llm_client.get_active_runtime", lambda db: runtime)
+    monkeypatch.setattr("app.services.ai.llm_client.get_active_runtime", lambda db: runtime)
 
     assert await LLMClient()._call_llm("system", "synthetic") == {"ok": True}
     assert captured[-1][0] == "http://127.0.0.1:11435/v1/chat/completions"
@@ -197,7 +197,7 @@ async def test_llm_client_uses_config_key_and_does_not_leak_environment_key(monk
 
     runtime_without_key = {**runtime, "api_key_configured": False}
     runtime_without_key.pop("api_key")
-    monkeypatch.setattr("app.services.llm_client.get_active_runtime", lambda db: runtime_without_key)
+    monkeypatch.setattr("app.services.ai.llm_client.get_active_runtime", lambda db: runtime_without_key)
 
     assert await LLMClient()._call_llm("system", "synthetic") == {"ok": True}
     assert "Authorization" not in captured[-1][1]["headers"]
@@ -206,7 +206,7 @@ async def test_llm_client_uses_config_key_and_does_not_leak_environment_key(monk
 @pytest.mark.asyncio
 async def test_provider_connection_test_uses_entered_key_and_reports_status(monkeypatch):
     from app.core.config import settings
-    from app.services.llm_client import LLMClient
+    from app.services.ai.llm_client import LLMClient
 
     captured = []
 
@@ -234,7 +234,7 @@ async def test_provider_connection_test_uses_entered_key_and_reports_status(monk
             captured.append((url, kwargs))
             return Reply()
 
-    monkeypatch.setattr("app.services.llm_client.httpx.AsyncClient", Transport)
+    monkeypatch.setattr("app.services.ai.llm_client.httpx.AsyncClient", Transport)
     monkeypatch.setattr(settings, "ALLOW_EXTERNAL_API", False)
     monkeypatch.setattr(settings, "LLM_API_BASE", "http://127.0.0.1:11434/v1")
     monkeypatch.setattr(settings, "LLM_API_KEY", "environment-key-1234567890")
@@ -266,7 +266,7 @@ async def test_provider_connection_test_uses_entered_key_and_reports_status(monk
 @pytest.mark.asyncio
 async def test_provider_connection_test_reports_auth_failure_without_raising(monkeypatch):
     from app.core.config import settings
-    from app.services.llm_client import LLMClient
+    from app.services.ai.llm_client import LLMClient
 
     class Reply:
         status_code = 401
@@ -291,7 +291,7 @@ async def test_provider_connection_test_reports_auth_failure_without_raising(mon
         async def post(self, url, **kwargs):
             return Reply()
 
-    monkeypatch.setattr("app.services.llm_client.httpx.AsyncClient", Transport)
+    monkeypatch.setattr("app.services.ai.llm_client.httpx.AsyncClient", Transport)
     monkeypatch.setattr(settings, "ALLOW_EXTERNAL_API", False)
     monkeypatch.setattr(settings, "LLM_API_BASE", "http://127.0.0.1:11434/v1")
     monkeypatch.setattr(settings, "LLM_API_KEY", None)

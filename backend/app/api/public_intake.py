@@ -22,9 +22,9 @@ from app.core.exceptions import FileValidationError
 from app.core.logging import get_logger
 from app.db.database import SessionLocal
 from app.db.supabase import get_supabase_client
-from app.services.document_processor import MIME_EXTENSIONS, document_processor
-from app.services.malware_scan import ScanRejected, ScanUnavailable, scan_upload
-from app.services.portal_dispatch import DEFERRED_WHILE_BUSY
+from app.services.intake.document_processor import MIME_EXTENSIONS, document_processor
+from app.services.intake.malware_scan import ScanRejected, ScanUnavailable, scan_upload
+from app.services.candidates.portal_dispatch import DEFERRED_WHILE_BUSY
 
 router = APIRouter()
 logger = get_logger(__name__)
@@ -274,7 +274,7 @@ def _commit_application(pos, *, filename: str, content: bytes, mime: str, declar
                              "m": mime, "s": size, "sha": sha,
                              # While another job runs on the position, the CV is kept but not queued;
                              # the worker queues all held CVs of the position as one job once it is free
-                             # (services/portal_dispatch.py). HR can still use "reprocess" on one CV.
+                             # (services/candidates/portal_dispatch.py). HR can still use "reprocess" on one CV.
                              "st": "NEEDS_HR_REVIEW" if busy else "RECEIVED",
                              "err": DEFERRED_WHILE_BUSY if busy else None}).scalar_one()
         db.execute(text("""INSERT INTO app_private.application_identities(application_id, display_name, email, phone)

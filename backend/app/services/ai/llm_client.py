@@ -11,10 +11,10 @@ from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_excep
 from app.core.config import settings
 from app.core.logging import get_logger
 from pydantic import BaseModel, Field, ValidationError
-from app.services import langfuse_observability as observability
-from app.services import mock_ai
-from app.services.redaction import redact_payload, redact_professional_profile, redact_text
-from app.services.ai_config import (
+from app.services.ai import langfuse_observability as observability
+from app.services.ai import mock_ai
+from app.services.intake.redaction import redact_payload, redact_professional_profile, redact_text
+from app.services.ai.ai_config import (
     AIConfigError, canonical_endpoint, get_active_runtime, hydrate_runtime_secret,
     runtime_context, validate_runtime,
 )
@@ -603,7 +603,7 @@ Return JSON with keys: is_job_posting (boolean), title (string), level (string),
             if result.get("title") is None:
                 result["title"] = ""
             # Only a standard level; free text the model made up is dropped.
-            from app.services.jd_import import normalize_level
+            from app.services.intake.jd_import import normalize_level
             result["level"] = normalize_level(result.get("level"))
             basis = str(result.get("level_basis") or "").upper()
             result["level_basis"] = (basis if basis in ("STATED", "INFERRED") else "INFERRED") if result["level"] else ""
@@ -854,7 +854,7 @@ EVALUATION RULES:
             },
         )
 
-        from app.services.matching import matching_engine
+        from app.services.matching.matching import matching_engine
 
         # Parse findings independently: one malformed finding becomes an
         # UNCLEAR for that criterion instead of failing the application.

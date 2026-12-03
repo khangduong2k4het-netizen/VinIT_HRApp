@@ -9,7 +9,7 @@ from sqlalchemy import text
 from app.core.config import settings
 from app.core.permissions import require_admin_role
 from app.db.database import SessionLocal
-from app.services.ai_config import (
+from app.services.ai.ai_config import (
     AIConfigError,
     allowed_endpoints,
     allowed_models,
@@ -18,7 +18,7 @@ from app.services.ai_config import (
     public_runtime,
     validate_runtime,
 )
-from app.services.ai_secrets import (
+from app.services.ai.ai_secrets import (
     AISecretConfigurationError,
     AISecretError,
     api_key_hint,
@@ -27,11 +27,11 @@ from app.services.ai_secrets import (
     encryption_ready,
     normalize_api_key,
 )
-from app.services.audit_integrity import verify_audit_chain
-from app.services.langfuse_observability import get_observability_status
-from app.services.llm_client import LLMError, llm_client
-from app.services.ltr import LTRError, LTRModel, artifact_sha256
-from app.services.semantic_diagnostics import get_semantic_diagnostics
+from app.services.retention.audit_integrity import verify_audit_chain
+from app.services.ai.langfuse_observability import get_observability_status
+from app.services.ai.llm_client import LLMError, llm_client
+from app.services.matching.ltr import LTRError, LTRModel, artifact_sha256
+from app.services.matching.semantic_diagnostics import get_semantic_diagnostics
 from app.services import audit
 
 router = APIRouter()

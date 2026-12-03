@@ -9,7 +9,7 @@ from app.api.admin import _lock_active_admin
 from app.core.permissions import require_admin_role
 from app.db.database import SessionLocal
 from app.schemas.accounts import AccountStatus, AdminPasswordReset, AdminUserCreate, AdminUserUpdate, Role
-from app.services.accounts import provision_user, reset_user_password
+from app.services.accounts.accounts import provision_user, reset_user_password
 from app.services import audit
 
 router = APIRouter()

@@ -5,10 +5,10 @@ import pytest
 from fpdf import FPDF
 
 from app.core.exceptions import FileValidationError
-from app.services.document_processor import (DocumentQualityError, document_processor,
+from app.services.intake.document_processor import (DocumentQualityError, document_processor,
                                              document_quality_summary)
-from app.services.mock_ai import _keywords
-from app.services.redaction import REDACTED, redact_text
+from app.services.ai.mock_ai import _keywords
+from app.services.intake.redaction import REDACTED, redact_text
 
 MASKED = [
     "SĐT: 0901 234 567",

@@ -8,7 +8,7 @@ from sqlalchemy import text
 
 from app.core.security import get_current_user
 from app.db.database import SessionLocal
-from app.services.workspace import build_work_queue_items, build_workflow, summarize_applications
+from app.services.positions.workspace import build_work_queue_items, build_workflow, summarize_applications
 
 router = APIRouter()
 

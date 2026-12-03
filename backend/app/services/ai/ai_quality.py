@@ -36,8 +36,8 @@ from typing import Any, Optional
 from sqlalchemy import text
 
 from app.core.access import is_global
-from app.services.redaction import redact_text
-from app.services.retention import application_opaque_id
+from app.services.intake.redaction import redact_text
+from app.services.retention.retention import application_opaque_id
 
 MIN_SAMPLE_SIZE = 20
 GRAINS = ("week", "month")

@@ -25,8 +25,8 @@ from app.core.config import settings
 from app.core.permissions import check_position_access, require_admin_role
 from app.core.security import get_current_user
 from app.db.database import SessionLocal
-from app.services import gmail_client as gmail
-from app.services import mail_intake
+from app.services.intake import gmail_client as gmail
+from app.services.intake import mail_intake
 from app.services import audit
 
 router = APIRouter()

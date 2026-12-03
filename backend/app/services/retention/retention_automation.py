@@ -26,8 +26,8 @@ from sqlalchemy import text
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.db.database import SessionLocal
-from app.services.mailer import MailError, email_enabled, send_email
-from app.services.retention import (
+from app.services.candidates.mailer import MailError, email_enabled, send_email
+from app.services.retention.retention import (
     OPEN_CASE_STATUSES,
     RetentionError,
     _as_utc,

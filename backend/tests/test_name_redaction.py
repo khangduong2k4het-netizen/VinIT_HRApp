@@ -9,8 +9,8 @@ import unicodedata
 
 import pytest
 
-from app.services.candidate_name import fold, guess_candidate_name
-from app.services.redaction import REDACTED, redact_text
+from app.services.intake.candidate_name import fold, guess_candidate_name
+from app.services.intake.redaction import REDACTED, redact_text
 
 NAMES = ["Trần Văn Hùng", "Nguyễn Thị Lan", "Hồ Ngọc Sơn", "Hồ Thanh Phong", "Đỗ Đức Anh", "Lý Quốc Huy",
          "Dương Khánh Linh", "Huỳnh Văn Tài", "Mai Anh Tuấn", "Hà Thu Trang", "Tạ Minh Nhật", "Đinh Thảo Vy",

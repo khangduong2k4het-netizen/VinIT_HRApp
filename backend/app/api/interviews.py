@@ -25,7 +25,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.security import get_current_user
 from app.db.database import SessionLocal
-from app.services.interview_calendar import (
+from app.services.candidates.interview_calendar import (
     build_ics,
     build_prep_brief,
     format_vn_slot,

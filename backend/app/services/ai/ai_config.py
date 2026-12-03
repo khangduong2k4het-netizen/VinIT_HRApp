@@ -14,7 +14,7 @@ from urllib.parse import urlsplit, urlunsplit
 from sqlalchemy import text
 
 from app.core.config import settings
-from app.services.ai_secrets import AISecretError, decrypt_api_key
+from app.services.ai.ai_secrets import AISecretError, decrypt_api_key
 
 
 class AIConfigError(ValueError):

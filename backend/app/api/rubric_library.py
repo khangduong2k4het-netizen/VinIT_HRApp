@@ -19,8 +19,8 @@ from app.db.database import SessionLocal
 from app.schemas.rubric import (JobFamilyCreate, JobFamilyUpdate, TemplateCreate, TemplateFromCriteria,
                                 TemplateItemCreate, TemplateItemUpdate, TemplateReviewRequest,
                                 TemplateVersionCreate, TemplateVersionUpdate)
-from app.services.criteria_fairness import fairness_warnings
-from app.services.workflow_rules import template_publish_errors
+from app.services.matching.criteria_fairness import fairness_warnings
+from app.services.positions.workflow_rules import template_publish_errors
 from app.services import audit
 
 router = APIRouter()

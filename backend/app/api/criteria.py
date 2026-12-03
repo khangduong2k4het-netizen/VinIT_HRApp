@@ -20,10 +20,10 @@ from app.db.database import SessionLocal
 from sqlalchemy import text
 import json
 from decimal import Decimal, ROUND_HALF_UP
-from app.services.llm_client import llm_client, LLMError
-from app.services.criteria_fairness import fairness_warnings
+from app.services.ai.llm_client import llm_client, LLMError
+from app.services.matching.criteria_fairness import fairness_warnings
 from app.schemas.rubric import ApplyTemplateRequest
-from app.services.deterministic_matching import deterministic_matcher
+from app.services.matching.deterministic_matching import deterministic_matcher
 from app.services import audit
 
 router = APIRouter()

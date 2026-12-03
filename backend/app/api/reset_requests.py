@@ -11,8 +11,8 @@ from app.core.config import settings
 from app.core.logging import get_logger
 from app.core.permissions import require_admin_role
 from app.db.database import SessionLocal
-from app.services import password_reset
-from app.services.mailer import MailError, email_enabled, send_email
+from app.services.accounts import password_reset
+from app.services.candidates.mailer import MailError, email_enabled, send_email
 from app.services import audit
 
 router = APIRouter()

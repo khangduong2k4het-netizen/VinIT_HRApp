@@ -5,8 +5,8 @@ from difflib import SequenceMatcher
 
 from sqlalchemy import text
 
-from app.services.identity_matching import identity_signal, normalize_email, normalize_name, normalize_phone
-from app.services.review_access import has_scope
+from app.services.intake.identity_matching import identity_signal, normalize_email, normalize_name, normalize_phone
+from app.services.quality.review_access import has_scope
 
 
 def _career(db, application_id):

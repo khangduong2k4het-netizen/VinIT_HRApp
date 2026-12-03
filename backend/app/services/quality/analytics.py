@@ -12,7 +12,7 @@ date range [date_from, date_to], both inclusive):
   seconds from worker start to completion.
 * overrides — screening decisions made in the range (into SHORTLIST or
   REJECTED_SCREENING) where an AI conclusion existed at decision time; an
-  override is one that contradicts it (see app.services.override_rules).
+  override is one that contradicts it (see app.services.matching.override_rules).
   Decisions recorded before tracking existed have no AI snapshot and are
   excluded rather than guessed.
 * technical_errors — files uploaded in the range that were rejected at upload
@@ -29,7 +29,7 @@ from typing import Any, Optional
 from sqlalchemy import text
 
 from app.core.access import is_global
-from app.services.override_rules import REASON_CODES
+from app.services.matching.override_rules import REASON_CODES
 
 FUNNEL_STAGES = ("IN_REVIEW", "SHORTLIST", "INTERVIEW", "OFFERED", "ACCEPTED")
 MAX_RANGE_DAYS = 366

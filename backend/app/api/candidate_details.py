@@ -11,7 +11,7 @@ from app.core.exceptions import NotFoundError
 from app.core.permissions import application_access
 from app.core.security import get_current_user
 from app.db.database import SessionLocal
-from app.services.cross_duplicates import refresh_application
+from app.services.intake.cross_duplicates import refresh_application
 from app.services import audit
 
 router = APIRouter()

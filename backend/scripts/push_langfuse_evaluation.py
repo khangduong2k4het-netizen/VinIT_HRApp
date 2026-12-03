@@ -22,8 +22,8 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.services import langfuse_observability as observability
-from app.services.evaluation import build_repeatability_report, compare_rankings
+from app.services.ai import langfuse_observability as observability
+from app.services.matching.evaluation import build_repeatability_report, compare_rankings
 
 
 def _run_id(run: dict[str, Any]) -> str:
@@ -31,7 +31,7 @@ def _run_id(run: dict[str, Any]) -> str:
 
 
 def _derived_ranking(runs: list[dict[str, Any]], *, latest: bool) -> list[str]:
-    from app.services.evaluation import _chronologically_ordered
+    from app.services.matching.evaluation import _chronologically_ordered
 
     selected: dict[str, dict[str, Any]] = {}
     for run in _chronologically_ordered(runs):

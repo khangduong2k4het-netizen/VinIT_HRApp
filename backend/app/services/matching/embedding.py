@@ -23,8 +23,8 @@ from urllib.parse import urlsplit
 import httpx
 
 from app.core.config import settings
-from app.services import langfuse_observability as observability
-from app.services.deterministic_matching import normalize_text
+from app.services.ai import langfuse_observability as observability
+from app.services.matching.deterministic_matching import normalize_text
 
 
 class EmbeddingError(RuntimeError):

@@ -7,7 +7,7 @@ from sqlalchemy import text
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.db.supabase import get_supabase_client
-from app.services import local_auth
+from app.services.accounts import local_auth
 from app.services import audit
 
 logger = get_logger(__name__)

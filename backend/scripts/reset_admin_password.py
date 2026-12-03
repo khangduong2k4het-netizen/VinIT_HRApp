@@ -30,7 +30,7 @@ from sqlalchemy import text  # noqa: E402
 
 from app.core.config import settings  # noqa: E402
 from app.db.database import SessionLocal  # noqa: E402
-from app.services import local_auth  # noqa: E402
+from app.services.accounts import local_auth  # noqa: E402
 
 
 def generate_password() -> str:

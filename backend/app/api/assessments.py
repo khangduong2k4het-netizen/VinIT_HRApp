@@ -6,7 +6,7 @@ from sqlalchemy import bindparam, text
 from app.core.config import settings
 from app.core.exceptions import CriteriaNotApprovedError, NotFoundError
 from app.core.permissions import application_access, check_position_access, is_system_admin
-from app.services.ai_config import sanitize_provider_snapshot
+from app.services.ai.ai_config import sanitize_provider_snapshot
 from app.core.security import get_current_user
 from app.db.database import SessionLocal
 from app.schemas.applications import AssessmentRun, RankingItem

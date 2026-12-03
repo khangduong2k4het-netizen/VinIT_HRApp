@@ -43,9 +43,9 @@ from app.core.exceptions import FileValidationError
 from app.core.logging import get_logger
 from app.db.database import SessionLocal
 from app.db.supabase import get_supabase_client
-from app.services import gmail_client as gmail
-from app.services.document_processor import MIME_EXTENSIONS, document_processor
-from app.services.malware_scan import ScanRejected, ScanUnavailable, scan_upload
+from app.services.intake import gmail_client as gmail
+from app.services.intake.document_processor import MIME_EXTENSIONS, document_processor
+from app.services.intake.malware_scan import ScanRejected, ScanUnavailable, scan_upload
 from app.services import audit
 
 logger = get_logger(__name__)

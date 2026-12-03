@@ -8,7 +8,7 @@ import re
 import unicodedata
 from typing import Any
 
-from app.services.candidate_name import NAME_LABEL, find_candidate_names, fold
+from app.services.intake.candidate_name import NAME_LABEL, find_candidate_names, fold
 
 REDACTED = "[REDACTED]"
 
