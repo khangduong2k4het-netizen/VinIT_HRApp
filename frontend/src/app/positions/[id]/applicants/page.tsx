@@ -1,271 +1,83 @@
 'use client';
 
-import { useToast } from '@/components/common/ToastProvider';
-
-import { useI18n } from '@/i18n/I18nProvider';
-import { localizeServerMessage } from '@/i18n/serverMessages';
-
-import * as React from 'react';
+/**
+ * Applicants of a position in review-priority order (plan 6.5 split).
+ *
+ * The ranking and the assessment run live in hooks/useRanking.ts; the card list, the table, the display
+ * helpers and the share dialog in _components/. This file keeps the queue, sort and search (mirrored in the
+ * URL), the shortlist selection and the comparison picks.
+ */
+import { useEffect, useRef, useState } from 'react';
+import { useParams } from 'next/navigation';
+import Link from 'next/link';
 import {
-  Box,
-  Typography,
-  Button,
-  Card,
-  CardContent,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  Paper,
-  CircularProgress,
-  Alert,
-  Chip,
-  LinearProgress,
-  FormControl,
-  InputLabel,
-  Select,
-  MenuItem,
-  OutlinedInput,
-  InputAdornment,
-  IconButton,
-  Tooltip,
-  Stack,
-  Link as MuiLink,
-  TextField,
+  Alert, Box, Button, Card, CardContent, CircularProgress, FormControl, InputAdornment, InputLabel, MenuItem,
+  OutlinedInput, Select, Stack, Typography,
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
 import RefreshIcon from '@mui/icons-material/Refresh';
-import VisibilityIcon from '@mui/icons-material/Visibility';
 import SortIcon from '@mui/icons-material/Sort';
-import BookmarkAddOutlinedIcon from '@mui/icons-material/BookmarkAddOutlined';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
-import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 import PlaylistAddCheckIcon from '@mui/icons-material/PlaylistAddCheck';
 import ShareIcon from '@mui/icons-material/Share';
-import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import CompareArrowsIcon from '@mui/icons-material/CompareArrows';
 import FileDownloadOutlinedIcon from '@mui/icons-material/FileDownloadOutlined';
 import MailOutlineIcon from '@mui/icons-material/MailOutline';
-import ExportReportDialog from '@/components/reports/ExportReportDialog';
-import BatchCandidateEmailDialog from '@/components/candidates/BatchCandidateEmailDialog';
-import Checkbox from '@mui/material/Checkbox';
-import Dialog from '@mui/material/Dialog';
-import DialogTitle from '@mui/material/DialogTitle';
-import DialogContent from '@mui/material/DialogContent';
-import DialogActions from '@mui/material/DialogActions';
-import DialogContentText from '@mui/material/DialogContentText';
-import FormControlLabel from '@mui/material/FormControlLabel';
-import Switch from '@mui/material/Switch';
-import Autocomplete from '@mui/material/Autocomplete';
-import { useEffect, useState, useCallback, useRef } from 'react';
-import { useParams } from 'next/navigation';
-import Link from 'next/link';
-import { assessmentsApi, operationsApi, applicationsApi, shortlistApi } from '@/lib/api';
+import { useI18n } from '@/i18n/I18nProvider';
+import { useToast } from '@/components/common/ToastProvider';
+import { applicationsApi } from '@/lib/api';
+import { errorMessage } from '@/lib/errors';
 import { notifyUrlChanged, useScrollMemory } from '@/lib/navMemory';
 import PageHeader from '@/components/common/PageHeader';
 import ActionOverflowMenu from '@/components/common/ActionOverflowMenu';
-import StatusBadge from '@/components/common/StatusBadge';
 import QueueFilterChips from '@/components/applicants/QueueFilterChips';
 import { useOverrideGate } from '@/components/applicants/OverrideReasonDialog';
 import OperationProgressPanel from '@/components/workflow/OperationProgressPanel';
+import ExportReportDialog from '@/components/reports/ExportReportDialog';
+import BatchCandidateEmailDialog from '@/components/candidates/BatchCandidateEmailDialog';
 import {
   applicantQueueCounts,
   filterAndSortApplicantItems,
-  mergeRankingWithApplications,
   isApplicantQueue,
   isApplicantSort,
   storeApplicantNavigation,
   type ApplicantQueue,
   type ApplicantSort,
 } from '@/lib/applicantReview';
-import type { RankingItem, UserSummary } from '@/types';
-import { APPLICATION_STATUSES, isApplicationStatus } from '@/lib/applicationStatus';
-import { errorMessage } from '@/lib/errors';
+import type { RankingItem } from '@/types';
+import { useRanking } from './hooks/useRanking';
+import ApplicantCards from './_components/ApplicantCards';
+import RankingTable from './_components/RankingTable';
+import ShareShortlistDialog from './_components/ShareShortlistDialog';
+import { MAX_COMPARE, type ApplicantListProps } from './_components/rankingDisplay';
 
-const inScreening = (status?: string) => ['NEW', 'IN_REVIEW', 'SHORTLIST'].includes(status || '');
-
-const OUTCOME_META: Record<string, { label: string; color: string }> = {
-  STRONG_MATCH: { label: 'Đáp ứng tốt', color: '#067647' },
-  MATCH: { label: 'Đáp ứng', color: '#0A2B57' },
-  UNCLEAR: { label: 'Chưa rõ', color: '#B54708' },
-  NO_MATCH: { label: 'Chưa đáp ứng', color: '#C72127' },
+const toggled = (set: Set<string>, id: string) => {
+  const next = new Set(set);
+  if (next.has(id)) next.delete(id);
+  else next.add(id);
+  return next;
 };
-
-/** A score is only final once every rubric weight has clear evidence. */
-const isPartialScore = (item: RankingItem) =>
-  item.matching_score != null && item.evidence_coverage != null && item.evidence_coverage < 1;
-
-/** Below this coverage the score rests on too few criteria to compare candidates
- * (e.g. 90% on 23% of the rubric would look better than 89% on 88%). */
-const LOW_COVERAGE = 0.7;
-const isLowCoverageScore = (item: RankingItem) =>
-  item.matching_score != null && item.evidence_coverage != null && item.evidence_coverage < LOW_COVERAGE;
-const LOW_COVERAGE_SCORE_COLOR = '#98A2B3';
 
 export default function ApplicantsRankingPage() {
   const { t } = useI18n();
-  const params = useParams();
-  const positionId = params.id as string;
-
-  const overrideGate = useOverrideGate();
-  const [rankingItems, setRankingItems] = useState<RankingItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  useScrollMemory(!loading);
-  const [assessing, setAssessing] = useState(false);
-  const [operationStatus, setOperationStatus] = useState<import('@/types').OperationStatus | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [rankingError, setRankingError] = useState<string | null>(null);
-  // 403 on the ranking: this viewer (e.g. a Hiring Manager) has no access to the applicant list.
-  const [forbidden, setForbidden] = useState(false);
-  const [shareError, setShareError] = useState<string | null>(null);
+  const positionId = useParams().id as string;
   const notify = useToast();
+  const overrideGate = useOverrideGate();
+  const {
+    items: rankingItems, loading, rankingError, forbidden, error, setError, assessing, operationStatus, loadRanking, runAssessment,
+  } = useRanking(positionId);
+  useScrollMemory(!loading);
   const [queue, setQueue] = useState<ApplicantQueue>('ALL');
   const [sort, setSort] = useState<ApplicantSort>('REVIEW_PRIORITY');
   const [searchQuery, setSearchQuery] = useState('');
-  const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const urlInitializedRef = useRef(false);
-
-  // Shortlist share dialog state
   const [shareDialogOpen, setShareDialogOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [shareRecipient, setShareRecipient] = useState<UserSummary | null>(null);
-  const [shareRecipientQuery, setShareRecipientQuery] = useState('');
-  const [shareRecipientOptions, setShareRecipientOptions] = useState<UserSummary[]>([]);
-  const [shareAllowCv, setShareAllowCv] = useState(false);
-  // F2.02: optional scorecard deadline (YYYY-MM-DD); empty = 3 working days.
-  const [shareDueDate, setShareDueDate] = useState('');
-  const [shareSubmitting, setShareSubmitting] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   // F2.09: 2–4 assessed candidates for side-by-side comparison, and export.
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [exportOpen, setExportOpen] = useState(false);
   const [batchEmailOpen, setBatchEmailOpen] = useState(false);
-  const toggleCompare = (appId: string) => {
-    setCompareIds(prev => prev.includes(appId) ? prev.filter(id => id !== appId)
-      : prev.length >= 4 ? prev : [...prev, appId]);
-  };
-  const compareCheckbox = (item: RankingItem) => {
-    const assessed = item.matching_status !== 'NOT_ASSESSED';
-    const checked = compareIds.includes(item.application_id);
-    return (
-      <Tooltip title={!assessed ? t("Hồ sơ chưa được đánh giá nên chưa so sánh được")
-        : !checked && compareIds.length >= 4 ? t("Chỉ so sánh tối đa 4 hồ sơ") : t("Chọn để so sánh song song")}>
-        <span>
-          <FormControlLabel sx={{ mt: 0.25, '& .MuiFormControlLabel-label': { fontSize: 12 } }}
-            control={<Checkbox size="small" checked={checked} disabled={!assessed || (!checked && compareIds.length >= 4)}
-              onChange={() => toggleCompare(item.application_id)}
-              inputProps={{ 'aria-label': t("So sánh {0}", item.candidate_name || t("ứng viên")) }} />}
-            label={t("So sánh")} />
-        </span>
-      </Tooltip>
-    );
-  };
-
-  const toggleExpanded = (appId: string) => {
-    setExpandedIds(prev => {
-      const next = new Set(prev);
-      if (next.has(appId)) next.delete(appId);
-      else next.add(appId);
-      return next;
-    });
-  };
-
-  const renderCriterionBreakdown = (item: RankingItem) => {
-    const results = item.criterion_results || [];
-    if (!results.length) {
-      return <Typography variant="body2" color="text.secondary">{t("Chưa có kết quả theo tiêu chí. Hãy chạy đánh giá để xem chi tiết.")}</Typography>;
-    }
-    return (
-      <Box sx={{ display: 'grid', gap: 0.75 }}>
-        {results.map(result => {
-          const meta = OUTCOME_META[result.outcome] || OUTCOME_META.UNCLEAR;
-          return (
-            <Box key={result.criterion_id} sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-              <Typography variant="body2" fontWeight={600} sx={{ minWidth: 180, flex: '1 1 180px' }}>{result.criterion_name}</Typography>
-              <Chip size="small" label={t(result.category === 'MUST_HAVE' ? "Bắt buộc" : "Ưu tiên")} sx={{ height: 20, fontSize: 10, backgroundColor: result.category === 'MUST_HAVE' ? '#FDF2F2' : '#E8F1FC', color: result.category === 'MUST_HAVE' ? '#941616' : '#0A2B57', fontWeight: 600 }} />
-              <Typography variant="caption" color="text.secondary">{t("Trọng số {0}%", result.effective_weight ?? '—')}</Typography>
-              <Chip size="small" variant="outlined" label={t(meta.label)} sx={{ height: 22, fontSize: 11, fontWeight: 700, color: meta.color, borderColor: meta.color }} />
-              <Typography variant="body2" fontWeight={700} sx={{ color: meta.color, minWidth: 44 }}>{result.score == null ? '—' : `${result.score}%`}</Typography>
-              {(result.outcome === 'UNCLEAR' || result.requires_verification) && (
-                <Typography variant="caption" sx={{ color: '#B54708' }}>{t("Cần HR xác minh")}</Typography>
-              )}
-            </Box>
-          );
-        })}
-        {isPartialScore(item) && (
-          <Typography variant="caption" sx={{ color: '#B54708', mt: 0.5 }}>
-            {t("Điểm một phần: chỉ tính trên {0}% trọng số tiêu chí đã có bằng chứng, chưa phải điểm cuối.", Math.round((item.evidence_coverage ?? 0) * 100))}
-          </Typography>
-        )}
-      </Box>
-    );
-  };
-
-  const loadRanking = useCallback(async () => {
-    try {
-      const [rankRes, appsRes] = await Promise.all([
-        assessmentsApi.getLatestRanking(positionId),
-        applicationsApi.listAll(positionId),
-      ]);
-      const merged = mergeRankingWithApplications(rankRes.data || [], appsRes, t("Chưa trích xuất tên"));
-
-      setRankingError(null);
-      setForbidden(false);
-      setRankingItems(merged);
-    } catch (err: any) {
-      if (err.response?.status === 403) { setForbidden(true); return; }
-      setRankingError(errorMessage(err, t("Không thể tải bảng xếp hạng")));
-    } finally {
-      setLoading(false);
-    }
-  }, [positionId, t]);
-
-  // Stop polling helper
-  const stopPolling = useCallback(() => {
-    if (pollTimerRef.current) {
-      clearInterval(pollTimerRef.current);
-      pollTimerRef.current = null;
-    }
-  }, []);
-
-  // Poll operation status
-  const pollOperation = useCallback((operationId: string) => {
-    stopPolling();
-    pollTimerRef.current = setInterval(async () => {
-      try {
-        const res = await operationsApi.getStatus(operationId);
-        const data = res.data;
-        setOperationStatus(data);
-        if (data.status === 'COMPLETED' || data.status === 'FAILED') {
-          stopPolling();
-          setAssessing(false);
-          if (data.status === 'COMPLETED') {
-            await loadRanking();
-            notify(data.progress?.failed ? t("Hoàn tất với {0} tệp cần kiểm tra.", data.progress.failed) : t("Đã cập nhật kết quả xếp hạng."), data.progress?.failed ? 'warning' : 'success');
-          } else {
-            setError(t("Đánh giá thất bại: {0}", data.error_message ? localizeServerMessage(data.error_message) : t("Lỗi không xác định")));
-          }
-        }
-      } catch (e) {
-        setError(t("Không thể cập nhật tiến trình. Hệ thống sẽ thử lại."));
-      }
-    }, 2000);
-  }, [loadRanking, notify, stopPolling, t]);
-
-  useEffect(() => {
-    let mounted = true;
-    loadRanking();
-    operationsApi.getActiveForPosition(positionId).then(res => {
-      if (mounted && res.data) { setAssessing(true); setOperationStatus(res.data); pollOperation(res.data.operation_id); }
-    }).catch((err: any) => {
-      // A 403 here means no access at all; the access message below already explains it.
-      if (mounted && err?.response?.status !== 403) setError(t("Không thể tải tiến trình đang xử lý."));
-    });
-    return () => { mounted = false; stopPolling(); };
-  }, [loadRanking, stopPolling, pollOperation, positionId, t]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -288,40 +100,8 @@ export default function ApplicantsRankingPage() {
     notifyUrlChanged();
   }, [queue, sort, searchQuery]);
 
-  const handleRunAssessment = async () => {
-    try {
-      setAssessing(true);
-      setError(null);
-      const res = await assessmentsApi.runForPosition(positionId);
-      if (String(res.data.status).toUpperCase() === 'COMPLETED') {
-        setAssessing(false); notify(res.data.message || t("Không có hồ sơ cần đánh giá."), 'info');
-        await loadRanking();
-      } else {
-        const opId = res.data.operation_id;
-        setOperationStatus({ operation_id: opId, status: 'PENDING', progress: undefined });
-        pollOperation(opId);
-      }
-    } catch (err: any) {
-      setError(errorMessage(err, t("Không thể chạy đánh giá")));
-      setAssessing(false);
-    }
-  };
-
-  // Only assigned, active Hiring Managers can be recipients.
-  useEffect(() => {
-    if (!shareDialogOpen) return;
-    shortlistApi.getPotentialRecipients(positionId).then(res => setShareRecipientOptions(res.data || []))
-      .catch(() => setShareError(t("Không thể tải danh sách Hiring Manager.")));
-  }, [shareDialogOpen, positionId, t]);
-
-  const handleToggleSelect = (appId: string) => {
-    setSelectedIds(prev => {
-      const next = new Set(prev);
-      if (next.has(appId)) next.delete(appId);
-      else next.add(appId);
-      return next;
-    });
-  };
+  const queueCounts = applicantQueueCounts(rankingItems);
+  const filteredItems = filterAndSortApplicantItems(rankingItems, queue, searchQuery, sort);
 
   const handleSelectAllVisible = () => {
     const visibleIds = filteredItems.filter(i => i.is_shortlisted).map(i => i.application_id);
@@ -337,86 +117,44 @@ export default function ApplicantsRankingPage() {
   const handleOpenShare = () => {
     // Preserve an explicit selection; otherwise pre-select visible shortlist items.
     if (selectedIds.size === 0) {
-      const shortlisted = rankingItems.filter(i => i.is_shortlisted).map(i => i.application_id);
-      setSelectedIds(new Set(shortlisted));
+      setSelectedIds(new Set(rankingItems.filter(i => i.is_shortlisted).map(i => i.application_id)));
     }
-    setShareError(null);
-    setShareDueDate('');
     setShareDialogOpen(true);
   };
 
-  const handleShareSubmit = async () => {
-    if (!shareRecipient || selectedIds.size === 0) return;
-    try {
-      setShareSubmitting(true); setShareError(null);
-      await shortlistApi.create({
-        position_id: positionId,
-        shared_with_user_id: shareRecipient.user_id,
-        application_ids: Array.from(selectedIds),
-        note: '',
-        allow_cv_view: shareAllowCv,
-        // End of the chosen day in the reviewer's local time.
-        ...(shareDueDate ? { due_at: new Date(`${shareDueDate}T17:00:00`).toISOString() } : {}),
-      });
-      setShareDialogOpen(false);
-      setShareRecipient(null);
-      setShareRecipientQuery('');
-      setSelectedIds(new Set());
-      setShareAllowCv(false);
-      notify(t("Đã chia sẻ shortlist. Hiring Manager có thể xem trong mục Shortlist."));
-    } catch (err: any) {
-      setShareError(errorMessage(err, t("Không thể chia sẻ shortlist")));
-    } finally {
-      setShareSubmitting(false);
-    }
-  };
-
-  const handleToggleShortlist = async (appId: string, currentlyShortlisted: boolean, currentStatus?: string) => {
+  const handleToggleShortlist = async (item: RankingItem) => {
+    const currentlyShortlisted = !!item.is_shortlisted;
     const newStatus = currentlyShortlisted ? 'IN_REVIEW' : 'SHORTLIST';
     try {
-      const decision = await overrideGate.confirm(appId, newStatus);
+      const decision = await overrideGate.confirm(item.application_id, newStatus);
       if (!decision) return;
-      if (!currentlyShortlisted && currentStatus === 'NEW') {
-        await applicationsApi.updateStatus(appId, 'IN_REVIEW');
+      if (!currentlyShortlisted && item.application_status === 'NEW') {
+        await applicationsApi.updateStatus(item.application_id, 'IN_REVIEW');
       }
-      await applicationsApi.updateStatus(appId, newStatus, undefined, decision.overrideNote, decision.overrideReasonCode);
+      await applicationsApi.updateStatus(item.application_id, newStatus, undefined, decision.overrideNote, decision.overrideReasonCode);
       await loadRanking();
     } catch (err: any) {
       setError(errorMessage(err, t("Không thể cập nhật trạng thái")));
     }
   };
 
-  const queueCounts = applicantQueueCounts(rankingItems);
-  const filteredItems = filterAndSortApplicantItems(rankingItems, queue, searchQuery, sort);
-
-  const storeNavigationContext = () => {
-    storeApplicantNavigation({
-      positionId,
-      queue,
-      sort,
-      search: searchQuery,
+  const listProps: ApplicantListProps = {
+    positionId,
+    items: filteredItems,
+    totalCount: rankingItems.length,
+    selectedIds,
+    onToggleSelect: id => setSelectedIds(prev => toggled(prev, id)),
+    expandedIds,
+    onToggleExpanded: id => setExpandedIds(prev => toggled(prev, id)),
+    compareIds,
+    onToggleCompare: id => setCompareIds(prev => prev.includes(id) ? prev.filter(x => x !== id)
+      : prev.length >= MAX_COMPARE ? prev : [...prev, id]),
+    onToggleShortlist: item => { void handleToggleShortlist(item); },
+    onOpen: () => storeApplicantNavigation({
+      positionId, queue, sort, search: searchQuery,
       applicationIds: filteredItems.map(item => item.application_id),
       storedAt: Date.now(),
-    });
-  };
-
-  const getMatchingStatusBadge = (item: RankingItem) => {
-    if (!inScreening(item.application_status)) return <StatusBadge type="app-new" label={t("Ngoài sàng lọc")} />;
-    if (item.matching_status === 'NOT_ASSESSED') return <StatusBadge type="app-new" label={t("Chưa có trong xếp hạng")} />;
-    if (item.has_mismatch) {
-      return <StatusBadge type="match-mismatch" label={t("Có dấu hiệu miss-match")} />;
-    }
-    if (item.needs_verification) {
-      return <StatusBadge type="match-verify" label={t("Cần HR xác minh")} />;
-    }
-    return <StatusBadge type="match-meets" label={t("Đáp ứng bắt buộc")} />;
-  };
-
-  const getScoreColor = (score: number | null) => {
-    if (score === null || score === undefined) return 'text.disabled';
-    if (score >= 80) return '#067647';
-    if (score >= 60) return '#0A2B57';
-    return '#B54708';
+    }),
   };
 
   const assessedCount = rankingItems.filter(i => i.matching_status && i.matching_status !== 'NOT_ASSESSED').length;
@@ -465,7 +203,7 @@ export default function ApplicantsRankingPage() {
               color="secondary"
               size="small"
               startIcon={assessing ? <CircularProgress size={16} color="inherit" /> : <PlaylistAddCheckIcon />}
-              onClick={handleRunAssessment}
+              onClick={runAssessment}
               disabled={assessing}
             >
               {assessing ? t("Đang đánh giá...") : t("Chạy đánh giá & xếp hạng")}
@@ -587,347 +325,17 @@ export default function ApplicantsRankingPage() {
         {t("Cách đọc danh sách: điểm một phần chỉ tính trên phần trọng số đã có bằng chứng (cột Độ phủ), chưa phải điểm cuối. Ô chọn ở đầu mỗi dòng chỉ dùng để chọn hồ sơ đã Shortlist khi chia sẻ cho Hiring Manager. Mở rộng từng dòng để xem kết quả theo từng tiêu chí.")}
       </Alert>
 
-      {/* Cards keep the primary actions visible on narrow screens. */}
-      <Box sx={{ display: { xs: 'grid', md: 'none' }, gap: 2 }}>
-        {filteredItems.length === 0 ? (
-          <Paper sx={{ p: 4, textAlign: 'center', color: 'text.secondary' }}>
-            {rankingItems.length === 0 ? t("Chưa có hồ sơ nào. Tải CV lên để bắt đầu.") : t("Không có hồ sơ nào phù hợp bộ lọc.")}
-          </Paper>
-        ) : filteredItems.map(item => (
-          <Card key={item.application_id} sx={{ border: '1px solid #E9EEF4' }}>
-            <CardContent>
-              <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 1 }}>
-                <Box><Typography variant="subtitle1" fontWeight={700} color="#0A2B57">{item.candidate_name || t("Chưa trích xuất tên")}</Typography>
-                  <Typography variant="caption" color="text.secondary">{t("Thứ hạng: ")}{item.rank_number ?? '—'} · {item.application_status && isApplicationStatus(item.application_status) ? t(APPLICATION_STATUSES[item.application_status].label) : t("Chưa rõ trạng thái")}</Typography></Box>
-                {getMatchingStatusBadge(item)}
-              </Box>
-              <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1.5 }}>
-                {item.file_processing_status === 'NEEDS_HR_REVIEW' && <Chip size="small" color="error" variant="outlined" label={t("Cần HR xử lý CV")} />}
-                {item.has_duplicate_warning && <Chip size="small" color="warning" variant="outlined" label={t("Hồ sơ trùng lặp")} />}
-                {item.evidence_coverage != null && item.evidence_coverage < 0.7 && <Chip size="small" color="warning" variant="outlined" label={t("Độ phủ thấp — cần xác minh")} />}
-              </Box>
-              {/* component="div": a Chip renders a <div>, which is not allowed inside <p>. */}
-              <Typography component="div" variant="body2" sx={{ mt: 1.5 }}>{t("Điểm: ")}<strong style={isLowCoverageScore(item) ? { color: LOW_COVERAGE_SCORE_COLOR } : undefined}>{item.matching_score == null ? '—' : `${item.matching_score}%`}</strong>{isPartialScore(item) && <Chip size="small" label={isLowCoverageScore(item) ? t("chưa đủ bằng chứng") : t("một phần")} sx={{ height: 20, fontSize: 10, ml: 0.5, backgroundColor: '#FFFAEB', color: '#B54708', fontWeight: 700 }} />}{t("· Độ phủ: ")}<strong>{item.evidence_coverage == null ? '—' : `${Math.round(item.evidence_coverage * 100)}%`}</strong></Typography>
-              {isLowCoverageScore(item) && (
-                <Typography variant="caption" sx={{ display: 'block', color: '#B54708', mt: 0.5 }}>
-                  {t("Chưa so sánh được điểm: chỉ tính trên {0}% trọng số tiêu chí đã có bằng chứng.", Math.round((item.evidence_coverage ?? 0) * 100))}
-                </Typography>
-              )}
-              <Button size="small" onClick={() => toggleExpanded(item.application_id)} endIcon={expandedIds.has(item.application_id) ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />} sx={{ mt: 0.5, px: 0.5 }}>{t("Chi tiết tiêu chí")}</Button>
-              {expandedIds.has(item.application_id) && <Box sx={{ mt: 1 }}>{renderCriterionBreakdown(item)}</Box>}
-              {compareCheckbox(item)}
-              {item.is_shortlisted && <FormControlLabel sx={{ display: 'flex', mt: 0.5 }} control={<Checkbox checked={selectedIds.has(item.application_id)} onChange={() => handleToggleSelect(item.application_id)} />} label={t("Chọn để chia sẻ")} />}
-              {!item.is_shortlisted && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>{t("Chuyển hồ sơ sang Shortlist để chọn chia sẻ cho Hiring Manager.")}</Typography>}
-              <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1.5 }}>
-                <Button component={Link} href={`/positions/${positionId}/applicants/${item.application_id}`} onClick={storeNavigationContext} variant="outlined" size="small">{t("Xem chi tiết")}</Button>
-                {(item.is_shortlisted || item.application_status === 'IN_REVIEW' || item.application_status === 'NEW') && <Button size="small" onClick={() => handleToggleShortlist(item.application_id, !!item.is_shortlisted, item.application_status)}>{item.is_shortlisted ? t("Bỏ shortlist") : t("Thêm vào shortlist")}</Button>}
-              </Box>
-            </CardContent>
-          </Card>
-        ))}
-      </Box>
-      {/* Ranking Table */}
-      <TableContainer component={Paper} sx={{ display: { xs: 'none', md: 'block' }, borderRadius: 2, boxShadow: '0 1px 3px rgba(0,0,0,0.05)', maxHeight: '72vh' }}>
-        <Table stickyHeader aria-label={t("Danh sách ưu tiên ứng viên")}>
-          <TableHead>
-            <TableRow>
-              <TableCell padding="checkbox" width="40">
-                <Tooltip title={t("Chọn tất cả hồ sơ Shortlist đang hiển thị để chia sẻ")}>
-                  <span>
-                    <Checkbox
-                      inputProps={{ 'aria-label': t("Chọn tất cả hồ sơ shortlist đang hiển thị") }}
-                      checked={filteredItems.filter(i => i.is_shortlisted).length > 0 && filteredItems.filter(i => i.is_shortlisted).every(i => selectedIds.has(i.application_id))}
-                      indeterminate={selectedIds.size > 0 && !filteredItems.filter(i => i.is_shortlisted).every(i => selectedIds.has(i.application_id))}
-                      onChange={handleSelectAllVisible}
-                      disabled={filteredItems.filter(i => i.is_shortlisted).length === 0}
-                    />
-                  </span>
-                </Tooltip>
-              </TableCell>
-              <TableCell width="70">{t("Thứ hạng")}</TableCell>
-              <TableCell>{t("Ứng viên")}</TableCell>
-              <TableCell width="170">{t("Nhóm matching")}</TableCell>
-              <TableCell width="110" align="center">{t("Điểm")}</TableCell>
-              <TableCell width="160">{t("Độ phủ")}</TableCell>
-              <TableCell width="100" align="center">Shortlist</TableCell>
-              <TableCell width="100" align="right">Xem</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {filteredItems.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={8} align="center" sx={{ py: 8, color: 'text.secondary' }}>
-                  {rankingItems.length === 0
-                    ? t("Chưa có hồ sơ nào được đánh giá. Tải CV lên và nhấn \"Chạy đánh giá & xếp hạng\" để xem danh sách.")
-                    : t("Không có hồ sơ nào phù hợp bộ lọc.")}
-                </TableCell>
-              </TableRow>
-            ) : (
-              filteredItems.map((item) => (
-                <React.Fragment key={item.application_id}>
-                <TableRow hover selected={selectedIds.has(item.application_id)}>
-                  <TableCell padding="checkbox">
-                    <Tooltip title={item.is_shortlisted ? t("Chọn hồ sơ để chia sẻ shortlist") : t("Chỉ chọn được hồ sơ đã Shortlist để chia sẻ cho Hiring Manager")}>
-                      <span>
-                        <Checkbox
-                          inputProps={{ 'aria-label': t("Chọn hồ sơ {0} để chia sẻ", item.candidate_name || t("ứng viên")) }}
-                          checked={selectedIds.has(item.application_id)}
-                          disabled={!item.is_shortlisted}
-                          onChange={() => handleToggleSelect(item.application_id)}
-                        />
-                      </span>
-                    </Tooltip>
-                  </TableCell>
-                  <TableCell>
-                    <Typography
-                      variant="h4"
-                      sx={{
-                        fontSize: 20,
-                        fontWeight: 'bold',
-                        color: item.rank_number ? '#0A2B57' : 'text.disabled',
-                      }}
-                    >
-                      {item.rank_number ?? '—'}
-                    </Typography>
-                  </TableCell>
-                  <TableCell>
-                    <Typography variant="body2" fontWeight={500}>
-                      {item.candidate_name || t("Chưa trích xuất tên")}
-                    </Typography>
-                    <Box sx={{ display: 'flex', gap: 0.5, mt: 0.5, flexWrap: 'wrap' }}>
-                      {item.application_status && isApplicationStatus(item.application_status) && <Chip label={t(APPLICATION_STATUSES[item.application_status].label)} size="small" sx={{ height: 20, fontSize: 10 }} />}
-                      {item.file_processing_status === 'NEEDS_HR_REVIEW' && (
-                        <Chip
-                          label={t("Cần HR xử lý CV")}
-                          size="small"
-                          icon={<ErrorOutlineIcon fontSize="small" />}
-                          sx={{ height: 20, fontSize: 10, backgroundColor: '#FECDCA', color: '#B42318' }}
-                        />
-                      )}
-                      {item.has_duplicate_warning && (
-                        <Chip
-                          label={t("Hồ sơ trùng lặp")}
-                          size="small"
-                          icon={<ErrorOutlineIcon fontSize="small" />}
-                          sx={{ height: 20, fontSize: 10, backgroundColor: '#FEF0C7', color: '#B54708' }}
-                        />
-                      )}
-                      {item.evidence_coverage != null && item.evidence_coverage < 0.7 && (
-                        <Chip
-                          label={t("Chưa đủ dữ liệu để xếp hạng ổn định")}
-                          size="small"
-                          icon={<ErrorOutlineIcon fontSize="small" />}
-                          sx={{ height: 20, fontSize: 10, backgroundColor: '#FFFAEB', color: '#B54708' }}
-                        />
-                      )}
-                      {item.file_processing_status === 'PROCESSING' && (
-                        <Chip label={t("Đang xử lý")} size="small" sx={{ height: 20, fontSize: 10 }} />
-                      )}
-                    </Box>
-                    {compareCheckbox(item)}
-                  </TableCell>
-                  <TableCell>{getMatchingStatusBadge(item)}</TableCell>
-                  <TableCell align="center">
-                    {item.matching_score === null || item.matching_score === undefined ? (
-                      <Typography variant="h4" sx={{ fontSize: 20, fontWeight: 'bold', color: 'text.disabled' }}>—</Typography>
-                    ) : (
-                      <Tooltip title={isLowCoverageScore(item)
-                        ? t("Chưa so sánh được điểm: chỉ tính trên {0}% trọng số tiêu chí đã có bằng chứng.", Math.round((item.evidence_coverage ?? 0) * 100))
-                        : isPartialScore(item)
-                        ? t("Điểm một phần: chỉ tính trên {0}% trọng số tiêu chí đã có bằng chứng, chưa phải điểm cuối.", Math.round((item.evidence_coverage ?? 0) * 100))
-                        : t("Điểm cuối: đã tính trên toàn bộ trọng số tiêu chí.")}>
-                        <Box>
-                          <Typography
-                            variant="h4"
-                            sx={{
-                              fontSize: 20,
-                              fontWeight: 'bold',
-                              color: isLowCoverageScore(item) ? LOW_COVERAGE_SCORE_COLOR
-                                : isPartialScore(item) ? '#B54708' : getScoreColor(item.matching_score),
-                            }}
-                          >
-                            {`${item.matching_score}%`}
-                          </Typography>
-                          {isPartialScore(item) && (
-                            <Typography variant="caption" sx={{ display: 'block', color: '#B54708', fontWeight: 700 }}>
-                              {isLowCoverageScore(item) ? t("chưa đủ bằng chứng") : t("một phần")}
-                            </Typography>
-                          )}
-                        </Box>
-                      </Tooltip>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                      <Box sx={{ flex: 1 }}>
-                        <LinearProgress
-                          variant="determinate"
-                          value={Math.round((item.evidence_coverage ?? 0) * 100)}
-                          sx={{
-                            height: 8,
-                            borderRadius: 4,
-                            backgroundColor: '#F2F4F7',
-                            '& .MuiLinearProgress-bar': {
-                              backgroundColor:
-                                (item.evidence_coverage ?? 0) >= 0.7 ? '#067647'
-                                : (item.evidence_coverage ?? 0) >= 0.5 ? '#B54708'
-                                : '#C72127',
-                              borderRadius: 4,
-                            },
-                          }}
-                        />
-                      </Box>
-                      <Typography variant="caption" sx={{ minWidth: 36, textAlign: 'right' }}>
-                        {item.evidence_coverage !== null && item.evidence_coverage !== undefined
-                          ? `${Math.round(item.evidence_coverage * 100)}%`
-                          : '—'}
-                      </Typography>
-                    </Box>
-                  </TableCell>
-                  <TableCell align="center">
-                    <Tooltip title={item.is_shortlisted ? t("Bỏ shortlist") : (item.application_status === 'IN_REVIEW' || item.application_status === 'NEW') ? t("Thêm vào Shortlist") : t("Chỉ thêm Shortlist khi hồ sơ ở vòng sàng lọc")}>
-                      <span><IconButton
-                        color={item.is_shortlisted ? "secondary" : "default"}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          handleToggleShortlist(item.application_id, !!item.is_shortlisted, item.application_status);
-                        }}
-                        size="small"
-                        aria-label={item.is_shortlisted ? t("Bỏ shortlist") : t("Thêm vào shortlist")}
-                        disabled={!item.is_shortlisted && item.application_status !== 'IN_REVIEW' && item.application_status !== 'NEW'}
-                      >
-                        <BookmarkAddOutlinedIcon fontSize="small" />
-                      </IconButton></span>
-                    </Tooltip>
-                  </TableCell>
-                  <TableCell align="right">
-                    <Tooltip title={expandedIds.has(item.application_id) ? t("Thu gọn chi tiết tiêu chí") : t("Xem kết quả theo từng tiêu chí")}>
-                      <IconButton
-                        onClick={() => toggleExpanded(item.application_id)}
-                        aria-label={t("Chi tiết tiêu chí của {0}", item.candidate_name || t("ứng viên"))}
-                        aria-expanded={expandedIds.has(item.application_id)}
-                        size="small"
-                        sx={{ color: '#0A2B57' }}
-                      >
-                        {expandedIds.has(item.application_id) ? <ExpandLessIcon /> : <ExpandMoreIcon />}
-                      </IconButton>
-                    </Tooltip>
-                    <Tooltip title={t("Xem chi tiết & đối chiếu bằng chứng")}>
-                      <IconButton
-                        component={Link}
-                        href={`/positions/${positionId}/applicants/${item.application_id}`}
-                        onClick={storeNavigationContext}
-                        aria-label={t("Xem chi tiết hồ sơ {0}", item.candidate_name || t("ứng viên"))}
-                        sx={{ color: '#0A2B57' }}
-                      >
-                        <VisibilityIcon />
-                      </IconButton>
-                    </Tooltip>
-                  </TableCell>
-                </TableRow>
-                {expandedIds.has(item.application_id) && (
-                  <TableRow>
-                    <TableCell colSpan={8} sx={{ backgroundColor: '#F9FAFB', py: 2 }}>
-                      {renderCriterionBreakdown(item)}
-                      <Button
-                        component={Link}
-                        href={`/positions/${positionId}/applicants/${item.application_id}`}
-                        onClick={storeNavigationContext}
-                        size="small"
-                        sx={{ mt: 1.5 }}
-                      >
-                        {t("Mở hồ sơ để đối chiếu bằng chứng")}
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                )}
-                </React.Fragment>
-              ))
-            )}
-          </TableBody>
-        </Table>
-      </TableContainer>
+      <ApplicantCards {...listProps} />
+      <RankingTable {...listProps} onSelectAllVisible={handleSelectAllVisible} />
       </>}
 
-      {/* Shortlist Share Dialog */}
-      <Dialog open={shareDialogOpen} onClose={() => !shareSubmitting && setShareDialogOpen(false)} maxWidth="sm" fullWidth>
-        <DialogTitle>{t("Chia sẻ Shortlist cho Hiring Manager")}</DialogTitle>
-        <DialogContent>
-          <DialogContentText sx={{ mb: 2 }}>{t("Chọn Hiring Manager phụ trách và hồ sơ đang ở trạng thái Shortlist. Người nhận có thể xem trong mục Shortlist.")}</DialogContentText>
-          {shareError && <Alert severity="error" sx={{ mb: 2 }}>{t(shareError)}</Alert>}
-          <Autocomplete
-            noOptionsText={t("Chưa có Hiring Manager được phân công")}
-            options={shareRecipientOptions}
-            getOptionLabel={(opt: any) => opt.display_name || ''}
-            isOptionEqualToValue={(opt: any, val: any) => opt.user_id === val?.user_id}
-            inputValue={shareRecipientQuery}
-            onInputChange={(_, val) => setShareRecipientQuery(val)}
-            value={shareRecipient}
-            onChange={(_, val) => setShareRecipient(val as UserSummary | null)}
-            renderInput={(params) => (
-              <TextField
-                {...params}
-                label={t("Chọn người nhận (gõ tên để tìm)")}
-                margin="normal"
-                fullWidth
-                required
-              />
-            )}
-          />
-          <Box sx={{ mt: 2 }}>
-            <Typography variant="subtitle2" sx={{ mb: 1 }}>{t("              Ứng viên được chia sẻ (")}{selectedIds.size})
-            </Typography>
-            <Box sx={{ maxHeight: 220, overflowY: 'auto', border: '1px solid #F2F4F7', borderRadius: 1, p: 1 }}>
-              {rankingItems.filter(i => selectedIds.has(i.application_id)).map(i => (
-                <Box key={i.application_id} sx={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  py: 0.75,
-                  px: 1,
-                  borderRadius: 1,
-                  '&:hover': { backgroundColor: '#F9FAFB' }
-                }}>
-                  <Typography variant="body2">{i.candidate_name}</Typography>
-                  <Chip
-                    size="small"
-                    label={i.matching_status === 'MEETS_MANDATORY' ? t("Đáp ứng") : t("Cần xem xét")}
-                    color={i.matching_status === 'MEETS_MANDATORY' ? 'success' : 'warning'}
-                  />
-                </Box>
-              ))}
-              {selectedIds.size === 0 && (
-                <Typography variant="caption" color="text.secondary">{t("Chưa chọn ứng viên nào. Hãy đánh dấu vào ô chọn ứng viên shortlist.")}</Typography>
-              )}
-            </Box>
-            <FormControlLabel
-              control={
-                <Switch
-                  checked={shareAllowCv}
-                  onChange={(e) => setShareAllowCv(e.target.checked)}
-                />
-              }
-              label={t("Cho phép người nhận xem và tải CV gốc")}
-              sx={{ mt: 2 }}
-            />
-            <TextField type="date" fullWidth size="small" sx={{ mt: 2 }} label={t("Hạn hoàn thành scorecard")}
-              value={shareDueDate} onChange={e => setShareDueDate(e.target.value)} InputLabelProps={{ shrink: true }}
-              inputProps={{ min: new Date().toISOString().slice(0, 10) }}
-              helperText={t("Để trống để dùng mặc định 3 ngày làm việc (không tính thứ Bảy, Chủ Nhật; chưa tính ngày lễ). Mỗi ứng viên có một scorecard cho Hiring Manager.")} />
-          </Box>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setShareDialogOpen(false)} disabled={shareSubmitting}>{t("Hủy")}</Button>
-          <Button
-            variant="contained"
-            color="secondary"
-            onClick={handleShareSubmit}
-            disabled={!shareRecipient || selectedIds.size === 0 || shareSubmitting}
-          >
-            {shareSubmitting ? t("Đang gửi...") : t("Chia sẻ")}
-          </Button>
-        </DialogActions>
-      </Dialog>
+      <ShareShortlistDialog open={shareDialogOpen} onClose={() => setShareDialogOpen(false)} positionId={positionId}
+        selected={rankingItems.filter(i => selectedIds.has(i.application_id))}
+        onShared={() => {
+          setShareDialogOpen(false);
+          setSelectedIds(new Set());
+          notify(t("Đã chia sẻ shortlist. Hiring Manager có thể xem trong mục Shortlist."));
+        }} />
       {overrideGate.dialog}
       <ExportReportDialog open={exportOpen} onClose={() => setExportOpen(false)} positionId={positionId}
         selectedIds={compareIds} />
