@@ -20,194 +20,25 @@ physical purge needs a one-time code.
 """
 from __future__ import annotations
 
-import calendar
-import hashlib
 import json
-import math
-from datetime import datetime, timedelta, timezone
-from pathlib import Path, PurePosixPath
-from typing import Any, Iterable
+from datetime import timedelta
+from typing import Any
 
 from sqlalchemy import text
 
 from app.core.access import is_global
-from app.core.config import settings
 from app.db.database import SessionLocal
 from app.services import audit
 
-RETENTION_CONFIRM_PERMISSIONS = ("CONFIRM_DELETION", "RETENTION_CONFIRM")
-OPEN_CASE_STATUSES = ("PENDING", "SCHEDULED_FOR_DELETION", "ON_HOLD")
-HOLD_REASON_CODES = ("COMPLAINT", "INSPECTION", "LEGAL_REQUEST", "OTHER_LEGAL_BASIS")
-
-
-def notice_window_days() -> int:
-    """Cases are listed this many days before they are due (largest reminder)."""
-    return max(settings.RETENTION_NOTICE_DAYS or [0])
-
-
-class RetentionError(Exception):
-    def __init__(self, detail: str, status_code: int = 400):
-        super().__init__(detail)
-        self.detail = detail
-        self.status_code = status_code
-
-
-def application_opaque_id(application_id: str) -> str:
-    """Stable non-reversible identifier for post-purge evidence records."""
-    return hashlib.sha256(
-        f"vinuni-hra:application:{str(application_id).lower()}".encode("utf-8")
-    ).hexdigest()
-
-
-def add_months(value: datetime, months: int) -> datetime:
-    month_index = value.month - 1 + int(months)
-    year = value.year + month_index // 12
-    month = month_index % 12 + 1
-    day = min(value.day, calendar.monthrange(year, month)[1])
-    return value.replace(year=year, month=month, day=day)
-
-
-def _as_utc(value: datetime) -> datetime:
-    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
-
-
-def approved_policy(db) -> dict | None:
-    """The approved retention policy: months with consent and, if set, without.
-
-    ``base_months`` is the period after the position closes for an application
-    without an active Talent Pool consent. When it is None the policy predates
-    00023 and ``months`` after closing applies to every application.
-    """
-    row = db.execute(text("""
-        SELECT policy_version, retention_months, retention_months_without_consent
-        FROM app_private.retention_policy_versions
-        WHERE status = 'APPROVED'
-        ORDER BY created_at DESC, policy_version DESC
-        LIMIT 1
-    """)).mappings().first()
-    if not row:
-        return None
-    base = row["retention_months_without_consent"]
-    return {"policy_version": row["policy_version"],
-            "months": int(row["retention_months"] or settings.RETENTION_MONTHS),
-            "base_months": int(base) if base is not None else None}
-
-
-def earliest_retention_months(policy: dict) -> int:
-    """Shortest period after closing that any application of a position can get."""
-    return policy["base_months"] if policy["base_months"] is not None else policy["months"]
-
-
-def retention_due_date(closed_at: datetime, received_at: datetime | None, policy: dict) -> datetime:
-    """Due date of one application.
-
-    Without an active Talent Pool consent: ``base_months`` after the position
-    closes. With one: the later of that and ``months`` after the application
-    was received, so the CV is kept up to 5 years from when it came in, not
-    from when the consent box was ticked.
-    """
-    closed_at = _as_utc(closed_at)
-    if policy["base_months"] is None:
-        return add_months(closed_at, policy["months"])
-    due = add_months(closed_at, policy["base_months"])
-    if received_at is not None:
-        due = max(due, add_months(_as_utc(received_at), policy["months"]))
-    return due
-
-
-def extracted_storage_paths(extracted_path: str | None) -> list[str]:
-    """Return an extracted-text path plus its sibling page map path."""
-    if not extracted_path:
-        return []
-    path = PurePosixPath(str(extracted_path))
-    paths = [path.as_posix()]
-    if path.name == "extracted.txt":
-        paths.append((path.parent / "pages.json").as_posix())
-    return paths
-
-
-def _safe_local_file(bucket: str, storage_path: str) -> Path:
-    base = Path(settings.LOCAL_STORAGE_PATH).expanduser().resolve()
-    bucket_dir = (base / bucket).resolve()
-    candidate = (bucket_dir / storage_path).resolve()
-    if candidate != bucket_dir and bucket_dir not in candidate.parents:
-        raise RetentionError("Đường dẫn storage không hợp lệ", status_code=500)
-    return candidate
-
-
-def delete_storage_objects(
-    originals: Iterable[dict[str, Any]],
-    extracted_paths: Iterable[str],
-) -> dict[str, int]:
-    """Delete original CV and extracted-text objects from configured storage.
-
-    Missing local objects are counted as already absent.  Any backend error is
-    raised as a safe RetentionError; exception text/paths are not persisted.
-    """
-    targets: list[tuple[str, str]] = []
-    seen: set[tuple[str, str]] = set()
-
-    def add(bucket: str, path: str | None) -> None:
-        if not bucket or not path:
-            return
-        key = (str(bucket), str(path))
-        if key not in seen:
-            seen.add(key)
-            targets.append(key)
-
-    for document in originals:
-        add(document.get("bucket"), document.get("storage_path"))
-    for extracted_path in extracted_paths:
-        for path in extracted_storage_paths(extracted_path):
-            add(settings.SUPABASE_STORAGE_BUCKET_EXTRACTED, path)
-
-    deleted = 0
-    missing = 0
-    if settings.STORAGE_BACKEND == "local":
-        for bucket, storage_path in targets:
-            candidate = _safe_local_file(bucket, storage_path)
-            if candidate.exists():
-                if not candidate.is_file():
-                    raise RetentionError("Đối tượng storage không hợp lệ", status_code=500)
-                candidate.unlink()
-                deleted += 1
-            else:
-                missing += 1
-        return {"storage_objects_deleted": deleted, "storage_objects_missing": missing}
-
-    if settings.STORAGE_BACKEND == "supabase":
-        from app.db.supabase import get_supabase_client
-
-        client = get_supabase_client()
-        if not client:
-            raise RetentionError("Supabase storage chưa được cấu hình", status_code=503)
-        by_bucket: dict[str, list[str]] = {}
-        for bucket, storage_path in targets:
-            by_bucket.setdefault(bucket, []).append(storage_path)
-        try:
-            for bucket, paths in by_bucket.items():
-                if paths:
-                    removed = client.storage.from_(bucket).remove(paths)
-                    removed_count = len(removed) if isinstance(removed, (list, tuple)) else len(paths)
-                    deleted += removed_count
-                    missing += max(0, len(paths) - removed_count)
-        except Exception as exc:  # provider errors must not leak paths/secrets
-            raise RetentionError("Không thể xóa dữ liệu trên storage", status_code=502) from exc
-        return {"storage_objects_deleted": deleted, "storage_objects_missing": missing}
-
-    raise RetentionError("Storage backend không hợp lệ", status_code=500)
-
-
-def days_until(due_date: datetime | None, now: datetime | None = None) -> int | None:
-    """Whole days left until ``due_date`` (rounded up); 0 or less means due."""
-    if not due_date:
-        return None
-    seconds = (_as_utc(due_date) - (now or _now())).total_seconds()
-    return math.ceil(seconds / 86400)
+# Policy and storage live in their own modules; re-exported because callers and tests import them from here.
+from app.services.retention.policy import (  # noqa: F401
+    HOLD_REASON_CODES, OPEN_CASE_STATUSES, RETENTION_CONFIRM_PERMISSIONS, RetentionError, _as_utc, _now, add_months,
+    application_opaque_id, approved_policy, days_until, earliest_retention_months, notice_window_days,
+    retention_due_date,
+)
+from app.services.retention.storage import (  # noqa: F401
+    _safe_local_file, delete_storage_objects, extracted_storage_paths,
+)
 
 
 def public_case(row: dict[str, Any]) -> dict[str, Any]:
