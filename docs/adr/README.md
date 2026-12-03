@@ -1,6 +1,6 @@
 # Quyết định kiến trúc (ADR)
 
-Mỗi file ghi một quyết định quan trọng: bối cảnh, quyết định, hệ quả. Rút từ `audit/`, `doc/` và mã hiện tại.
+Mỗi file ghi một quyết định quan trọng: bối cảnh, quyết định, hệ quả. Rút từ `archive/audit/`, `doc/` và mã hiện tại.
 Muốn thay đổi một quyết định thì viết ADR mới thay thế ADR cũ (ghi "Thay thế bởi …" ở ADR cũ), không xóa ADR cũ.
 
 | Số | Quyết định | Trạng thái |

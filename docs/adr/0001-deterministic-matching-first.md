@@ -34,6 +34,6 @@ HR cần so CV với tiêu chí của vị trí. Nếu để LLM chấm điểm 
 ## Tham khảo
 
 - `doc/MATCHING_STABILITY.md` (nguyên tắc, công thức, cách đo ổn định)
-- `audit/MATCHING_PHASE0_2_AUDIT.md`, `audit/MATCHING_PHASE0_2_FIXES.md`
-- `audit/PGVECTOR_BGE_LTR_IMPLEMENTATION.md`
+- `archive/audit/MATCHING_PHASE0_2_AUDIT.md`, `archive/audit/MATCHING_PHASE0_2_FIXES.md`
+- `archive/audit/PGVECTOR_BGE_LTR_IMPLEMENTATION.md`
 - Mã: `workers/processing/assessment.py`, `workers/processing/ranking.py`, `services/matching/`

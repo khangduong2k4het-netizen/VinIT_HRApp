@@ -43,13 +43,12 @@ Kiểm tra trước khi mở PR: [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md#ki�
 | [LOCAL_DEV.md](LOCAL_DEV.md) | Chạy trên máy không cần Supabase |
 | [DEPLOYMENT.md](DEPLOYMENT.md), [doc/VPS_DEPLOYMENT.md](doc/VPS_DEPLOYMENT.md) | Triển khai, migration, giám sát worker |
 | `doc/` | Tài liệu thiết kế gốc (BRD, PRD, kiến trúc Phase 1, đặc tả Phase 2–3). Giữ nguyên, không sửa |
-| `audit/` | Báo cáo audit và review theo từng giai đoạn |
-| `BE_handover/` | Đặc tả API đề xuất cho các dịch vụ AI Core |
+| [archive/](archive/) | Tài liệu quá trình: báo cáo audit/review, nhật ký thực hiện Phase 1–2, đặc tả API đề xuất cho AI Core |
 
 ## Trạng thái
 
 Chưa sẵn sàng production. Những việc còn chặn được liệt kê ở [DEPLOYMENT.md](DEPLOYMENT.md#việc-còn-chặn-production)
-và [audit/PHASE1_GAP_ANALYSIS.md](audit/PHASE1_GAP_ANALYSIS.md). Lưu ý chính:
+và [archive/audit/PHASE1_GAP_ANALYSIS.md](archive/audit/PHASE1_GAP_ANALYSIS.md). Lưu ý chính:
 
 - Chưa kiểm thử đầu-cuối với Supabase, LLM thật, OCR scan và Docker trên hạ tầng thật; chưa đánh giá chất lượng/thiên lệch trên tập pilot được phép.
 - Che PII là best effort; cần model trong mạng được kiểm soát, chặn egress và phê duyệt trước khi dùng CV thật.

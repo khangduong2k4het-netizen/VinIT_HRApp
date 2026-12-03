@@ -26,5 +26,5 @@ CV chứa dữ liệu cá nhân: tên, email, số điện thoại, ngày sinh, 
 
 ## Tham khảo
 
-- `BE_handover/03_PII_MASKING.md` (đề xuất API che PII cho AI Core)
+- `archive/BE_handover/03_PII_MASKING.md` (đề xuất API che PII cho AI Core)
 - Mã: `workers/processing/extraction.py`, `services/intake/redaction.py`
