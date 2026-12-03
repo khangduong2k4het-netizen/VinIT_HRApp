@@ -66,3 +66,10 @@ ignore = [
     "B904",  # raise ... from err inside except: to adopt gradually
     "B905",  # zip(strict=...): to adopt gradually
 ]
+
+[tool.ruff.format]
+# Same formatting as `ruff format` defaults (black style) at line-length 120.
+# The one-time reformat commit is listed in /.git-blame-ignore-revs.
+quote-style = "double"
+indent-style = "space"
+line-ending = "auto"  # repo stores LF; Windows checkouts may be CRLF
