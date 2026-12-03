@@ -30,8 +30,10 @@ from typing import Any, Iterable
 
 from sqlalchemy import text
 
+from app.core.access import is_global
 from app.core.config import settings
 from app.db.database import SessionLocal
+from app.services import audit
 
 RETENTION_CONFIRM_PERMISSIONS = ("CONFIRM_DELETION", "RETENTION_CONFIRM")
 OPEN_CASE_STATUSES = ("PENDING", "SCHEDULED_FOR_DELETION", "ON_HOLD")
@@ -272,16 +274,8 @@ def get_case(db, case_id: str, *, for_update: bool = False) -> dict[str, Any]:
     return dict(row)
 
 
-def _has_global_role(db, user_id: str, roles: tuple[str, ...]) -> bool:
-    return db.execute(text("""
-        SELECT 1 FROM app_private.user_role_assignments
-        WHERE user_id = :user_id AND revoked_at IS NULL AND role_code = ANY(:roles)
-        LIMIT 1
-    """), {"user_id": user_id, "roles": list(roles)}).first() is not None
-
-
 def can_view_retention(db, user_id: str, position_id: str) -> bool:
-    if _has_global_role(db, user_id, ("ADMIN", "HR_LEAD")):
+    if is_global(db, user_id):
         return True
     return db.execute(text("""
         SELECT 1 FROM app_private.position_assignments
@@ -292,7 +286,7 @@ def can_view_retention(db, user_id: str, position_id: str) -> bool:
 
 
 def can_confirm_retention(db, user_id: str, position_id: str) -> bool:
-    if _has_global_role(db, user_id, ("ADMIN", "HR_LEAD")):
+    if is_global(db, user_id):
         return True
     if db.execute(text("""
         SELECT 1 FROM app_private.position_assignments
@@ -328,16 +322,8 @@ def assert_position_still_closed(db, case: dict) -> None:
 
 
 def _audit(db, *, actor_user_id: str | None, action: str, case: dict, outcome: str, metadata: dict) -> None:
-    db.execute(text("""
-        INSERT INTO app_private.audit_events
-            (actor_user_id, action_type, object_type, object_id, position_id, outcome, metadata)
-        VALUES (:actor, :action, 'RETENTION_CASE', :case_id, :position_id, :outcome, CAST(:metadata AS jsonb))
-    """), {
-        "actor": actor_user_id, "action": action,
-        "case_id": str(case["retention_case_id"]),
-        "position_id": str(case["position_id"]) if case.get("position_id") else None,
-        "outcome": outcome, "metadata": json.dumps(metadata, ensure_ascii=False),
-    })
+    audit.record(db, action, "RETENTION_CASE", actor=actor_user_id, object_id=case["retention_case_id"],
+                 position_id=case.get("position_id") or None, outcome=outcome, metadata=metadata)
 
 
 def generate_retention_cases(db, *, position_id: str, actor_user_id: str | None) -> dict:

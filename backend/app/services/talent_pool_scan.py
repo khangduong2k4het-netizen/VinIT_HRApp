@@ -29,6 +29,7 @@ from app.services.identity_matching import normalize_email, normalize_phone
 from app.services.matching import matching_engine
 from app.services.redaction import redact_text
 from app.services.talent_pool import eligible_pool, pool_block_message, pool_expiry
+from app.services import audit
 
 DECISIONS = ("CONTACT", "SKIP", "LATER")
 QUOTE_LIMIT = 300
@@ -274,12 +275,10 @@ def run_scan(db, *, scan_id: str, position_id: str, user_id: str,
         WHERE scan_id = :s"""),
                {"c": str(cv["criteria_version_id"]), "e": eligible_count, "n": len(final), "f": failed,
                 "k": json.dumps(dict(skipped)), "s": scan_id})
-    db.execute(text("""INSERT INTO app_private.audit_events(actor_user_id, action_type, object_type, object_id, position_id, outcome, metadata)
-        VALUES (:u, 'SCAN_TALENT_POOL', 'TALENT_POOL_SCAN', :s, :p, 'SUCCESS', CAST(:m AS jsonb))"""),
-               {"u": user_id, "s": scan_id, "p": position_id,
-                "m": json.dumps({"eligible_count": eligible_count, "scored_count": len(final), "failed_count": failed,
-                                 "skipped": dict(skipped), "criteria_version_id": str(cv["criteria_version_id"]),
-                                 "method": "RULES_ONLY"})})
+    audit.record(db, "SCAN_TALENT_POOL", "TALENT_POOL_SCAN", actor=user_id, object_id=scan_id, position_id=position_id,
+                 metadata={"eligible_count": eligible_count, "scored_count": len(final), "failed_count": failed,
+                           "skipped": dict(skipped), "criteria_version_id": str(cv["criteria_version_id"]),
+                           "method": "RULES_ONLY"})
     return {"scan_id": scan_id, "eligible_count": eligible_count, "scored_count": len(final),
             "failed_count": failed, "skipped": dict(skipped)}
 
@@ -302,9 +301,8 @@ def enqueue_scan(db, *, position_id: str, user_id: str) -> dict:
                                       "o": operation_id}).scalar_one())
     except IntegrityError:  # unique index: another request queued a scan in between
         raise busy from None
-    db.execute(text("""INSERT INTO app_private.audit_events(actor_user_id, action_type, object_type, object_id, position_id, outcome, metadata)
-        VALUES (:u, 'REQUEST_TALENT_POOL_SCAN', 'TALENT_POOL_SCAN', :s, :p, 'QUEUED', CAST(:m AS jsonb))"""),
-               {"u": user_id, "s": scan_id, "p": position_id, "m": json.dumps({"operation_id": operation_id})})
+    audit.record(db, "REQUEST_TALENT_POOL_SCAN", "TALENT_POOL_SCAN", actor=user_id, object_id=scan_id,
+                 position_id=position_id, outcome="QUEUED", metadata={"operation_id": operation_id})
     return {"scan_id": scan_id, "operation_id": operation_id, "status": "PENDING"}
 
 

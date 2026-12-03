@@ -32,6 +32,7 @@ from app.services.langfuse_observability import get_observability_status
 from app.services.llm_client import LLMError, llm_client
 from app.services.ltr import LTRError, LTRModel, artifact_sha256
 from app.services.semantic_diagnostics import get_semantic_diagnostics
+from app.services import audit
 
 router = APIRouter()
 
@@ -110,7 +111,7 @@ def _stored_key_config_id_for_endpoint(db, runtime: dict) -> str | None:
 
 
 @router.get("/ai/options")
-async def get_ai_options(current_user: dict = Depends(require_admin_role)):
+def get_ai_options(current_user: dict = Depends(require_admin_role)):
     try:
         return {"models": allowed_models(), "endpoints": allowed_endpoints(),
                 "external_api_allowed": settings.ALLOW_EXTERNAL_API,
@@ -122,7 +123,7 @@ async def get_ai_options(current_user: dict = Depends(require_admin_role)):
 
 
 @router.get("/ai/config")
-async def list_ai_configs(current_user: dict = Depends(require_admin_role)):
+def list_ai_configs(current_user: dict = Depends(require_admin_role)):
     db = SessionLocal()
     try:
         rows = db.execute(text("""
@@ -137,7 +138,7 @@ async def list_ai_configs(current_user: dict = Depends(require_admin_role)):
 
 
 @router.post("/ai/config", status_code=201)
-async def create_ai_config(request: AIConfigUpdateRequest, current_user: dict = Depends(require_admin_role)):
+def create_ai_config(request: AIConfigUpdateRequest, current_user: dict = Depends(require_admin_role)):
     submitted = request.model_dump()
     api_key = submitted.pop("api_key")
     runtime = _validate_choice(
@@ -194,10 +195,8 @@ async def create_ai_config(request: AIConfigUpdateRequest, current_user: dict = 
         """), {**runtime, "api_key_ciphertext": api_key_ciphertext,
                "api_key_hint": stored_hint,
                "user_id": current_user["user_id"]}).mappings().one()
-        db.execute(text("""
-            INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, outcome)
-            VALUES (:user_id, 'CREATE_AI_CONFIG', 'AI_CONFIG', :id, 'DRAFT')
-        """), {"user_id": current_user["user_id"], "id": row["config_id"]})
+        audit.record(db, "CREATE_AI_CONFIG", "AI_CONFIG", actor=current_user["user_id"], object_id=row["config_id"],
+                     outcome="DRAFT")
         db.commit()
         return dict(row)
     except Exception:
@@ -247,7 +246,7 @@ async def test_ai_connection(request: AIConfigUpdateRequest, current_user: dict 
 
 
 @router.post("/ai/config/{config_id}/enable")
-async def enable_ai_config(config_id: UUID, current_user: dict = Depends(require_admin_role)):
+def enable_ai_config(config_id: UUID, current_user: dict = Depends(require_admin_role)):
     db = SessionLocal()
     try:
         _lock_active_admin(db, current_user["user_id"])
@@ -278,10 +277,8 @@ async def enable_ai_config(config_id: UUID, current_user: dict = Depends(require
             UPDATE app_private.ai_configuration_versions SET status = 'ACTIVE', enabled_at = NOW(), disabled_at = NULL
             WHERE config_id = :id
         """), {"id": str(config_id)})
-        db.execute(text("""
-            INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, outcome)
-            VALUES (:user_id, 'ENABLE_AI_CONFIG', 'AI_CONFIG', :id, 'ACTIVE')
-        """), {"user_id": current_user["user_id"], "id": str(config_id)})
+        audit.record(db, "ENABLE_AI_CONFIG", "AI_CONFIG", actor=current_user["user_id"], object_id=str(config_id),
+                     outcome="ACTIVE")
         db.commit()
         return {"config_id": str(config_id), "status": "ACTIVE"}
     except Exception:
@@ -292,7 +289,7 @@ async def enable_ai_config(config_id: UUID, current_user: dict = Depends(require
 
 
 @router.get("/ai/active-config")
-async def get_active_ai_config(current_user: dict = Depends(require_admin_role)):
+def get_active_ai_config(current_user: dict = Depends(require_admin_role)):
     db = SessionLocal()
     try:
         runtime = get_active_runtime(db, include_secret=False)
@@ -314,13 +311,13 @@ async def get_active_ai_config(current_user: dict = Depends(require_admin_role))
 
 
 @router.get("/langfuse/health")
-async def get_langfuse_health(current_user: dict = Depends(require_admin_role)):
+def get_langfuse_health(current_user: dict = Depends(require_admin_role)):
     """Safe Langfuse configuration state; never returns keys or host."""
     return get_observability_status()
 
 
 @router.get("/semantic/health")
-async def get_semantic_health(current_user: dict = Depends(require_admin_role)):
+def get_semantic_health(current_user: dict = Depends(require_admin_role)):
     """Configured/runtime semantic state for this API/worker process.
 
     This intentionally does not call the embedding provider and never
@@ -333,7 +330,7 @@ async def get_semantic_health(current_user: dict = Depends(require_admin_role)):
 
 
 @router.get("/audit/verify")
-async def verify_audit_integrity(current_user: dict = Depends(require_admin_role)):
+def verify_audit_integrity(current_user: dict = Depends(require_admin_role)):
     """Verify the audit hash chain without exposing audit metadata."""
     db = SessionLocal()
     try:
@@ -343,7 +340,7 @@ async def verify_audit_integrity(current_user: dict = Depends(require_admin_role
 
 
 @router.get("/ltr/models")
-async def list_ltr_models(current_user: dict = Depends(require_admin_role)):
+def list_ltr_models(current_user: dict = Depends(require_admin_role)):
     """List LTR registry metadata without returning model artifacts."""
     db = SessionLocal()
     try:
@@ -421,20 +418,8 @@ def _review_ltr_model(model_version: str, action: str, reason: str, current_user
             "metrics": json.dumps(metrics, ensure_ascii=False),
             "data_sha256": row["data_sha256"],
         })
-        db.execute(text("""
-            INSERT INTO app_private.audit_events
-                (actor_user_id, action_type, object_type, object_id, outcome, metadata)
-            VALUES (:user_id, :action_type, 'LTR_MODEL', NULL, :status,
-                    CAST(:metadata AS jsonb))
-        """), {
-            "user_id": current_user["user_id"],
-            "action_type": f"LTR_MODEL_{action}",
-            "status": target_status,
-            "metadata": json.dumps({
-                "model_version": model_version,
-                "artifact_sha256": current_hash,
-            }, ensure_ascii=False),
-        })
+        audit.record(db, f"LTR_MODEL_{action}", "LTR_MODEL", actor=current_user["user_id"], outcome=target_status,
+                     metadata={"model_version": model_version, "artifact_sha256": current_hash})
         updated = db.execute(text("""
             SELECT model_version, status, artifact_sha256, reviewed_by, reviewed_at,
                    review_reason, approved_at
@@ -454,7 +439,7 @@ def _review_ltr_model(model_version: str, action: str, reason: str, current_user
 
 
 @router.post("/ltr/models/{model_version}/approve")
-async def approve_ltr_model(
+def approve_ltr_model(
     model_version: str,
     request: LTRModelReviewRequest,
     current_user: dict = Depends(require_admin_role),
@@ -463,7 +448,7 @@ async def approve_ltr_model(
 
 
 @router.post("/ltr/models/{model_version}/reject")
-async def reject_ltr_model(
+def reject_ltr_model(
     model_version: str,
     request: LTRModelReviewRequest,
     current_user: dict = Depends(require_admin_role),
@@ -472,7 +457,7 @@ async def reject_ltr_model(
 
 
 @router.get("/worker/health")
-async def get_worker_health(current_user: dict = Depends(require_admin_role)):
+def get_worker_health(current_user: dict = Depends(require_admin_role)):
     """Queue indicators, not a substitute for external alerting/liveness probes."""
     db = SessionLocal()
     try:
@@ -493,7 +478,7 @@ async def get_worker_health(current_user: dict = Depends(require_admin_role)):
 
 
 @router.get("/audit/events")
-async def list_audit_events(
+def list_audit_events(
     action_type: str | None = None,
     actor_user_id: UUID | None = None,
     position_id: UUID | None = None,

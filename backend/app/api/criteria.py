@@ -24,6 +24,7 @@ from app.services.llm_client import llm_client, LLMError
 from app.services.criteria_fairness import fairness_warnings
 from app.schemas.rubric import ApplyTemplateRequest
 from app.services.deterministic_matching import deterministic_matcher
+from app.services import audit
 
 router = APIRouter()
 logger = get_logger(__name__)
@@ -165,8 +166,8 @@ def _materialize_requirement_specs(db, criteria_version_id: str) -> int:
 
 
 @router.get("/position/{position_id}/versions", response_model=List[CriteriaVersion])
-async def list_criteria_versions(position_id: UUID, current_user: dict = Depends(get_current_user)):
-    await check_position_access(position_id, current_user)
+def list_criteria_versions(position_id: UUID, current_user: dict = Depends(get_current_user)):
+    check_position_access(position_id, current_user)
     db = SessionLocal()
     try:
         ids = db.execute(text("SELECT criteria_version_id FROM app_private.criteria_versions WHERE position_id = :id ORDER BY version_number DESC"), {"id": str(position_id)}).scalars().all()
@@ -176,11 +177,11 @@ async def list_criteria_versions(position_id: UUID, current_user: dict = Depends
 
 
 @router.get("/{criteria_version_id}", response_model=CriteriaVersion)
-async def get_criteria_version(criteria_version_id: UUID, current_user: dict = Depends(get_current_user)):
+def get_criteria_version(criteria_version_id: UUID, current_user: dict = Depends(get_current_user)):
     db = SessionLocal()
     try:
         result = _load_criteria(db, criteria_version_id)
-        await check_position_access(result["position_id"], current_user)
+        check_position_access(result["position_id"], current_user)
         return result
     finally:
         db.close()
@@ -189,7 +190,7 @@ async def get_criteria_version(criteria_version_id: UUID, current_user: dict = D
 @router.post("/generate/{position_id}", response_model=CriteriaVersion, status_code=status.HTTP_202_ACCEPTED)
 async def generate_criteria_from_jd(position_id: UUID, current_user: dict = Depends(get_current_user)):
     """Generate a draft only; HR and HM still have to approve it."""
-    await check_position_access(position_id, current_user, required_roles=["HR_RECRUITER"])
+    check_position_access(position_id, current_user, required_roles=["HR_RECRUITER"])
     db = SessionLocal()
     try:
         position = db.execute(text("SELECT position_code, title FROM app_private.positions WHERE position_id = :id"), {"id": str(position_id)}).mappings().first()
@@ -264,10 +265,8 @@ async def generate_criteria_from_jd(position_id: UUID, current_user: dict = Depe
                         CAST(:requirement_spec AS jsonb), :display_order, :jd_reference_text, :evidence_guidance)
             """), {"jd_reference_text": None, "evidence_guidance": None, **item, "id": version_id, "keywords": json.dumps(item["keywords"]),
                     "requirement_spec": json.dumps(item["requirement_spec"]), "display_order": index})
-        db.execute(text("""
-            INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, position_id, outcome)
-            VALUES (:user_id, 'GENERATE_CRITERIA_DRAFT', 'CRITERIA_VERSION', :id, :position, 'SUCCESS')
-        """), {"user_id": current_user["user_id"], "id": version_id, "position": str(position_id)})
+        audit.record(db, "GENERATE_CRITERIA_DRAFT", "CRITERIA_VERSION", actor=current_user["user_id"],
+                     object_id=version_id, position_id=str(position_id))
         result = _load_criteria(db, version_id)
         db.commit()
         return result
@@ -334,7 +333,7 @@ def criteria_decision(current_status: str, action: ApprovalAction, position_role
 
 
 @router.post("/{criteria_version_id}/approve", response_model=CriteriaVersion)
-async def approve_criteria(
+def approve_criteria(
     criteria_version_id: UUID,
     request: CriteriaApprovalRequest,
     current_user: dict = Depends(get_current_user)
@@ -435,19 +434,14 @@ async def approve_criteria(
             VALUES (:cv_id, :user_id, :reviewer_role, :decision, :comment)
         """), {"cv_id": cv_id_str, "user_id": user_id, "reviewer_role": reviewer_role,
                 "decision": request.action.value, "comment": comment})
-        db.execute(text("""
-            INSERT INTO app_private.audit_events
-                (actor_user_id, action_type, object_type, object_id, position_id, outcome, metadata)
-            VALUES (:user_id, 'REVIEW_CRITERIA', 'CRITERIA_VERSION', :cv_id, :position_id,
-                    :outcome, CAST(:metadata AS jsonb))
-        """), {"user_id": user_id, "cv_id": cv_id_str, "position_id": position_id,
-                "outcome": new_status, "metadata": json.dumps({"decision": request.action.value,
-                    "reviewer_role": reviewer_role, "system_roles": sorted(system_roles),
-                    "position_roles": sorted(position_roles),
-                    "direct_approve": request.action == ApprovalAction.DIRECT_APPROVE,
-                    "bypassed_hm": request.action == ApprovalAction.DIRECT_APPROVE,
-                    "hr_self_approval": hr_self_approval,
-                    "accepted_responsibility": bool(hr_self_approval and request.accept_responsibility)})})
+        audit.record(db, "REVIEW_CRITERIA", "CRITERIA_VERSION", actor=user_id, object_id=cv_id_str,
+                     position_id=position_id, outcome=new_status,
+                     metadata={"decision": request.action.value, "reviewer_role": reviewer_role,
+                               "system_roles": sorted(system_roles), "position_roles": sorted(position_roles),
+                               "direct_approve": request.action == ApprovalAction.DIRECT_APPROVE,
+                               "bypassed_hm": request.action == ApprovalAction.DIRECT_APPROVE,
+                               "hr_self_approval": hr_self_approval,
+                               "accepted_responsibility": bool(hr_self_approval and request.accept_responsibility)})
         updated = dict(db.execute(text("SELECT * FROM app_private.criteria_versions WHERE criteria_version_id = :id"),
                                   {"id": cv_id_str}).mappings().one())
         updated["criteria"] = [dict(row) for row in db.execute(text("""
@@ -463,14 +457,14 @@ async def approve_criteria(
 
 
 @router.get("/{criteria_version_id}/approval-events")
-async def list_approval_events(criteria_version_id: UUID, current_user: dict = Depends(get_current_user)):
+def list_approval_events(criteria_version_id: UUID, current_user: dict = Depends(get_current_user)):
     db = SessionLocal()
     try:
         position_id = db.execute(text("SELECT position_id FROM app_private.criteria_versions WHERE criteria_version_id = :id"),
                                  {"id": str(criteria_version_id)}).scalar_one_or_none()
         if not position_id:
             raise NotFoundError("Criteria version")
-        await check_position_access(position_id, current_user)
+        check_position_access(position_id, current_user)
         rows = db.execute(text("""
             SELECT e.event_id, e.reviewed_by, e.reviewer_role, e.decision, e.comment, e.decided_at,
                    p.display_name AS reviewer_name
@@ -484,8 +478,8 @@ async def list_approval_events(criteria_version_id: UUID, current_user: dict = D
 
 
 @router.patch("/{criteria_version_id}/weights", response_model=CriteriaVersion)
-async def update_criteria_weights(criteria_version_id: UUID, update: CriteriaWeightsUpdate,
-                                  current_user: dict = Depends(get_current_user)):
+def update_criteria_weights(criteria_version_id: UUID, update: CriteriaWeightsUpdate,
+                            current_user: dict = Depends(get_current_user)):
     """Edit group weights only on a draft; the approved version remains immutable."""
     db = SessionLocal()
     try:
@@ -505,14 +499,10 @@ async def update_criteria_weights(criteria_version_id: UUID, update: CriteriaWei
             WHERE criteria_version_id = :id
         """), {"mandatory": update.mandatory_weight_total, "nice": update.nice_to_have_weight_total,
                 "id": str(criteria_version_id)})
-        db.execute(text("""
-            INSERT INTO app_private.audit_events
-                (actor_user_id, action_type, object_type, object_id, position_id, outcome, metadata)
-            VALUES (:user_id, 'UPDATE_CRITERIA_WEIGHTS', 'CRITERIA_VERSION', :id, :position_id, 'SUCCESS', CAST(:metadata AS jsonb))
-        """), {"user_id": current_user["user_id"], "id": str(criteria_version_id),
-                "position_id": str(version["position_id"]), "metadata": json.dumps({
-                    "mandatory_weight_total": str(update.mandatory_weight_total),
-                    "nice_to_have_weight_total": str(update.nice_to_have_weight_total)})})
+        audit.record(db, "UPDATE_CRITERIA_WEIGHTS", "CRITERIA_VERSION", actor=current_user["user_id"],
+                     object_id=str(criteria_version_id), position_id=str(version["position_id"]),
+                     metadata={"mandatory_weight_total": str(update.mandatory_weight_total),
+                               "nice_to_have_weight_total": str(update.nice_to_have_weight_total)})
         result = _load_criteria(db, criteria_version_id)
         db.commit()
         return result
@@ -524,8 +514,8 @@ async def update_criteria_weights(criteria_version_id: UUID, update: CriteriaWei
 
 
 @router.post("/{criteria_version_id}/items", response_model=Criterion, status_code=status.HTTP_201_CREATED)
-async def create_criterion(criteria_version_id: UUID, request: CriterionCreate,
-                           current_user: dict = Depends(get_current_user)):
+def create_criterion(criteria_version_id: UUID, request: CriterionCreate,
+                     current_user: dict = Depends(get_current_user)):
     """Add a criterion to a draft rubric when the AI proposal is incomplete."""
     name, description = request.name.strip(), request.description.strip()
     if not name or len(name) > 200 or not description or len(description) > 4000:
@@ -553,11 +543,8 @@ async def create_criterion(criteria_version_id: UUID, request: CriterionCreate,
                 "keywords": json.dumps(request.expected_evidence_keywords), "spec": json.dumps(spec),
                 "guidance": request.evidence_guidance, "jd_reference": request.jd_reference_text,
                 "display_order": int(display_order)}).scalar_one()
-        db.execute(text("""
-            INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, position_id, outcome)
-            VALUES (:user_id, 'CREATE_CRITERION', 'CRITERION', :criterion_id, :position_id, 'SUCCESS')
-        """), {"user_id": current_user["user_id"], "criterion_id": str(criterion_id),
-                "position_id": str(version["position_id"])})
+        audit.record(db, "CREATE_CRITERION", "CRITERION", actor=current_user["user_id"], object_id=str(criterion_id),
+                     position_id=str(version["position_id"]))
         result = db.execute(text("SELECT * FROM app_private.criteria_items WHERE criterion_id = :id"),
                             {"id": str(criterion_id)}).mappings().one()
         db.commit()
@@ -570,8 +557,8 @@ async def create_criterion(criteria_version_id: UUID, request: CriterionCreate,
 
 
 @router.patch("/{criteria_version_id}/items/weights", response_model=CriteriaVersion)
-async def update_criterion_weights(criteria_version_id: UUID, update: CriteriaItemWeightsUpdate,
-                                   current_user: dict = Depends(get_current_user)):
+def update_criterion_weights(criteria_version_id: UUID, update: CriteriaItemWeightsUpdate,
+                             current_user: dict = Depends(get_current_user)):
     """Replace all draft item weights atomically; each present group totals 100."""
     db = SessionLocal()
     try:
@@ -597,13 +584,9 @@ async def update_criterion_weights(criteria_version_id: UUID, update: CriteriaIt
                 UPDATE app_private.criteria_items SET weight_in_group = :weight
                 WHERE criterion_id = :criterion_id AND criteria_version_id = :version_id
             """), {"weight": weight, "criterion_id": criterion_id, "version_id": str(criteria_version_id)})
-        db.execute(text("""
-            INSERT INTO app_private.audit_events
-                (actor_user_id, action_type, object_type, object_id, position_id, outcome, metadata)
-            VALUES (:user_id, 'UPDATE_CRITERION_WEIGHTS', 'CRITERIA_VERSION', :id, :position_id, 'SUCCESS', CAST(:metadata AS jsonb))
-        """), {"user_id": current_user["user_id"], "id": str(criteria_version_id),
-                "position_id": str(version["position_id"]),
-                "metadata": json.dumps({"item_weight_totals": {category: str(total) for category, total in totals.items()}})})
+        audit.record(db, "UPDATE_CRITERION_WEIGHTS", "CRITERIA_VERSION", actor=current_user["user_id"],
+                     object_id=str(criteria_version_id), position_id=str(version["position_id"]),
+                     metadata={"item_weight_totals": {category: str(total) for category, total in totals.items()}})
         result = _load_criteria(db, criteria_version_id)
         db.commit()
         return result
@@ -615,8 +598,8 @@ async def update_criterion_weights(criteria_version_id: UUID, update: CriteriaIt
 
 
 @router.patch("/{criteria_version_id}/items/{criterion_id}")
-async def update_criterion(criteria_version_id: UUID, criterion_id: UUID, update: CriterionUpdate,
-                           current_user: dict = Depends(get_current_user)):
+def update_criterion(criteria_version_id: UUID, criterion_id: UUID, update: CriterionUpdate,
+                     current_user: dict = Depends(get_current_user)):
     """HR may revise a draft; approved and pending versions are immutable."""
     fields = update.model_dump(exclude_unset=True)
     allowed = {key: value for key, value in fields.items()
@@ -653,10 +636,8 @@ async def update_criterion(criteria_version_id: UUID, criterion_id: UUID, update
         """), {**allowed, "criterion_id": str(criterion_id), "version_id": str(criteria_version_id)}).first()
         if not result:
             raise NotFoundError("Criterion")
-        db.execute(text("""
-            INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, position_id, outcome)
-            VALUES (:user_id, 'UPDATE_CRITERION', 'CRITERION', :criterion_id, :position_id, 'SUCCESS')
-        """), {"user_id": current_user["user_id"], "criterion_id": str(criterion_id), "position_id": str(version["position_id"])})
+        audit.record(db, "UPDATE_CRITERION", "CRITERION", actor=current_user["user_id"], object_id=str(criterion_id),
+                     position_id=str(version["position_id"]))
         db.commit()
         return {"status": "updated"}
     except Exception:
@@ -667,8 +648,8 @@ async def update_criterion(criteria_version_id: UUID, criterion_id: UUID, update
 
 
 @router.delete("/{criteria_version_id}/items/{criterion_id}")
-async def delete_criterion(criteria_version_id: UUID, criterion_id: UUID,
-                           current_user: dict = Depends(get_current_user)):
+def delete_criterion(criteria_version_id: UUID, criterion_id: UUID,
+                     current_user: dict = Depends(get_current_user)):
     """Remove an unwanted AI-proposed criterion from a draft rubric."""
     db = SessionLocal()
     try:
@@ -680,11 +661,8 @@ async def delete_criterion(criteria_version_id: UUID, criterion_id: UUID,
         """), {"criterion_id": str(criterion_id), "version_id": str(criteria_version_id)}).first()
         if not deleted:
             raise NotFoundError("Criterion")
-        db.execute(text("""
-            INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, position_id, outcome)
-            VALUES (:user_id, 'DELETE_CRITERION', 'CRITERION', :criterion_id, :position_id, 'SUCCESS')
-        """), {"user_id": current_user["user_id"], "criterion_id": str(criterion_id),
-                "position_id": str(version["position_id"])})
+        audit.record(db, "DELETE_CRITERION", "CRITERION", actor=current_user["user_id"], object_id=str(criterion_id),
+                     position_id=str(version["position_id"]))
         db.commit()
         return {"status": "deleted"}
     except Exception:
@@ -695,8 +673,8 @@ async def delete_criterion(criteria_version_id: UUID, criterion_id: UUID,
 
 
 @router.get("/position/{position_id}/approved", response_model=Optional[CriteriaVersion])
-async def get_latest_approved_criteria(position_id: UUID, current_user: dict = Depends(get_current_user)):
-    await check_position_access(position_id, current_user)
+def get_latest_approved_criteria(position_id: UUID, current_user: dict = Depends(get_current_user)):
+    check_position_access(position_id, current_user)
     db = SessionLocal()
     try:
         version_id = db.execute(text("""
@@ -710,11 +688,8 @@ async def get_latest_approved_criteria(position_id: UUID, current_user: dict = D
 
 
 def _audit(db, user_id, action_type: str, object_type: str, object_id, position_id, metadata: Optional[dict] = None):
-    db.execute(text("""
-        INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, position_id, outcome, metadata)
-        VALUES (:user_id, :action_type, :object_type, :object_id, :position_id, 'SUCCESS', CAST(:metadata AS jsonb))
-    """), {"user_id": user_id, "action_type": action_type, "object_type": object_type, "object_id": str(object_id),
-            "position_id": str(position_id), "metadata": json.dumps(metadata) if metadata is not None else None})
+    audit.record(db, action_type, object_type, actor=user_id, object_id=object_id, position_id=position_id,
+                 metadata=metadata)
 
 
 def _open_criteria_exists(db, position_id) -> bool:
@@ -725,7 +700,7 @@ def _open_criteria_exists(db, position_id) -> bool:
 
 
 @router.post("/{criteria_version_id}/new-version", response_model=CriteriaVersion, status_code=status.HTTP_201_CREATED)
-async def create_new_criteria_version(criteria_version_id: UUID, current_user: dict = Depends(get_current_user)):
+def create_new_criteria_version(criteria_version_id: UUID, current_user: dict = Depends(get_current_user)):
     """Copy an approved or rejected rubric into a new HR draft for the latest JD.
 
     Approved versions stay immutable, so later edits produce a new version
@@ -794,7 +769,7 @@ def _require_position_hr(position_id, current_user: dict):
 
 
 @router.get("/position/{position_id}/template-matches")
-async def list_template_matches(position_id: UUID, current_user: dict = Depends(get_current_user)):
+def list_template_matches(position_id: UUID, current_user: dict = Depends(get_current_user)):
     """Published templates, those matching the position's job family/level first."""
     _require_position_hr(position_id, current_user)
     db = SessionLocal()
@@ -826,8 +801,8 @@ async def list_template_matches(position_id: UUID, current_user: dict = Depends(
 
 
 @router.post("/position/{position_id}/apply-template", response_model=CriteriaVersion, status_code=status.HTTP_201_CREATED)
-async def apply_template_to_position(position_id: UUID, request: ApplyTemplateRequest,
-                                     current_user: dict = Depends(get_current_user)):
+def apply_template_to_position(position_id: UUID, request: ApplyTemplateRequest,
+                               current_user: dict = Depends(get_current_user)):
     """Clone a published template into a criteria DRAFT (D-04: never auto-approved)."""
     _require_position_hr(position_id, current_user)
     user_id = current_user["user_id"]

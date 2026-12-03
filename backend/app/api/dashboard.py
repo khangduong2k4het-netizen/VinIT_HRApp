@@ -300,18 +300,18 @@ def _load_work_queue(user_id: str) -> dict:
 
 
 @router.get("/work-queue")
-async def get_work_queue(current_user: dict = Depends(get_current_user)):
+def get_work_queue(current_user: dict = Depends(get_current_user)):
     """Role-scoped work items with deep links into each position workspace."""
     return _load_work_queue(current_user["user_id"])
 
 
 @router.get("/summary")
-async def get_dashboard_summary(current_user: dict = Depends(get_current_user)):
+def get_dashboard_summary(current_user: dict = Depends(get_current_user)):
     """Dashboard for the current user's active position assignments and shares."""
     return _load_dashboard(current_user["user_id"])
 
 
 @router.get("/position/{position_id}")
-async def get_position_dashboard(position_id: UUID, current_user: dict = Depends(get_current_user)):
+def get_position_dashboard(position_id: UUID, current_user: dict = Depends(get_current_user)):
     """Statistics for one visible position, using the same application-level scope."""
     return _load_dashboard(current_user["user_id"], position_id)

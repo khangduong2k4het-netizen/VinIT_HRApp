@@ -8,7 +8,6 @@ notes are never read here.
 Mounted under /shortlist *before* the shortlist router so that literal paths
 such as /shortlist/my-scorecards are not captured by /shortlist/{share_id}.
 """
-import json
 from typing import Optional
 from uuid import UUID
 
@@ -21,6 +20,7 @@ from app.core.security import get_current_user
 from app.db.database import SessionLocal
 from app.schemas.rubric import ScorecardReopenRequest, ScorecardUpdate
 from app.services.workflow_rules import INSUFFICIENT_EVIDENCE, scorecard_completion_errors
+from app.services import audit
 
 router = APIRouter()
 
@@ -92,17 +92,14 @@ def _response(db, scorecard: dict, is_reviewer: bool, is_hr: bool) -> dict:
 
 
 def _audit(db, user_id, action: str, scorecard: dict, metadata: Optional[dict] = None):
-    db.execute(text("""
-        INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, position_id, outcome, metadata)
-        VALUES (:user_id, :action, 'SCORECARD', :id, :position, 'SUCCESS', CAST(:metadata AS jsonb))
-    """), {"user_id": user_id, "action": action, "id": str(scorecard["scorecard_id"]),
-            "position": str(scorecard["position_id"]), "metadata": json.dumps(metadata) if metadata else None})
+    audit.record(db, action, "SCORECARD", actor=user_id, object_id=scorecard["scorecard_id"],
+                 position_id=scorecard["position_id"], metadata=metadata or None)
 
 
 @router.get("/my-scorecards")
-async def list_my_scorecards(status_filter: Optional[str] = Query(None, alias="status",
+def list_my_scorecards(status_filter: Optional[str] = Query(None, alias="status",
                                                                   pattern="^(NOT_STARTED|IN_PROGRESS|SUBMITTED|OVERDUE|OPEN)$"),
-                             current_user: dict = Depends(get_current_user)):
+                       current_user: dict = Depends(get_current_user)):
     """Reviewer inbox: scorecards assigned to me on active shares I can still access."""
     db = SessionLocal()
     try:
@@ -130,7 +127,7 @@ async def list_my_scorecards(status_filter: Optional[str] = Query(None, alias="s
 
 
 @router.get("/scorecards/{scorecard_id}")
-async def get_scorecard(scorecard_id: UUID, current_user: dict = Depends(get_current_user)):
+def get_scorecard(scorecard_id: UUID, current_user: dict = Depends(get_current_user)):
     db = SessionLocal()
     try:
         scorecard, is_reviewer, is_hr = _load_scorecard(db, scorecard_id, current_user["user_id"])
@@ -140,7 +137,7 @@ async def get_scorecard(scorecard_id: UUID, current_user: dict = Depends(get_cur
 
 
 @router.patch("/scorecards/{scorecard_id}")
-async def save_scorecard_draft(scorecard_id: UUID, request: ScorecardUpdate, current_user: dict = Depends(get_current_user)):
+def save_scorecard_draft(scorecard_id: UUID, request: ScorecardUpdate, current_user: dict = Depends(get_current_user)):
     """The reviewing HM saves ratings/comments; allowed until submission."""
     user_id = current_user["user_id"]
     fields = request.model_dump(exclude_unset=True)
@@ -188,7 +185,7 @@ async def save_scorecard_draft(scorecard_id: UUID, request: ScorecardUpdate, cur
 
 
 @router.post("/scorecards/{scorecard_id}/submit")
-async def submit_scorecard(scorecard_id: UUID, current_user: dict = Depends(get_current_user)):
+def submit_scorecard(scorecard_id: UUID, current_user: dict = Depends(get_current_user)):
     """Validate completeness (D-07) and lock the scorecard."""
     user_id = current_user["user_id"]
     db = SessionLocal()
@@ -220,7 +217,7 @@ async def submit_scorecard(scorecard_id: UUID, current_user: dict = Depends(get_
 
 
 @router.post("/scorecards/{scorecard_id}/reopen")
-async def reopen_scorecard(scorecard_id: UUID, request: ScorecardReopenRequest, current_user: dict = Depends(get_current_user)):
+def reopen_scorecard(scorecard_id: UUID, request: ScorecardReopenRequest, current_user: dict = Depends(get_current_user)):
     """HR responsible for the position (or HR Lead/Admin) reopens a submitted scorecard with a reason."""
     user_id = current_user["user_id"]
     reason = request.reason.strip()
@@ -253,7 +250,7 @@ async def reopen_scorecard(scorecard_id: UUID, request: ScorecardReopenRequest, 
 
 
 @router.get("/{share_id}/scorecard-summary")
-async def scorecard_summary(share_id: UUID, current_user: dict = Depends(get_current_user)):
+def scorecard_summary(share_id: UUID, current_user: dict = Depends(get_current_user)):
     """Progress and recommendations for one share (HR responsible, HR Lead/Admin, or the reviewing HM)."""
     user_id = current_user["user_id"]
     db = SessionLocal()

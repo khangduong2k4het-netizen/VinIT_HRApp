@@ -1,5 +1,4 @@
 """ADMIN-only user provisioning and account/role administration."""
-import json
 from typing import Optional
 from uuid import UUID
 
@@ -11,6 +10,7 @@ from app.core.permissions import require_admin_role
 from app.db.database import SessionLocal
 from app.schemas.accounts import AccountStatus, AdminPasswordReset, AdminUserCreate, AdminUserUpdate, Role
 from app.services.accounts import provision_user, reset_user_password
+from app.services import audit
 
 router = APIRouter()
 
@@ -186,14 +186,11 @@ def update_managed_user(user_id: UUID, request: AdminUserUpdate, current_user: d
                 ON CONFLICT (user_id, role_code) DO UPDATE
                     SET revoked_at = NULL, granted_by = EXCLUDED.granted_by, granted_at = NOW()
             """), {"id": target_id, "role": role, "actor": actor_id})
-        db.execute(text("""
-            INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, outcome, metadata)
-            VALUES (:actor, 'UPDATE_USER', 'USER', :target, :outcome, CAST(:metadata AS jsonb))
-        """), {"actor": actor_id, "target": target_id, "outcome": request.account_status,
-                "metadata": json.dumps({"previous_status": target["account_status"],
-                                        "previous_roles": sorted(current_roles), "roles": sorted(requested_roles),
-                                        "removed_position_role_assignments": bool(position_roles),
-                                        "revoked_position_roles": sorted(position_roles)})})
+        audit.record(db, "UPDATE_USER", "USER", actor=actor_id, object_id=target_id, outcome=request.account_status,
+                     metadata={"previous_status": target["account_status"], "previous_roles": sorted(current_roles),
+                               "roles": sorted(requested_roles),
+                               "removed_position_role_assignments": bool(position_roles),
+                               "revoked_position_roles": sorted(position_roles)})
         db.commit()
         return {"user_id": target_id, "display_name": request.display_name,
                 "account_status": request.account_status, "roles": sorted(requested_roles)}

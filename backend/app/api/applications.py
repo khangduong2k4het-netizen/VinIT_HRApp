@@ -27,8 +27,8 @@ from app.db.database import SessionLocal
 from sqlalchemy import text
 from app.services.document_processor import MIME_EXTENSIONS, document_processor
 import os
-import json
 import aiofiles
+from app.services import audit
 
 router = APIRouter()
 logger = get_logger(__name__)
@@ -51,7 +51,7 @@ async def create_cv_batch(position_id: UUID, files: List[UploadFile] = File(...)
                           current_user: dict = Depends(get_current_user)):
     """Save the batch transactionally; the worker cannot see it until commit."""
     user_id, position_id_str = current_user["user_id"], str(position_id)
-    await check_position_access(position_id, current_user, required_roles=["HR_RECRUITER"])
+    check_position_access(position_id, current_user, required_roles=["HR_RECRUITER"])
     if not files or len(files) > settings.MAX_FILES_PER_BATCH:
         raise HTTPException(status_code=400, detail=f"Vui lòng chọn từ 1 đến {settings.MAX_FILES_PER_BATCH} tệp")
     sizes = []
@@ -146,11 +146,8 @@ async def create_cv_batch(position_id: UUID, files: List[UploadFile] = File(...)
             """), {"batch_id": batch_id, "filename": filename, "declared": file.content_type, "detected": detected_mime,
                     "size": size, "result": 'ERROR' if error else 'ACCEPTED', "error": error, "app_id": app_id})
         db.execute(text("UPDATE app_private.cv_batches SET failed_files = :failed WHERE batch_id = :id"), {"failed": failed, "id": batch_id})
-        db.execute(text("""
-            INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, position_id, outcome, metadata)
-            VALUES (:user_id, 'UPLOAD_CV_BATCH', 'CV_BATCH', :batch_id, :position_id, 'SUCCESS', CAST(:metadata AS jsonb))
-        """), {"user_id": user_id, "batch_id": batch_id, "position_id": position_id_str,
-                "metadata": json.dumps({"total_files": len(files), "accepted": accepted, "failed": failed})})
+        audit.record(db, "UPLOAD_CV_BATCH", "CV_BATCH", actor=user_id, object_id=batch_id, position_id=position_id_str,
+                     metadata={"total_files": len(files), "accepted": accepted, "failed": failed})
         db.commit()
         return OperationResponse(operation_id=operation_id, status="pending",
                                  message=f"Đã nhận {accepted} tệp hợp lệ, {failed} tệp lỗi.")
@@ -173,7 +170,7 @@ async def create_cv_batch(position_id: UUID, files: List[UploadFile] = File(...)
 
 
 @router.post("/{application_id}/reprocess", response_model=OperationResponse, status_code=status.HTTP_202_ACCEPTED)
-async def reprocess_application_cv(application_id: UUID, current_user: dict = Depends(get_current_user)):
+def reprocess_application_cv(application_id: UUID, current_user: dict = Depends(get_current_user)):
     """Queue one failed CV document for extraction/profile/assessment again.
 
     A new operation and one-item batch are created for traceability; the
@@ -254,13 +251,9 @@ async def reprocess_application_cv(application_id: UUID, current_user: dict = De
             INSERT INTO app_private.document_processing_runs (document_id, operation_id, extraction_type, status)
             VALUES (:document_id, :operation_id, 'INITIAL_EXTRACTION', 'PENDING')
         """), {"document_id": doc["document_id"], "operation_id": operation_id})
-        db.execute(text("""
-            INSERT INTO app_private.audit_events
-                (actor_user_id, action_type, object_type, object_id, position_id, outcome, metadata)
-            VALUES (:user_id, 'REPROCESS_CV_DOCUMENT', 'APPLICATION', :app_id, :position_id, 'SUCCESS',
-                    CAST(:metadata AS jsonb))
-        """), {"user_id": user_id, "app_id": app_id, "position_id": position_id,
-                "metadata": json.dumps({"document_id": str(doc["document_id"]), "batch_id": str(batch_id)})})
+        audit.record(db, "REPROCESS_CV_DOCUMENT", "APPLICATION", actor=user_id, object_id=app_id,
+                     position_id=position_id,
+                     metadata={"document_id": str(doc["document_id"]), "batch_id": str(batch_id)})
         db.commit()
         return OperationResponse(operation_id=operation_id, status="pending",
                                  message="Đã đưa CV vào hàng đợi xử lý lại.")
@@ -294,7 +287,7 @@ def _normalize_application(app: dict) -> None:
 
 
 @router.get("", response_model=List[ApplicationWithAssessment])
-async def list_applications(
+def list_applications(
     position_id: UUID = Query(...),
     status_filter: Optional[ApplicationStatus] = Query(None, alias="status"),
     matching_status: Optional[str] = Query(None),
@@ -303,7 +296,7 @@ async def list_applications(
     current_user: dict = Depends(get_current_user)
 ):
     """List applications only for HR assigned to the position."""
-    await check_position_access(position_id, current_user, required_roles=["HR_RECRUITER"])
+    check_position_access(position_id, current_user, required_roles=["HR_RECRUITER"])
     db = SessionLocal()
     try:
         rows = db.execute(text("""
@@ -349,7 +342,7 @@ async def list_applications(
 
 
 @router.get("/{application_id}", response_model=ApplicationWithAssessment)
-async def get_application(application_id: UUID, current_user: dict = Depends(get_current_user)):
+def get_application(application_id: UUID, current_user: dict = Depends(get_current_user)):
     """Get a visible application's latest completed assessment and authorized evidence."""
     app_id = str(application_id)
     db = SessionLocal()
@@ -444,7 +437,7 @@ async def get_application(application_id: UUID, current_user: dict = Depends(get
 
 
 @router.get("/{application_id}/status-events")
-async def list_application_status_events(application_id: UUID, current_user: dict = Depends(get_current_user)):
+def list_application_status_events(application_id: UUID, current_user: dict = Depends(get_current_user)):
     """Recruiter-only decision history, including reasons and notes."""
     db = SessionLocal()
     try:
@@ -488,8 +481,8 @@ def _current_ai_conclusion(db, app_id: str) -> dict:
 
 
 @router.get("/{application_id}/override-check")
-async def check_status_override(application_id: UUID, new_status: ApplicationStatus,
-                                current_user: dict = Depends(get_current_user)):
+def check_status_override(application_id: UUID, new_status: ApplicationStatus,
+                          current_user: dict = Depends(get_current_user)):
     """F2.03: tell the UI whether a status change would contradict the AI, so
     it can ask for a reason before submitting."""
     app_id = str(application_id)
@@ -512,7 +505,7 @@ async def check_status_override(application_id: UUID, new_status: ApplicationSta
 
 
 @router.patch("/{application_id}/status", response_model=Application)
-async def update_application_status(
+def update_application_status(
     application_id: UUID,
     update: ApplicationStatusUpdate,
     current_user: dict = Depends(get_current_user)
@@ -561,12 +554,10 @@ async def update_application_status(
                 "ai_assessment_id": str(ai["assessment_id"]) if ai["assessment_id"] else None,
                 "ai_status": ai["matching_status"], "ai_score": ai["matching_score"],
                 "ai_coverage": ai["evidence_coverage"], "direction": direction, "override_reason": override_reason})
-        db.execute(text("""
-            INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, position_id, outcome, metadata)
-            VALUES (:user_id, 'UPDATE_APPLICATION_STATUS', 'APPLICATION', :app_id, :position_id, :outcome, CAST(:metadata AS jsonb))
-        """), {"user_id": user_id, "app_id": app_id, "position_id": str(app["position_id"]), "outcome": new_status.value,
-                "metadata": json.dumps({"override_direction": direction, "override_reason_code": override_reason})
-                if direction else None})
+        audit.record(db, "UPDATE_APPLICATION_STATUS", "APPLICATION", actor=user_id, object_id=app_id,
+                     position_id=app["position_id"], outcome=new_status.value,
+                     metadata={"override_direction": direction, "override_reason_code": override_reason}
+                     if direction else None)
         db.commit()
         return dict(changed)
     except Exception:
@@ -597,7 +588,7 @@ def _authorized_cv_document(application_id: UUID, user_id: str) -> dict:
 
 
 @router.get("/{application_id}/cv-download-url")
-async def get_cv_signed_url(application_id: UUID, current_user: dict = Depends(get_current_user)):
+def get_cv_signed_url(application_id: UUID, current_user: dict = Depends(get_current_user)):
     """Give authorized users a short-lived URL or a local authenticated file path."""
     doc = _authorized_cv_document(application_id, current_user["user_id"])
     if settings.STORAGE_BACKEND == "local":
@@ -622,7 +613,7 @@ async def get_cv_signed_url(application_id: UUID, current_user: dict = Depends(g
 
 
 @router.get("/{application_id}/cv-file")
-async def serve_cv_file(application_id: UUID, current_user: dict = Depends(get_current_user)):
+def serve_cv_file(application_id: UUID, current_user: dict = Depends(get_current_user)):
     """Serve an authorized local CV without exposing its filesystem path."""
     if settings.STORAGE_BACKEND != "local":
         raise HTTPException(status_code=400, detail="Local file serving is only available with local storage backend")

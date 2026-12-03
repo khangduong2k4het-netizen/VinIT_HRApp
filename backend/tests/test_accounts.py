@@ -462,7 +462,7 @@ def test_definite_precommit_failure_compensates_auth_identity(client, fake_auth,
     from app.services import accounts
     def fail(*args, **kwargs):
         raise RuntimeError('synthetic db-side failure')
-    monkeypatch.setattr(accounts, 'json', SimpleNamespace(dumps=fail))
+    monkeypatch.setattr(accounts.audit, 'record', fail)  # fails inside the transaction, before commit
     result = bootstrap(client)
     assert result.status_code == 503
     assert not fake_auth.users and fake_auth.deleted_ids == fake_auth.created_ids

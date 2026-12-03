@@ -46,6 +46,7 @@ from app.db.supabase import get_supabase_client
 from app.services import gmail_client as gmail
 from app.services.document_processor import MIME_EXTENSIONS, document_processor
 from app.services.malware_scan import ScanRejected, ScanUnavailable, scan_upload
+from app.services import audit
 
 logger = get_logger(__name__)
 
@@ -409,9 +410,8 @@ def _process(db, account: dict, token: str, gmail_id: str, message_id: str) -> s
                     "sha": hashlib.sha256(f["content"]).hexdigest(), "p": path})
     db.execute(text("""UPDATE app_private.mailbox_messages SET suggestions = CAST(:s AS jsonb) WHERE message_id = :id"""),
                {"s": json.dumps(decision["suggestions"]), "id": message_id})
-    db.execute(text("""INSERT INTO app_private.audit_events(action_type, object_type, object_id, outcome, metadata)
-        VALUES ('QUEUE_EMAIL_CV_TRIAGE', 'MAILBOX_MESSAGE', :id, 'SUCCESS', CAST(:m AS jsonb))"""),
-               {"id": message_id, "m": json.dumps({"reason": decision["reason"], "files": len(accepted)})})
+    audit.record(db, "QUEUE_EMAIL_CV_TRIAGE", "MAILBOX_MESSAGE", object_id=message_id,
+                 metadata={"reason": decision["reason"], "files": len(accepted)})
     db.commit()
     _finish(db, message_id, "NEEDS_TRIAGE", reason=decision["reason"])
     return "NEEDS_TRIAGE"

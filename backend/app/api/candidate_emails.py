@@ -11,7 +11,6 @@ or body.
 """
 from __future__ import annotations
 
-import json
 import re
 from datetime import datetime, timezone
 from typing import Literal, Optional
@@ -28,6 +27,7 @@ from app.core.logging import get_logger
 from app.db.database import SessionLocal
 from app.services.mailer import MailError, email_enabled, send_email
 from app.services.talent_pool import ELIGIBLE_POOL_SQL, pool_block_message
+from app.services import audit
 
 router = APIRouter()
 logger = get_logger(__name__)
@@ -204,11 +204,8 @@ def _audit(db, user_id: str, action: str, application: dict, metadata: dict) -> 
     if application.get("pool"):
         metadata = {**metadata, "pool_invite": True, "scan_id": application["pool"]["scan_id"],
                     "target_position_id": application["pool"]["target_position_id"]}
-    db.execute(text("""
-        INSERT INTO app_private.audit_events(actor_user_id, action_type, object_type, object_id, position_id, outcome, metadata)
-        VALUES (:u, :action, 'APPLICATION', :a, :p, 'SUCCESS', CAST(:m AS jsonb))
-    """), {"u": user_id, "action": action, "a": str(application["application_id"]),
-           "p": str(application["position_id"]), "m": json.dumps(metadata)})
+    audit.record(db, action, "APPLICATION", actor=user_id, object_id=str(application["application_id"]),
+                 position_id=str(application["position_id"]), metadata=metadata)
 
 
 def _check_sendable(to_address: str, subject: str, body: str) -> None:
@@ -356,9 +353,8 @@ async def update_template(template_code: TemplateCode, body: TemplateUpdate, cur
                               "u": current_user["user_id"], "c": template_code}).mappings().first()
             if not row:
                 raise HTTPException(status_code=404, detail="Không tìm thấy mẫu thư")
-            db.execute(text("""INSERT INTO app_private.audit_events(actor_user_id, action_type, object_type, outcome, metadata)
-                VALUES (:u, 'UPDATE_EMAIL_TEMPLATE', 'EMAIL_TEMPLATE', 'SUCCESS', CAST(:m AS jsonb))"""),
-                       {"u": current_user["user_id"], "m": json.dumps({"template_code": template_code})})
+            audit.record(db, "UPDATE_EMAIL_TEMPLATE", "EMAIL_TEMPLATE", actor=current_user["user_id"],
+                         metadata={"template_code": template_code})
             db.commit()
             return dict(row)
         except Exception:

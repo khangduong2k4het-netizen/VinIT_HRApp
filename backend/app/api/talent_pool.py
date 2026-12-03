@@ -16,6 +16,7 @@ from app.services.talent_pool import MARK_REASONS, application_pool_state, eligi
 from app.services.talent_pool_scan import (
     ScanError, enqueue_scan, record_decision, reveal_contact, scan_header, scan_results,
 )
+from app.services import audit
 
 router = APIRouter()
 
@@ -39,9 +40,8 @@ class WithdrawInput(BaseModel):
 
 
 def _audit(db, user_id, action, application_id, position_id, metadata):
-    db.execute(text("""INSERT INTO app_private.audit_events(actor_user_id, action_type, object_type, object_id, position_id, outcome, metadata)
-        VALUES (:u, :a, 'APPLICATION', :o, :p, 'SUCCESS', CAST(:m AS jsonb))"""),
-               {"u": user_id, "a": action, "o": application_id, "p": position_id, "m": json.dumps(metadata)})
+    audit.record(db, action, "APPLICATION", actor=user_id, object_id=application_id, position_id=position_id,
+                 metadata=metadata)
 
 
 def _fetch_state_sync(application_id: str) -> Optional[dict]:
@@ -56,7 +56,7 @@ async def _require_application_access(application_id: UUID, current_user: dict) 
     state = await run_in_threadpool(_fetch_state_sync, str(application_id))
     if state is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy hồ sơ")
-    await check_position_access(UUID(state["position_id"]), current_user, required_roles=["HR_RECRUITER"])
+    check_position_access(UUID(state["position_id"]), current_user, required_roles=["HR_RECRUITER"])
     return state
 
 
@@ -253,7 +253,7 @@ def _enqueue_sync(position_id: str, user_id: str) -> dict:
 @router.post("/positions/{position_id}/scan", status_code=202)
 async def scan_position(position_id: UUID, current_user: dict = Depends(get_current_user)):
     """Queue a rules-only scan of the eligible pool; the worker scores it in the background."""
-    await check_position_access(position_id, current_user, required_roles=["HR_RECRUITER"])
+    check_position_access(position_id, current_user, required_roles=["HR_RECRUITER"])
     return await run_in_threadpool(_enqueue_sync, str(position_id), current_user["user_id"])
 
 
@@ -271,7 +271,7 @@ def _list_scans_sync(position_id: str) -> dict:
 
 @router.get("/positions/{position_id}/scans")
 async def list_scans(position_id: UUID, current_user: dict = Depends(get_current_user)):
-    await check_position_access(position_id, current_user, required_roles=["HR_RECRUITER"])
+    check_position_access(position_id, current_user, required_roles=["HR_RECRUITER"])
     return await run_in_threadpool(_list_scans_sync, str(position_id))
 
 
@@ -287,7 +287,7 @@ async def _require_scan_access(scan_id: UUID, current_user: dict) -> dict:
     header = await run_in_threadpool(_scan_header_sync, str(scan_id))
     if header is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy lượt quét")
-    await check_position_access(header["position_id"], current_user, required_roles=["HR_RECRUITER"])
+    check_position_access(header["position_id"], current_user, required_roles=["HR_RECRUITER"])
     return header
 
 
@@ -301,10 +301,8 @@ def _get_scan_sync(scan_id: str, user_id: str) -> dict:
         # Only audit when COMPLETED results are actually viewed; polling PENDING/PROCESSING
         # scans must not flood the append-only audit log with empty view events.
         if header["status"] == "COMPLETED":
-            db.execute(text("""INSERT INTO app_private.audit_events(actor_user_id, action_type, object_type, object_id, position_id, outcome, metadata)
-                VALUES (:u, 'VIEW_TALENT_POOL_SCAN', 'TALENT_POOL_SCAN', :s, :p, 'SUCCESS', CAST(:m AS jsonb))"""),
-                       {"u": user_id, "s": scan_id, "p": str(header["position_id"]),
-                        "m": json.dumps({"result_count": len(results)})})
+            audit.record(db, "VIEW_TALENT_POOL_SCAN", "TALENT_POOL_SCAN", actor=user_id, object_id=scan_id,
+                         position_id=str(header["position_id"]), metadata={"result_count": len(results)})
             db.commit()
         return {**{k: (str(v) if k in ("scan_id", "position_id", "criteria_version_id", "requested_by") else v)
                    for k, v in header.items()},
@@ -334,10 +332,8 @@ def _decide_sync(scan_id: str, application_id: str, decision: str, user_id: str,
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from None
         if not done:
             raise HTTPException(status_code=404, detail="Không có kết quả này trong lượt quét")
-        db.execute(text("""INSERT INTO app_private.audit_events(actor_user_id, action_type, object_type, object_id, position_id, outcome, metadata)
-            VALUES (:u, 'DECIDE_TALENT_POOL_RESULT', 'APPLICATION', :a, :p, 'SUCCESS', CAST(:m AS jsonb))"""),
-                   {"u": user_id, "a": application_id, "p": position_id,
-                    "m": json.dumps({"scan_id": scan_id, "decision": decision})})
+        audit.record(db, "DECIDE_TALENT_POOL_RESULT", "APPLICATION", actor=user_id, object_id=application_id,
+                     position_id=position_id, metadata={"scan_id": scan_id, "decision": decision})
         db.commit()
         return {"decision": decision}
     except HTTPException:
@@ -366,9 +362,8 @@ def _reveal_contact_sync(scan_id: str, application_id: str, user_id: str, positi
             db.commit()  # persist deletion if the candidate left the pool
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from None
         # Audit metadata holds IDs only, never candidate name, email or phone.
-        db.execute(text("""INSERT INTO app_private.audit_events(actor_user_id, action_type, object_type, object_id, position_id, outcome, metadata)
-            VALUES (:u, 'REVEAL_TALENT_POOL_CONTACT', 'APPLICATION', :a, :p, 'SUCCESS', CAST(:m AS jsonb))"""),
-                   {"u": user_id, "a": application_id, "p": position_id, "m": json.dumps({"scan_id": scan_id})})
+        audit.record(db, "REVEAL_TALENT_POOL_CONTACT", "APPLICATION", actor=user_id, object_id=application_id,
+                     position_id=position_id, metadata={"scan_id": scan_id})
         db.commit()
         return contact
     except HTTPException:

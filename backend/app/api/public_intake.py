@@ -296,10 +296,8 @@ def _commit_application(pos, *, filename: str, content: bytes, mime: str, declar
                        {"a": app_id, "p": purpose, "v": notice_version or settings.PUBLIC_INTAKE_NOTICE_VERSION, "e": evidence,
                         "ch": channel,
                         "th": hash_token(withdrawal_token) if withdrawal_token and purpose == "TALENT_POOL" else None})
-        db.execute(text("""INSERT INTO app_private.audit_events(action_type, object_type, object_id, position_id, outcome, metadata)
-            VALUES (:action, 'APPLICATION', :a, :p, 'SUCCESS', CAST(:m AS jsonb))"""),
-                   {"a": app_id, "p": position_id, "action": audit_action,
-                    "m": json.dumps({"talent_pool_consent": consent_talent_pool, "size_bytes": size, **(audit_extra or {})})})
+        audit.record(db, audit_action, "APPLICATION", object_id=app_id, position_id=position_id,
+                     metadata={"talent_pool_consent": consent_talent_pool, "size_bytes": size, **(audit_extra or {})})
         db.commit()
         receipt = _received(consent_talent_pool, withdrawal_token)
         if receipt_extra:
@@ -412,9 +410,8 @@ def withdraw_talent_pool(body: WithdrawInput, request: Request):
                                      {"a": row[0]}).scalar_one_or_none()
             db.execute(text("UPDATE app_private.talent_pool_marks SET removed_at = NOW() WHERE application_id = :a AND removed_at IS NULL"),
                        {"a": row[0]})
-            db.execute(text("""INSERT INTO app_private.audit_events(action_type, object_type, object_id, position_id, outcome)
-                VALUES ('WITHDRAW_TALENT_POOL_CONSENT_BY_CANDIDATE', 'APPLICATION', :a, :p, 'SUCCESS')"""),
-                       {"a": row[0], "p": position_id})
+            audit.record(db, "WITHDRAW_TALENT_POOL_CONSENT_BY_CANDIDATE", "APPLICATION", object_id=row[0],
+                         position_id=position_id)
         db.commit()
         return {"status": "ok"}
     except Exception:
@@ -432,6 +429,7 @@ from fastapi import Depends  # noqa: E402
 
 from app.core.permissions import check_position_access  # noqa: E402
 from app.core.security import get_current_user  # noqa: E402
+from app.services import audit
 
 manage_router = APIRouter()
 
@@ -442,17 +440,16 @@ class PublicApplyInput(BaseModel):
 
 
 @manage_router.put("/{position_id}/public-apply")
-async def set_public_apply(position_id: UUID, body: PublicApplyInput, current_user: dict = Depends(get_current_user)):
-    await check_position_access(position_id, current_user, required_roles=["HR_RECRUITER"])
+def set_public_apply(position_id: UUID, body: PublicApplyInput, current_user: dict = Depends(get_current_user)):
+    check_position_access(position_id, current_user, required_roles=["HR_RECRUITER"])
     db = SessionLocal()
     try:
         done = db.execute(text("UPDATE app_private.positions SET public_apply_enabled = :e WHERE position_id = :p"),
                           {"e": body.enabled, "p": str(position_id)}).rowcount
         if not done:
             raise HTTPException(status_code=404, detail="Không tìm thấy vị trí")
-        db.execute(text("""INSERT INTO app_private.audit_events(actor_user_id, action_type, object_type, object_id, position_id, outcome, metadata)
-            VALUES (:u, 'SET_PUBLIC_APPLY', 'POSITION', :p, :p, 'SUCCESS', CAST(:m AS jsonb))"""),
-                   {"u": current_user["user_id"], "p": str(position_id), "m": json.dumps({"enabled": body.enabled})})
+        audit.record(db, "SET_PUBLIC_APPLY", "POSITION", actor=current_user["user_id"], object_id=str(position_id),
+                     position_id=str(position_id), metadata={"enabled": body.enabled})
         db.commit()
         return {"public_apply_enabled": body.enabled}
     finally:

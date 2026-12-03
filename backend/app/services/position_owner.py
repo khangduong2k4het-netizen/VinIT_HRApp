@@ -11,22 +11,14 @@ JD flag (one per position, history in audit_events, never any candidate data):
 """
 from __future__ import annotations
 
-import json
 from typing import Optional
 
 from fastapi import HTTPException
 from sqlalchemy import text
+from app.services import audit as audit_log
 
 EDITED_BY_LEAD = "EDITED_BY_LEAD"
 CHANGE_REQUESTED = "CHANGE_REQUESTED"
-
-
-def has_global_access(db, user_id: str) -> bool:
-    """ADMIN or HR_LEAD (global position access)."""
-    return db.execute(text("""
-        SELECT 1 FROM app_private.user_role_assignments
-        WHERE user_id = :u AND revoked_at IS NULL AND role_code IN ('ADMIN', 'HR_LEAD') LIMIT 1
-    """), {"u": str(user_id)}).first() is not None
 
 
 def is_active_recruiter(db, user_id: str) -> bool:
@@ -39,11 +31,8 @@ def is_active_recruiter(db, user_id: str) -> bool:
 
 
 def audit(db, actor: str, action: str, position_id: str, metadata: Optional[dict] = None, object_id: Optional[str] = None) -> None:
-    db.execute(text("""
-        INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, position_id, outcome, metadata)
-        VALUES (:actor, :action, 'POSITION', :object_id, :position, 'SUCCESS', CAST(:metadata AS jsonb))
-    """), {"actor": str(actor), "action": action, "object_id": str(object_id or position_id), "position": str(position_id),
-           "metadata": json.dumps(metadata or {})})
+    audit_log.record(db, action, "POSITION", actor=str(actor), object_id=str(object_id or position_id),
+                     position_id=str(position_id), metadata=metadata or {})
 
 
 def ensure_recruiter_assignment(db, position_id: str, user_id: str, actor: str) -> None:

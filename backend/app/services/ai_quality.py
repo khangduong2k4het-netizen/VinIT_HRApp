@@ -35,7 +35,7 @@ from typing import Any, Optional
 
 from sqlalchemy import text
 
-from app.services.analytics import has_global_scope
+from app.core.access import is_global
 from app.services.redaction import redact_text
 from app.services.retention import application_opaque_id
 
@@ -113,7 +113,7 @@ def resolve_period(date_from: Optional[str], date_to: Optional[str], grain: str,
 
 
 def _params(db, user_id: str, start: date, end: date, position_id, department_id, job_family_id) -> dict:
-    return {"user_id": user_id, "global_scope": has_global_scope(db, user_id), "position_id": position_id,
+    return {"user_id": user_id, "global_scope": is_global(db, user_id), "position_id": position_id,
             "department_id": department_id, "job_family_id": job_family_id,
             "start": start, "end_excl": end + timedelta(days=1), "risk": list(RISK_REASONS)}
 

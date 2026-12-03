@@ -1,6 +1,7 @@
 """Position scopes shared by QA and duplicate review; checked on every request."""
 from fastapi import HTTPException
 from sqlalchemy import text
+from app.services import audit as audit_log
 
 
 def has_scope(db, user_id: str, position_id: str, *, quality: bool = False) -> bool:
@@ -28,7 +29,4 @@ def require_scope(db, user_id: str, position_id: str, *, quality: bool = False):
 
 
 def audit(db, user_id: str, action: str, object_type: str, object_id: str, position_id: str):
-    db.execute(text("""
-        INSERT INTO app_private.audit_events(actor_user_id,action_type,object_type,object_id,position_id,outcome)
-        VALUES (:u,:a,:t,:id,:p,'SUCCESS')
-    """), {'u': user_id, 'a': action, 't': object_type, 'id': str(object_id), 'p': position_id})
+    audit_log.record(db, action, object_type, actor=user_id, object_id=str(object_id), position_id=position_id)

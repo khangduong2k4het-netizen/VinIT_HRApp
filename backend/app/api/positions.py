@@ -3,6 +3,7 @@ from typing import List, Optional
 from uuid import UUID
 from app.core.security import get_current_user
 from app.core.exceptions import NotFoundError
+from app.core.access import require_global
 from app.core.permissions import check_position_access, can_update_application_status
 from app.schemas.positions import (Position, PositionCreate, PositionUpdate, PositionWithStats, PositionStatus,
                                    PositionStatusEvent, JDVersionCreate, PositionOwnerChange, JDChangeRequest)
@@ -18,8 +19,8 @@ from pydantic import BaseModel, Field
 from urllib.parse import urlsplit
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
-import json
 from app.core.logging import get_logger
+from app.services import audit
 
 router = APIRouter()
 logger = get_logger(__name__)
@@ -90,7 +91,7 @@ def _active_family_name(db, job_family_id) -> str:
 
 
 @router.get("", response_model=List[PositionWithStats])
-async def list_positions(
+def list_positions(
     status_filter: Optional[PositionStatus] = Query(None, alias="status"),
     q: Optional[str] = Query(None, max_length=200, description="Search by position title or code"),
     owner_id: Optional[str] = Query(None, max_length=40, description="Owner user id, 'me', or 'none' (no owner)"),
@@ -202,12 +203,9 @@ async def import_jd_from_url(request: JDImportRequest, current_user: dict = Depe
     finally:
         audit_db = SessionLocal()
         try:
-            audit_db.execute(text("""
-                INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, outcome, metadata)
-                VALUES (:user_id, 'IMPORT_JD_FROM_URL', 'JD_IMPORT', :outcome, CAST(:metadata AS jsonb))
-            """), {"user_id": user_id, "outcome": outcome,
-                   "metadata": json.dumps({"host": host[:255], "extraction": source, "ai_used": ai_used,
-                                           "text_characters": chars})})
+            audit.record(audit_db, "IMPORT_JD_FROM_URL", "JD_IMPORT", actor=user_id, outcome=outcome,
+                         metadata={"host": host[:255], "extraction": source, "ai_used": ai_used,
+                                   "text_characters": chars})
             audit_db.commit()
         except Exception:
             audit_db.rollback()
@@ -217,7 +215,7 @@ async def import_jd_from_url(request: JDImportRequest, current_user: dict = Depe
 
 
 @router.post("", response_model=Position, status_code=status.HTTP_201_CREATED)
-async def create_position(
+def create_position(
     position_data: PositionCreate,
     current_user: dict = Depends(get_current_user)
 ):
@@ -341,12 +339,12 @@ async def create_position(
 
 
 @router.get("/{position_id}", response_model=PositionWithStats)
-async def get_position(
+def get_position(
     position_id: UUID,
     current_user: dict = Depends(get_current_user)
 ):
     """Get details for a position visible to the current user."""
-    await check_position_access(position_id, current_user)
+    check_position_access(position_id, current_user)
     db = SessionLocal()
     try:
         result = db.execute(text(_POSITION_WITH_STATS + " WHERE p.position_id = :id"),
@@ -359,12 +357,12 @@ async def get_position(
 
 
 @router.get("/{position_id}/workspace")
-async def get_position_workspace(
+def get_position_workspace(
     position_id: UUID,
     current_user: dict = Depends(get_current_user)
 ):
     """Workspace summary, workflow stepper and next action for one position."""
-    await check_position_access(position_id, current_user)
+    check_position_access(position_id, current_user)
     from app.api.dashboard import load_position_application_counts
 
     db = SessionLocal()
@@ -481,7 +479,7 @@ async def get_position_workspace(
 
 
 @router.patch("/{position_id}", response_model=Position)
-async def update_position(position_id: UUID, update: PositionUpdate, current_user: dict = Depends(get_current_user)):
+def update_position(position_id: UUID, update: PositionUpdate, current_user: dict = Depends(get_current_user)):
     """Update a position and record its status change in the same transaction."""
     user_id = current_user["user_id"]
     if not can_update_application_status(user_id, str(position_id)):
@@ -526,10 +524,8 @@ async def update_position(position_id: UUID, update: PositionUpdate, current_use
                 # F2.07: reopening restarts the retention period, so open
                 # retention cases of the previous closure must not proceed.
                 cancel_cases_of_reopened_positions(db, position_id=str(position_id), actor_user_id=user_id)
-        db.execute(text("""
-            INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, position_id, outcome, metadata)
-            VALUES (:user_id, 'UPDATE_POSITION', 'POSITION', :id, :id, 'SUCCESS', CAST(:metadata AS jsonb))
-        """), {"user_id": user_id, "id": str(position_id), "metadata": json.dumps({"fields": sorted(allowed)})})
+        audit.record(db, "UPDATE_POSITION", "POSITION", actor=user_id, object_id=str(position_id),
+                     position_id=str(position_id), metadata={"fields": sorted(allowed)})
         db.commit()
         return dict(updated)
     except Exception:
@@ -540,9 +536,9 @@ async def update_position(position_id: UUID, update: PositionUpdate, current_use
 
 
 @router.get("/{position_id}/status-events", response_model=List[PositionStatusEvent])
-async def list_position_status_events(position_id: UUID, current_user: dict = Depends(get_current_user)):
+def list_position_status_events(position_id: UUID, current_user: dict = Depends(get_current_user)):
     """Open/Paused/Closed history of a position, oldest first."""
-    await check_position_access(position_id, current_user)
+    check_position_access(position_id, current_user)
     db = SessionLocal()
     try:
         return [dict(row) for row in db.execute(text("""
@@ -557,9 +553,9 @@ async def list_position_status_events(position_id: UUID, current_user: dict = De
 
 
 @router.get("/{position_id}/jd-versions/{jd_version_id}")
-async def get_jd_version(position_id: UUID, jd_version_id: UUID, current_user: dict = Depends(get_current_user)):
+def get_jd_version(position_id: UUID, jd_version_id: UUID, current_user: dict = Depends(get_current_user)):
     """Read one immutable JD version (F-11)."""
-    await check_position_access(position_id, current_user)
+    check_position_access(position_id, current_user)
     db = SessionLocal()
     try:
         row = db.execute(text("""
@@ -574,9 +570,9 @@ async def get_jd_version(position_id: UUID, jd_version_id: UUID, current_user: d
 
 
 @router.get("/{position_id}/jd-versions")
-async def list_jd_versions(position_id: UUID, current_user: dict = Depends(get_current_user)):
+def list_jd_versions(position_id: UUID, current_user: dict = Depends(get_current_user)):
     """All immutable JD versions for users assigned to the position."""
-    await check_position_access(position_id, current_user)
+    check_position_access(position_id, current_user)
     db = SessionLocal()
     try:
         return [dict(row) for row in db.execute(text("""
@@ -588,9 +584,9 @@ async def list_jd_versions(position_id: UUID, current_user: dict = Depends(get_c
 
 
 @router.post("/{position_id}/jd-versions", status_code=status.HTTP_201_CREATED)
-async def create_jd_version(position_id: UUID, request: JDVersionCreate, current_user: dict = Depends(get_current_user)):
+def create_jd_version(position_id: UUID, request: JDVersionCreate, current_user: dict = Depends(get_current_user)):
     """Save an immutable version with optimistic concurrency and audit history."""
-    await check_position_access(position_id, current_user, required_roles=["HR_RECRUITER"])
+    check_position_access(position_id, current_user, required_roles=["HR_RECRUITER"])
     content = request.content_text.strip()
     if not content:
         raise HTTPException(status_code=400, detail="Nội dung JD không được để trống")
@@ -618,10 +614,8 @@ async def create_jd_version(position_id: UUID, request: JDVersionCreate, current
             VALUES (:position, :version, :content, :language, :user_id) RETURNING *
         """), {"position": position, "version": latest["version_number"] + 1, "content": content,
                 "language": request.language_code, "user_id": current_user["user_id"]}).mappings().one()
-        db.execute(text("""
-            INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, position_id, outcome)
-            VALUES (:user_id, 'CREATE_JD_VERSION', 'JD_VERSION', :id, :position, 'SUCCESS')
-        """), {"user_id": current_user["user_id"], "id": row["jd_version_id"], "position": position})
+        audit.record(db, "CREATE_JD_VERSION", "JD_VERSION", actor=current_user["user_id"],
+                     object_id=row["jd_version_id"], position_id=position)
         # Someone other than the owner (usually HR Lead) edited the JD: flag it for the owner.
         # The owner saving a new version resolves a pending change request.
         flag = position_owner.after_jd_version_saved(db, position, current_user["user_id"], str(row["jd_version_id"]),
@@ -635,22 +629,17 @@ async def create_jd_version(position_id: UUID, request: JDVersionCreate, current
         db.close()
 
 
-def _require_global(db, user_id: str) -> None:
-    if not position_owner.has_global_access(db, user_id):
-        raise HTTPException(status_code=403, detail="Chỉ HR Lead hoặc Admin được thực hiện thao tác này")
-
-
 def _position_exists(db, position_id: UUID) -> None:
     if not db.execute(text("SELECT 1 FROM app_private.positions WHERE position_id = :id"), {"id": str(position_id)}).first():
         raise NotFoundError("Position")
 
 
 @router.put("/{position_id}/owner")
-async def change_position_owner(position_id: UUID, body: PositionOwnerChange, current_user: dict = Depends(get_current_user)):
+def change_position_owner(position_id: UUID, body: PositionOwnerChange, current_user: dict = Depends(get_current_user)):
     """HR Lead / Admin hand the position to another HR Recruiter."""
     db = SessionLocal()
     try:
-        _require_global(db, current_user["user_id"])
+        require_global(db, current_user["user_id"])
         _position_exists(db, position_id)
         result = position_owner.change_owner(db, str(position_id), str(body.owner_user_id), current_user["user_id"],
                                              body.keep_previous)
@@ -664,14 +653,14 @@ async def change_position_owner(position_id: UUID, body: PositionOwnerChange, cu
 
 
 @router.post("/{position_id}/jd-flag/request")
-async def request_jd_change(position_id: UUID, body: JDChangeRequest, current_user: dict = Depends(get_current_user)):
+def request_jd_change(position_id: UUID, body: JDChangeRequest, current_user: dict = Depends(get_current_user)):
     """HR Lead / Admin ask the owner to change the JD; cleared when a new JD version is saved."""
     message = body.message.strip()
     if not message:
         raise HTTPException(status_code=400, detail="Vui lòng nhập nội dung yêu cầu")
     db = SessionLocal()
     try:
-        _require_global(db, current_user["user_id"])
+        require_global(db, current_user["user_id"])
         position_owner.request_change(db, str(position_id), current_user["user_id"], message)
         db.commit()
         return {"jd_flag": position_owner.CHANGE_REQUESTED}
@@ -683,9 +672,9 @@ async def request_jd_change(position_id: UUID, body: JDChangeRequest, current_us
 
 
 @router.post("/{position_id}/jd-flag/acknowledge")
-async def acknowledge_jd_flag(position_id: UUID, current_user: dict = Depends(get_current_user)):
+def acknowledge_jd_flag(position_id: UUID, current_user: dict = Depends(get_current_user)):
     """The owner has seen the JD HR Lead edited."""
-    await check_position_access(position_id, current_user)
+    check_position_access(position_id, current_user)
     db = SessionLocal()
     try:
         position_owner.acknowledge(db, str(position_id), current_user["user_id"])
@@ -699,11 +688,11 @@ async def acknowledge_jd_flag(position_id: UUID, current_user: dict = Depends(ge
 
 
 @router.delete("/{position_id}/jd-flag")
-async def remove_jd_flag(position_id: UUID, current_user: dict = Depends(get_current_user)):
+def remove_jd_flag(position_id: UUID, current_user: dict = Depends(get_current_user)):
     """HR Lead / Admin take the JD flag off."""
     db = SessionLocal()
     try:
-        _require_global(db, current_user["user_id"])
+        require_global(db, current_user["user_id"])
         position_owner.remove_flag(db, str(position_id), current_user["user_id"])
         db.commit()
         return {"jd_flag": None}

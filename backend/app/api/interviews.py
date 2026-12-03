@@ -11,7 +11,6 @@ Key design guarantees:
 """
 from __future__ import annotations
 
-import json
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Literal, Optional
@@ -32,6 +31,7 @@ from app.services.interview_calendar import (
     format_vn_slot,
     safe_ics_filename,
 )
+from app.services import audit
 
 router = APIRouter()
 
@@ -325,11 +325,8 @@ def _validate_eligible_panelists(db, position_id: str, panelist_ids: list[str]) 
 
 
 def _audit(db, user_id: str, action: str, session_id: str, position_id: str, metadata: dict) -> None:
-    db.execute(text("""
-        INSERT INTO app_private.audit_events
-            (actor_user_id, action_type, object_type, object_id, position_id, outcome, metadata)
-        VALUES (:u, :a, 'INTERVIEW_SESSION', :o, :p, 'SUCCESS', CAST(:m AS jsonb))
-    """), {"u": user_id, "a": action, "o": session_id, "p": position_id, "m": json.dumps(metadata)})
+    audit.record(db, action, "INTERVIEW_SESSION", actor=user_id, object_id=session_id, position_id=position_id,
+                 metadata=metadata)
 
 
 def _validate_slot_and_location(starts_at: datetime, ends_at: datetime, fmt: str, location_or_link: Optional[str]) -> None:

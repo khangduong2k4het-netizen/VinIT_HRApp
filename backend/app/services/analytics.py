@@ -28,6 +28,7 @@ from typing import Any, Optional
 
 from sqlalchemy import text
 
+from app.core.access import is_global
 from app.services.override_rules import REASON_CODES
 
 FUNNEL_STAGES = ("IN_REVIEW", "SHORTLIST", "INTERVIEW", "OFFERED", "ACCEPTED")
@@ -52,15 +53,8 @@ def resolve_range(date_from: Optional[str], date_to: Optional[str], today: Optio
     return start, end
 
 
-def has_global_scope(db, user_id: str) -> bool:
-    return bool(db.execute(text("""
-        SELECT 1 FROM app_private.user_role_assignments
-        WHERE user_id = :u AND revoked_at IS NULL AND role_code IN ('ADMIN', 'HR_LEAD') LIMIT 1
-    """), {"u": user_id}).first())
-
-
 def has_any_hr_scope(db, user_id: str) -> bool:
-    return has_global_scope(db, user_id) or bool(db.execute(text("""
+    return is_global(db, user_id) or bool(db.execute(text("""
         SELECT 1 FROM app_private.position_assignments
         WHERE user_id = :u AND revoked_at IS NULL AND position_role IN ('HR_RECRUITER', 'HR_LEAD') LIMIT 1
     """), {"u": user_id}).first())
@@ -86,7 +80,7 @@ def _rate(part: int, whole: int) -> Optional[float]:
 
 def operational_report(db, *, user_id: str, start: date, end: date,
                        position_id: Optional[str] = None, department_id: Optional[str] = None) -> dict[str, Any]:
-    params = {"user_id": user_id, "global_scope": has_global_scope(db, user_id), "position_id": position_id,
+    params = {"user_id": user_id, "global_scope": is_global(db, user_id), "position_id": position_id,
               "department_id": department_id, "start": start, "end_excl": end + timedelta(days=1)}
 
     def one(sql: str) -> dict:

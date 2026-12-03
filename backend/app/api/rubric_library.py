@@ -21,6 +21,7 @@ from app.schemas.rubric import (JobFamilyCreate, JobFamilyUpdate, TemplateCreate
                                 TemplateVersionCreate, TemplateVersionUpdate)
 from app.services.criteria_fairness import fairness_warnings
 from app.services.workflow_rules import template_publish_errors
+from app.services import audit
 
 router = APIRouter()
 
@@ -49,11 +50,7 @@ def _require(roles: set[str], allowed: set[str], message: str):
 
 
 def _audit(db, user_id, action: str, object_type: str, object_id, metadata: Optional[dict] = None):
-    db.execute(text("""
-        INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, outcome, metadata)
-        VALUES (:user_id, :action, :object_type, :object_id, 'SUCCESS', CAST(:metadata AS jsonb))
-    """), {"user_id": user_id, "action": action, "object_type": object_type, "object_id": str(object_id),
-            "metadata": json.dumps(metadata) if metadata is not None else None})
+    audit.record(db, action, object_type, actor=user_id, object_id=object_id, metadata=metadata)
 
 
 def _clean(value, limit: int, label: str, required: bool = False):
@@ -77,7 +74,7 @@ def _keywords(values) -> str:
 # ---------------- Job families ----------------
 
 @router.get("/families")
-async def list_families(include_inactive: bool = False, current_user: dict = Depends(get_current_user)):
+def list_families(include_inactive: bool = False, current_user: dict = Depends(get_current_user)):
     db = SessionLocal()
     try:
         _require(library_roles(db, current_user["user_id"]), LIBRARY_READERS, "Bạn không có quyền xem thư viện rubric")
@@ -93,7 +90,7 @@ async def list_families(include_inactive: bool = False, current_user: dict = Dep
 
 
 @router.post("/families", status_code=status.HTTP_201_CREATED)
-async def create_family(request: JobFamilyCreate, current_user: dict = Depends(get_current_user)):
+def create_family(request: JobFamilyCreate, current_user: dict = Depends(get_current_user)):
     db = SessionLocal()
     try:
         _require(library_roles(db, current_user["user_id"]), FAMILY_MANAGERS, "Chỉ Admin hoặc HR Lead quản lý nhóm ngành")
@@ -117,7 +114,7 @@ async def create_family(request: JobFamilyCreate, current_user: dict = Depends(g
 
 
 @router.patch("/families/{job_family_id}")
-async def update_family(job_family_id: UUID, request: JobFamilyUpdate, current_user: dict = Depends(get_current_user)):
+def update_family(job_family_id: UUID, request: JobFamilyUpdate, current_user: dict = Depends(get_current_user)):
     """Families are never hard-deleted; deactivate them instead. The code is immutable."""
     fields = request.model_dump(exclude_unset=True)
     values = {}
@@ -168,9 +165,9 @@ _TEMPLATE_SUMMARY = """
 
 
 @router.get("/templates")
-async def list_templates(job_family_id: Optional[UUID] = None, level_band: Optional[str] = Query(None, max_length=100),
-                         status_filter: Optional[str] = Query(None, alias="status", pattern="^(PUBLISHED|DRAFT_ONLY|ALL)$"),
-                         q: Optional[str] = Query(None, max_length=200), current_user: dict = Depends(get_current_user)):
+def list_templates(job_family_id: Optional[UUID] = None, level_band: Optional[str] = Query(None, max_length=100),
+                   status_filter: Optional[str] = Query(None, alias="status", pattern="^(PUBLISHED|DRAFT_ONLY|ALL)$"),
+                   q: Optional[str] = Query(None, max_length=200), current_user: dict = Depends(get_current_user)):
     search = (q or "").strip()
     pattern = "%" + search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%" if search else None
     db = SessionLocal()
@@ -193,7 +190,7 @@ async def list_templates(job_family_id: Optional[UUID] = None, level_band: Optio
 
 
 @router.post("/templates", status_code=status.HTTP_201_CREATED)
-async def create_template(request: TemplateCreate, current_user: dict = Depends(get_current_user)):
+def create_template(request: TemplateCreate, current_user: dict = Depends(get_current_user)):
     """Create a template with an empty version 1 draft."""
     user_id = current_user["user_id"]
     db = SessionLocal()
@@ -225,7 +222,7 @@ async def create_template(request: TemplateCreate, current_user: dict = Depends(
 
 
 @router.post("/templates/from-criteria", status_code=status.HTTP_201_CREATED)
-async def create_template_from_criteria(request: TemplateFromCriteria, current_user: dict = Depends(get_current_user)):
+def create_template_from_criteria(request: TemplateFromCriteria, current_user: dict = Depends(get_current_user)):
     """Save a position's APPROVED criteria as a template DRAFT (a new template, or the next draft of one).
 
     Only human-approved criteria go into the library, and the result is a draft: an HR Lead still reviews
@@ -329,7 +326,7 @@ async def create_template_from_criteria(request: TemplateFromCriteria, current_u
 
 
 @router.get("/templates/{template_id}")
-async def get_template(template_id: UUID, current_user: dict = Depends(get_current_user)):
+def get_template(template_id: UUID, current_user: dict = Depends(get_current_user)):
     db = SessionLocal()
     try:
         _require(library_roles(db, current_user["user_id"]), LIBRARY_READERS, "Bạn không có quyền xem thư viện rubric")
@@ -362,8 +359,8 @@ def _copy_items(db, source_version_id, target_version_id):
 
 
 @router.post("/templates/{template_id}/versions", status_code=status.HTTP_201_CREATED)
-async def create_template_version(template_id: UUID, request: TemplateVersionCreate,
-                                  current_user: dict = Depends(get_current_user)):
+def create_template_version(template_id: UUID, request: TemplateVersionCreate,
+                            current_user: dict = Depends(get_current_user)):
     """New draft copied from a source version (default: the published one, else the latest)."""
     user_id = current_user["user_id"]
     db = SessionLocal()
@@ -456,7 +453,7 @@ def _lock_draft(db, version_id, user_id: str) -> dict:
 
 
 @router.get("/template-versions/{version_id}")
-async def get_template_version(version_id: UUID, current_user: dict = Depends(get_current_user)):
+def get_template_version(version_id: UUID, current_user: dict = Depends(get_current_user)):
     db = SessionLocal()
     try:
         _require(library_roles(db, current_user["user_id"]), LIBRARY_READERS, "Bạn không có quyền xem thư viện rubric")
@@ -466,8 +463,8 @@ async def get_template_version(version_id: UUID, current_user: dict = Depends(ge
 
 
 @router.patch("/template-versions/{version_id}")
-async def update_template_version(version_id: UUID, request: TemplateVersionUpdate,
-                                  current_user: dict = Depends(get_current_user)):
+def update_template_version(version_id: UUID, request: TemplateVersionUpdate,
+                            current_user: dict = Depends(get_current_user)):
     fields = request.model_dump(exclude_unset=True)
     values = {}
     if fields.get("mandatory_weight_total") is not None:
@@ -496,7 +493,7 @@ async def update_template_version(version_id: UUID, request: TemplateVersionUpda
 
 
 @router.post("/template-versions/{version_id}/items", status_code=status.HTTP_201_CREATED)
-async def add_template_item(version_id: UUID, request: TemplateItemCreate, current_user: dict = Depends(get_current_user)):
+def add_template_item(version_id: UUID, request: TemplateItemCreate, current_user: dict = Depends(get_current_user)):
     db = SessionLocal()
     try:
         _lock_draft(db, version_id, current_user["user_id"])
@@ -534,7 +531,7 @@ def _item_version(db, item_id) -> str:
 
 
 @router.patch("/template-items/{item_id}")
-async def update_template_item(item_id: UUID, request: TemplateItemUpdate, current_user: dict = Depends(get_current_user)):
+def update_template_item(item_id: UUID, request: TemplateItemUpdate, current_user: dict = Depends(get_current_user)):
     fields = request.model_dump(exclude_unset=True)
     values: dict = {}
     if fields.get("name") is not None:
@@ -576,7 +573,7 @@ async def update_template_item(item_id: UUID, request: TemplateItemUpdate, curre
 
 
 @router.delete("/template-items/{item_id}")
-async def delete_template_item(item_id: UUID, current_user: dict = Depends(get_current_user)):
+def delete_template_item(item_id: UUID, current_user: dict = Depends(get_current_user)):
     db = SessionLocal()
     try:
         version_id = _item_version(db, item_id)
@@ -592,8 +589,8 @@ async def delete_template_item(item_id: UUID, current_user: dict = Depends(get_c
 
 
 @router.post("/template-versions/{version_id}/publish")
-async def publish_template_version(version_id: UUID, request: TemplateReviewRequest,
-                                   current_user: dict = Depends(get_current_user)):
+def publish_template_version(version_id: UUID, request: TemplateReviewRequest,
+                             current_user: dict = Depends(get_current_user)):
     """HR Lead publishes a draft; the previously published version is archived atomically."""
     user_id = current_user["user_id"]
     db = SessionLocal()
@@ -645,8 +642,8 @@ async def publish_template_version(version_id: UUID, request: TemplateReviewRequ
 
 
 @router.post("/template-versions/{version_id}/archive")
-async def archive_template_version(version_id: UUID, request: TemplateReviewRequest,
-                                   current_user: dict = Depends(get_current_user)):
+def archive_template_version(version_id: UUID, request: TemplateReviewRequest,
+                             current_user: dict = Depends(get_current_user)):
     """HR Lead retires a published version or discards a draft. Criteria cloned earlier are unaffected."""
     user_id = current_user["user_id"]
     db = SessionLocal()

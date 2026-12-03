@@ -1,5 +1,4 @@
 """Provisioning across Auth and PostgreSQL; never log credentials or request bodies."""
-import json
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
@@ -9,6 +8,7 @@ from app.core.config import settings
 from app.core.logging import get_logger
 from app.db.supabase import get_supabase_client
 from app.services import local_auth
+from app.services import audit
 
 logger = get_logger(__name__)
 
@@ -26,13 +26,10 @@ def _insert_profile_and_roles(db, *, user_id: str, display_name: str, roles: lis
             INSERT INTO app_private.user_role_assignments (user_id, role_code, granted_by)
             VALUES (:user_id, :role, :actor)
         """), {"user_id": user_id, "role": role, "actor": actor_id})
-    db.execute(text("""
-        INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, outcome, metadata)
-        VALUES (:actor, :action, 'USER', :user_id, :status, CAST(:metadata AS jsonb))
-    """), {"actor": actor_id or user_id, "status": account_status,
-            "action": "BOOTSTRAP_ADMIN" if bootstrap else "REGISTER_ACCOUNT" if self_registered else "CREATE_USER",
-            "user_id": user_id, "metadata": json.dumps({"roles": sorted(roles), "must_change_password": not bootstrap and not self_registered,
-                                                        "auth_backend": settings.AUTH_BACKEND})})
+    audit.record(db, "BOOTSTRAP_ADMIN" if bootstrap else "REGISTER_ACCOUNT" if self_registered else "CREATE_USER",
+                 "USER", actor=actor_id or user_id, object_id=user_id, outcome=account_status,
+                 metadata={"roles": sorted(roles), "must_change_password": not bootstrap and not self_registered,
+                           "auth_backend": settings.AUTH_BACKEND})
 
 
 def _provision_local_user(db, *, email: str, password: str, display_name: str,
@@ -171,8 +168,5 @@ def reset_user_password(db, *, target_user_id: str, new_password: str, actor_id:
             tokens_valid_after = clock_timestamp(), updated_at = NOW()
         WHERE user_id = :id
     """), {"id": target_user_id})
-    db.execute(text("""
-        INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, outcome)
-        VALUES (:actor, 'RESET_USER_PASSWORD', 'USER', :target, 'SUCCESS')
-    """), {"actor": actor_id, "target": target_user_id})
+    audit.record(db, "RESET_USER_PASSWORD", "USER", actor=actor_id, object_id=target_user_id)
     db.commit()

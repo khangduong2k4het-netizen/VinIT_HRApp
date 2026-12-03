@@ -11,13 +11,13 @@ HR upload) cannot both start a job on the same position.
 """
 from __future__ import annotations
 
-import json
 
 from sqlalchemy import text
 
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.db.database import SessionLocal
+from app.services import audit
 
 logger = get_logger(__name__)
 
@@ -97,10 +97,8 @@ def _dispatch_position(position_id: str) -> int:
                     size_bytes, validation_result, application_id) VALUES (:b, :fn, :m, :m, :s, 'ACCEPTED', :a)"""),
                        {"b": batch_id, "fn": doc["original_filename"], "m": doc["mime_type"], "s": doc["size_bytes"],
                         "a": doc["application_id"]})
-        db.execute(text("""INSERT INTO app_private.audit_events(action_type, object_type, object_id, position_id, outcome, metadata)
-            VALUES ('QUEUE_HELD_PUBLIC_CVS', 'CV_BATCH', :b, :p, 'SUCCESS', CAST(:m AS jsonb))"""),
-                   {"b": batch_id, "p": position_id,
-                    "m": json.dumps({"operation_id": str(operation_id), "cv_count": len(docs)})})
+        audit.record(db, "QUEUE_HELD_PUBLIC_CVS", "CV_BATCH", object_id=batch_id, position_id=position_id,
+                     metadata={"operation_id": str(operation_id), "cv_count": len(docs)})
         db.commit()
         return len(docs)
     except Exception:

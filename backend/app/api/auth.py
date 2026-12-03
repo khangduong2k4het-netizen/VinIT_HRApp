@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import threading
 import time
 
 import jwt
@@ -20,6 +21,7 @@ from app.schemas.accounts import (BootstrapRequest, ForgotPasswordRequest, Passw
 from app.services import local_auth, password_reset
 from app.services.mailer import MailError, email_enabled, send_email
 from app.services.accounts import provision_user
+from app.services import audit
 
 router = APIRouter()
 logger = get_logger(__name__)
@@ -237,11 +239,8 @@ def change_own_password(request: PasswordChange, current_user: dict = Depends(ge
             UPDATE app_private.user_profiles SET must_change_password = FALSE,
                 tokens_valid_after = clock_timestamp(), updated_at = NOW() WHERE user_id = :id
         """), {"id": current_user["user_id"]})
-        db.execute(text("""
-            INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, outcome)
-            VALUES (:id, :action, 'USER', :id, 'SUCCESS')
-        """), {"id": current_user["user_id"],
-              "action": "CHANGE_TEMPORARY_PASSWORD" if was_forced_change else "CHANGE_OWN_PASSWORD"})
+        audit.record(db, "CHANGE_TEMPORARY_PASSWORD" if was_forced_change else "CHANGE_OWN_PASSWORD", "USER",
+                     actor=current_user["user_id"], object_id=current_user["user_id"])
         db.commit()
         return {"changed": True}
     except HTTPException:
@@ -280,6 +279,7 @@ def _change_supabase_password(current_user: dict, old_password: str, new_passwor
 GENERIC_REGISTER = "Đã gửi đăng ký. Hãy mở liên kết xác minh trong email, sau đó chờ Admin duyệt."
 _public_hits: dict[str, deque] = defaultdict(deque)
 _last_public_prune = 0.0
+_public_hits_lock = threading.Lock()  # endpoints run in the threadpool
 
 
 def _limit_public_calls(request: Request) -> None:
@@ -290,17 +290,18 @@ def _limit_public_calls(request: Request) -> None:
     from app.api.public_intake import client_address
     now = time.time()
     global _last_public_prune
-    if len(_public_hits) > 2000 and now - _last_public_prune >= 60:
-        _last_public_prune = now
-        stale = [key for key, q in list(_public_hits.items()) if not q or q[-1] < now - 3600]
-        for key in stale:
-            _public_hits.pop(key, None)
-    hits = _public_hits[client_address(request)]
-    while hits and hits[0] < now - 3600:
-        hits.popleft()
-    if len(hits) >= cap:
-        raise HTTPException(status_code=429, detail="Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau.")
-    hits.append(now)
+    with _public_hits_lock:
+        if len(_public_hits) > 2000 and now - _last_public_prune >= 60:
+            _last_public_prune = now
+            stale = [key for key, q in list(_public_hits.items()) if not q or q[-1] < now - 3600]
+            for key in stale:
+                _public_hits.pop(key, None)
+        hits = _public_hits[client_address(request)]
+        while hits and hits[0] < now - 3600:
+            hits.popleft()
+        if len(hits) >= cap:
+            raise HTTPException(status_code=429, detail="Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau.")
+        hits.append(now)
 
 GENERIC_FORGOT = "Nếu email thuộc một tài khoản đang hoạt động, hướng dẫn đặt lại mật khẩu đã được gửi."
 
@@ -373,10 +374,7 @@ def verify_email(request: VerifyEmailRequest):
             UPDATE app_private.user_profiles SET email_verified_at = COALESCE(email_verified_at, NOW()), updated_at = NOW()
             WHERE user_id = :id
         """), {"id": user_id})
-        db.execute(text("""
-            INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, outcome)
-            VALUES (:id, 'VERIFY_EMAIL', 'USER', :id, 'SUCCESS')
-        """), {"id": user_id})
+        audit.record(db, "VERIFY_EMAIL", "USER", actor=user_id, object_id=user_id)
         db.commit()
         return {"verified": True}
     finally:
@@ -423,10 +421,8 @@ def request_password_reset(body: PasswordResetRequestInput, http_request: Reques
                     INSERT INTO app_private.password_reset_requests (user_id, email, reason, requested_ip_hash, full_name, unit)
                     VALUES (:id, :email, :reason, :ip, :name, :unit) RETURNING request_id
                 """), {**values, "id": user_id}).scalar_one()
-                db.execute(text("""
-                    INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, outcome, metadata)
-                    VALUES (:id, 'REQUEST_PASSWORD_RESET_APPROVAL', 'USER', :id, 'PENDING', CAST(:m AS jsonb))
-                """), {"id": user_id, "m": '{"request_id": "%s"}' % request_id})
+                audit.record(db, "REQUEST_PASSWORD_RESET_APPROVAL", "USER", actor=user_id, object_id=user_id,
+                             outcome="PENDING", metadata={"request_id": str(request_id)})
         else:
             same_email = db.execute(text("""SELECT 1 FROM app_private.password_reset_requests WHERE kind = 'UNMATCHED'
                 AND status = 'PENDING' AND lower(email) = :email AND requested_at > NOW() - INTERVAL '1 day'"""),
@@ -440,10 +436,8 @@ def request_password_reset(body: PasswordResetRequestInput, http_request: Reques
                     INSERT INTO app_private.password_reset_requests (user_id, kind, email, reason, requested_ip_hash, full_name, unit)
                     VALUES (NULL, 'UNMATCHED', :email, :reason, :ip, :name, :unit) RETURNING request_id
                 """), values).scalar_one()
-                db.execute(text("""
-                    INSERT INTO app_private.audit_events (action_type, object_type, object_id, outcome)
-                    VALUES ('REQUEST_PASSWORD_RESET_UNMATCHED', 'PASSWORD_RESET_REQUEST', :id, 'PENDING')
-                """), {"id": request_id})
+                audit.record(db, "REQUEST_PASSWORD_RESET_UNMATCHED", "PASSWORD_RESET_REQUEST", object_id=request_id,
+                             outcome="PENDING")
         db.commit()
     except Exception:
         db.rollback()
@@ -476,10 +470,7 @@ def forgot_password(request: ForgotPasswordRequest, http_request: Request):
         if token is None:
             db.rollback()
             return result
-        db.execute(text("""
-            INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, outcome)
-            VALUES (:id, 'REQUEST_PASSWORD_RESET', 'USER', :id, 'SUCCESS')
-        """), {"id": user_id})
+        audit.record(db, "REQUEST_PASSWORD_RESET", "USER", actor=user_id, object_id=user_id)
         db.commit()
         link = f"{settings.APP_PUBLIC_URL.rstrip('/')}/reset-password?token={token}"
         sent = False
@@ -531,10 +522,7 @@ def reset_password(request: ResetPasswordRequest):
             UPDATE app_private.user_profiles SET must_change_password = FALSE,
                 tokens_valid_after = clock_timestamp(), updated_at = NOW() WHERE user_id = :id
         """), {"id": user_id})
-        db.execute(text("""
-            INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, outcome)
-            VALUES (:id, 'RESET_PASSWORD_BY_TOKEN', 'USER', :id, 'SUCCESS')
-        """), {"id": user_id})
+        audit.record(db, "RESET_PASSWORD_BY_TOKEN", "USER", actor=user_id, object_id=user_id)
         db.commit()
         return {"changed": True}
     finally:

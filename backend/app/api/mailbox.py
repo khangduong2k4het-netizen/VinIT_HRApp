@@ -9,7 +9,6 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
-import json
 import secrets
 import time
 from typing import Literal, Optional
@@ -21,12 +20,14 @@ from fastapi.responses import RedirectResponse, Response
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import text
 
+from app.core.access import is_global
 from app.core.config import settings
 from app.core.permissions import check_position_access, require_admin_role
 from app.core.security import get_current_user
 from app.db.database import SessionLocal
 from app.services import gmail_client as gmail
 from app.services import mail_intake
+from app.services import audit
 
 router = APIRouter()
 HR_ROLES = ("ADMIN", "HR_LEAD", "HR_RECRUITER")
@@ -69,10 +70,7 @@ def _is_admin(db, user_id: str) -> bool:
 
 def _has_global(db, user_id: str) -> bool:
     """HR Lead and Admin see every message; a recruiter only mail tied to their own positions."""
-    return db.execute(text("""SELECT 1 FROM app_private.user_role_assignments r
-        JOIN app_private.user_profiles p ON p.user_id = r.user_id
-        WHERE r.user_id = :u AND r.revoked_at IS NULL AND r.role_code IN ('ADMIN', 'HR_LEAD') AND p.account_status = 'ACTIVE'
-        LIMIT 1"""), {"u": user_id}).first() is not None
+    return is_global(db, user_id, active_only=True)
 
 
 _OWN_POSITIONS = """SELECT pa.position_id FROM app_private.position_assignments pa
@@ -100,9 +98,7 @@ def _require_hr_db(db, user_id: str) -> None:
 
 
 def _audit(db, user_id: Optional[str], action: str, object_id: Optional[str], metadata: dict, position_id: Optional[str] = None) -> None:
-    db.execute(text("""INSERT INTO app_private.audit_events(actor_user_id, action_type, object_type, object_id, position_id, outcome, metadata)
-        VALUES (:u, :a, 'MAILBOX', :o, :p, 'SUCCESS', CAST(:m AS jsonb))"""),
-               {"u": user_id, "a": action, "o": object_id, "p": position_id, "m": json.dumps(metadata)})
+    audit.record(db, action, "MAILBOX", actor=user_id, object_id=object_id, position_id=position_id, metadata=metadata)
 
 
 def intake_address(account_email: Optional[str], position_code: str) -> Optional[str]:
@@ -149,7 +145,7 @@ def _encryption_ready() -> bool:
 
 
 @router.post("/gmail/connect")
-async def gmail_connect(current_user: dict = Depends(require_admin_role)):
+def gmail_connect(current_user: dict = Depends(require_admin_role)):
     """Google sign-in link for the Admin to connect the recruiting Gmail account."""
     if not gmail.configured():
         raise HTTPException(status_code=409, detail="Chưa bật GMAIL_INTAKE_ENABLED hoặc thiếu GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET")
@@ -329,7 +325,7 @@ def _triage_message(db, message_id: str) -> dict:
 @router.post("/messages/{message_id}/assign")
 async def assign(message_id: UUID, body: AssignInput, current_user: dict = Depends(get_current_user)):
     """HR picks the position for a CV HRA could not place; the application is created like any email CV."""
-    await check_position_access(body.position_id, current_user, required_roles=["HR_RECRUITER"])
+    check_position_access(body.position_id, current_user, required_roles=["HR_RECRUITER"])
 
     def run():
         db = SessionLocal()

@@ -80,7 +80,7 @@ def create_app() -> FastAPI:
         }
 
     @app.get("/health/ready", tags=["Health Check"])
-    async def readiness_check():
+    def readiness_check():
         """Readiness probe - verifies database connectivity."""
         from sqlalchemy import text
         from app.db.database import SessionLocal

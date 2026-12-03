@@ -21,6 +21,7 @@ from sqlalchemy import text
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.db.database import SessionLocal
+from app.services import audit
 
 router = APIRouter()
 logger = get_logger(__name__)
@@ -270,8 +271,7 @@ def delete_account(request: Request, response: Response):
     db = SessionLocal()
     try:
         db.execute(text("DELETE FROM app_private.candidate_accounts WHERE account_id = :a"), {"a": account["account_id"]})
-        db.execute(text("""INSERT INTO app_private.audit_events(action_type, object_type, object_id, outcome)
-            VALUES ('DELETE_CANDIDATE_ACCOUNT', 'CANDIDATE_ACCOUNT', :a, 'SUCCESS')"""), {"a": account["account_id"]})
+        audit.record(db, "DELETE_CANDIDATE_ACCOUNT", "CANDIDATE_ACCOUNT", object_id=account["account_id"])
         db.commit()
     finally:
         db.close()
