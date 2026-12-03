@@ -14,8 +14,10 @@ import KeyIcon from '@mui/icons-material/Key';
 import LogoutIcon from '@mui/icons-material/Logout';
 import NotificationsNoneOutlinedIcon from '@mui/icons-material/NotificationsNoneOutlined';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
+import SearchIcon from '@mui/icons-material/Search';
 import { usePathname, useRouter } from 'next/navigation';
 import { DRAWER_WIDTH } from './Sidebar';
+import CommandPalette from './CommandPalette';
 import { clearNavMemory } from '@/lib/navMemory';
 import { retentionApi } from '@/lib/api';
 
@@ -27,10 +29,14 @@ const ROUTE_TITLES: [string, string][] = [
   ['/dashboard', 'Tổng quan công việc'],
   ['/positions', 'Vị trí tuyển dụng'],
   ['/shortlist', 'Shortlist & phản hồi'],
+  ['/interviews', 'Lịch phỏng vấn'],
   ['/rubric-library', 'Thư viện rubric'],
   ['/talent-pool', 'Talent Pool'],
+  ['/mail-triage', 'Hộp thư CV'],
+  ['/email-templates', 'Mẫu thư ứng viên'],
   ['/quality', 'Kiểm định chất lượng'],
   ['/retention', 'Lưu trữ & xóa dữ liệu'],
+  ['/admin/mailbox', 'Kết nối hộp thư'],
   ['/admin/users', 'Quản lý tài khoản'],
   ['/admin/departments', 'Quản lý phòng ban'],
   ['/admin/audit', 'Nhật ký audit'],
@@ -42,6 +48,8 @@ interface HeaderProps {
   profile?: { display_name?: string; email?: string } | null;
   drawerWidth?: number;
   isHr?: boolean;
+  isAdmin?: boolean;
+  isLead?: boolean;
 }
 
 type RetentionReminder = {
@@ -53,13 +61,27 @@ type RetentionReminder = {
   days_until_due: number | null;
 };
 
-export default function Header({ onOpenMenu, profile, drawerWidth = DRAWER_WIDTH, isHr = false }: HeaderProps) {
+export default function Header({ onOpenMenu, profile, drawerWidth = DRAWER_WIDTH, isHr = false, isAdmin = false, isLead = false }: HeaderProps) {
   const { t } = useI18n();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [bellAnchor, setBellAnchor] = useState<HTMLElement | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [reminders, setReminders] = useState<RetentionReminder[]>([]);
   const router = useRouter();
   const pathname = usePathname();
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        // Avoid stacking the palette over an open scorecard, confirm, or email dialog.
+        if (!paletteOpen && document.querySelector('[role="dialog"], .MuiModal-root')) return;
+        e.preventDefault();
+        setPaletteOpen(prev => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [paletteOpen]);
 
   useEffect(() => {
     if (!isHr) return;
@@ -135,6 +157,49 @@ export default function Header({ onOpenMenu, profile, drawerWidth = DRAWER_WIDTH
             {t(sectionLabel)}
           </Typography>
         </Box>
+
+        {/* Quick command palette trigger */}
+        <Tooltip title={t('Tìm nhanh (Ctrl+K)')}>
+          <Button
+            onClick={() => setPaletteOpen(true)}
+            aria-label={t('Tìm nhanh')}
+            size="small"
+            startIcon={<SearchIcon sx={{ fontSize: 16, color: '#64748B' }} />}
+            sx={{
+              color: '#475569',
+              bgcolor: '#F8FAFC',
+              border: '1px solid #E5EAF0',
+              borderRadius: '8px',
+              px: { xs: 1, sm: 1.5 },
+              minWidth: { xs: 36, sm: 160 },
+              height: 34,
+              justifyContent: 'space-between',
+              fontWeight: 500,
+              fontSize: 12.5,
+              '&:hover': { bgcolor: '#F1F5F9', borderColor: '#CBD5E1' },
+            }}
+          >
+            <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' }, mr: 1.5 }}>
+              {t('Tìm nhanh...')}
+            </Box>
+            <Box
+              component="kbd"
+              sx={{
+                display: { xs: 'none', md: 'inline-block' },
+                px: 0.6,
+                py: 0.1,
+                fontSize: 10.5,
+                fontFamily: 'inherit',
+                borderRadius: '4px',
+                bgcolor: '#FFFFFF',
+                border: '1px solid #CBD5E1',
+                color: '#64748B',
+              }}
+            >
+              Ctrl+K
+            </Box>
+          </Button>
+        </Tooltip>
 
         {/* Retention reminders bell (HR only) */}
         {isHr && (
@@ -293,6 +358,13 @@ export default function Header({ onOpenMenu, profile, drawerWidth = DRAWER_WIDTH
           {t('Đăng xuất')}
         </MenuItem>
       </Menu>
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        isAdmin={isAdmin}
+        isHr={isHr}
+        isLead={isLead}
+      />
     </AppBar>
   );
 }

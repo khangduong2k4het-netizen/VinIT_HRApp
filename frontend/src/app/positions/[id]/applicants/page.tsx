@@ -30,9 +30,9 @@ import {
   IconButton,
   Tooltip,
   Stack,
-  Link as MuiLink,
   TextField,
   Snackbar,
+  Skeleton,
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
 import RefreshIcon from '@mui/icons-material/Refresh';
@@ -137,30 +137,9 @@ export default function ApplicantsRankingPage() {
   const [shareDueDate, setShareDueDate] = useState('');
   const [shareSubmitting, setShareSubmitting] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
-  // F2.09: 2–4 assessed candidates for side-by-side comparison, and export.
-  const [compareIds, setCompareIds] = useState<string[]>([]);
+  // Unified row selection feeds compare, batch email, export, and shortlist sharing from one checkbox.
   const [exportOpen, setExportOpen] = useState(false);
   const [batchEmailOpen, setBatchEmailOpen] = useState(false);
-  const toggleCompare = (appId: string) => {
-    setCompareIds(prev => prev.includes(appId) ? prev.filter(id => id !== appId)
-      : prev.length >= 4 ? prev : [...prev, appId]);
-  };
-  const compareCheckbox = (item: RankingItem) => {
-    const assessed = item.matching_status !== 'NOT_ASSESSED';
-    const checked = compareIds.includes(item.application_id);
-    return (
-      <Tooltip title={!assessed ? t("Hồ sơ chưa được đánh giá nên chưa so sánh được")
-        : !checked && compareIds.length >= 4 ? t("Chỉ so sánh tối đa 4 hồ sơ") : t("Chọn để so sánh song song")}>
-        <span>
-          <FormControlLabel sx={{ mt: 0.25, '& .MuiFormControlLabel-label': { fontSize: 12 } }}
-            control={<Checkbox size="small" checked={checked} disabled={!assessed || (!checked && compareIds.length >= 4)}
-              onChange={() => toggleCompare(item.application_id)}
-              inputProps={{ 'aria-label': t("So sánh {0}", item.candidate_name || t("ứng viên")) }} />}
-            label={t("So sánh")} />
-        </span>
-      </Tooltip>
-    );
-  };
 
   const toggleExpanded = (appId: string) => {
     setExpandedIds(prev => {
@@ -322,8 +301,8 @@ export default function ApplicantsRankingPage() {
   };
 
   const handleSelectAllVisible = () => {
-    const visibleIds = filteredItems.filter(i => i.is_shortlisted).map(i => i.application_id);
-    const allSelected = visibleIds.every(id => selectedIds.has(id));
+    const visibleIds = filteredItems.map(i => i.application_id);
+    const allSelected = visibleIds.length > 0 && visibleIds.every(id => selectedIds.has(id));
     setSelectedIds(prev => {
       const next = new Set(prev);
       if (allSelected) visibleIds.forEach(id => next.delete(id));
@@ -332,10 +311,17 @@ export default function ApplicantsRankingPage() {
     });
   };
 
+  const queueCounts = applicantQueueCounts(rankingItems);
+  const filteredItems = filterAndSortApplicantItems(rankingItems, queue, searchQuery, sort);
+  // Restrict row selection actions strictly to currently visible rows so filters never submit hidden items.
+  const selectedItems = filteredItems.filter(i => selectedIds.has(i.application_id));
+  const selectedShortlistedIds = selectedItems.filter(i => i.is_shortlisted).map(i => i.application_id);
+  const selectedAssessedIds = selectedItems.filter(i => i.matching_status !== 'NOT_ASSESSED').map(i => i.application_id);
+
   const handleOpenShare = () => {
-    // Preserve an explicit selection; otherwise pre-select visible shortlist items.
-    if (selectedIds.size === 0) {
-      const shortlisted = rankingItems.filter(i => i.is_shortlisted).map(i => i.application_id);
+    // Pre-select visible shortlisted items only when no shortlisted item is selected yet.
+    if (selectedShortlistedIds.length === 0) {
+      const shortlisted = filteredItems.filter(i => i.is_shortlisted).map(i => i.application_id);
       setSelectedIds(new Set(shortlisted));
     }
     setShareError(null);
@@ -344,13 +330,13 @@ export default function ApplicantsRankingPage() {
   };
 
   const handleShareSubmit = async () => {
-    if (!shareRecipient || selectedIds.size === 0) return;
+    if (!shareRecipient || selectedShortlistedIds.length === 0) return;
     try {
       setShareSubmitting(true); setShareError(null);
       await shortlistApi.create({
         position_id: positionId,
         shared_with_user_id: shareRecipient.user_id,
-        application_ids: Array.from(selectedIds),
+        application_ids: selectedShortlistedIds,
         note: '',
         allow_cv_view: shareAllowCv,
         // End of the chosen day in the reviewer's local time.
@@ -383,9 +369,6 @@ export default function ApplicantsRankingPage() {
       setError(err.response?.data?.detail || t("Không thể cập nhật trạng thái"));
     }
   };
-
-  const queueCounts = applicantQueueCounts(rankingItems);
-  const filteredItems = filterAndSortApplicantItems(rankingItems, queue, searchQuery, sort);
 
   const storeNavigationContext = () => {
     storeApplicantNavigation({
@@ -422,8 +405,13 @@ export default function ApplicantsRankingPage() {
 
   if (loading) {
     return (
-      <Box sx={{ display: 'flex', justifyContent: 'center', mt: 10 }}>
-        <CircularProgress color="secondary" />
+      <Box aria-label={t("Đang tải dữ liệu")}>
+        <Skeleton variant="rounded" height={68} sx={{ mb: 3 }} />
+        <Stack direction="row" spacing={2} sx={{ mb: 3 }}>
+          {[0, 1, 2].map(n => <Skeleton key={n} variant="rounded" height={78} sx={{ flex: 1 }} />)}
+        </Stack>
+        <Skeleton variant="rounded" height={48} sx={{ mb: 2 }} />
+        <Skeleton variant="rounded" height={320} />
       </Box>
     );
   }
@@ -449,6 +437,18 @@ export default function ApplicantsRankingPage() {
         description={t("Xếp hạng sàng lọc theo phiên bản tiêu chí mới nhất đã duyệt; số thứ hạng là tại lần chạy gần nhất.")}
         actions={
           <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
+            {filteredItems.length > 0 && (
+              <Button
+                component={Link}
+                href={`/positions/${positionId}/applicants/${filteredItems[0].application_id}`}
+                onClick={storeNavigationContext}
+                variant="outlined"
+                size="small"
+                startIcon={<VisibilityIcon />}
+              >
+                {t("Bắt đầu rà soát")}
+              </Button>
+            )}
             <Button variant="outlined" size="small" startIcon={<ShareIcon />} onClick={handleOpenShare}>{t("Chia sẻ Shortlist")}</Button>
             <ActionOverflowMenu
               label={t('Thao tác khác')}
@@ -560,29 +560,44 @@ export default function ApplicantsRankingPage() {
       </Box>
 
       {selectedIds.size > 0 && (
-        <Box sx={{ position: 'sticky', top: { xs: 72, md: 76 }, zIndex: 4, mb: 3, p: 1.5, border: '1px solid #B9CBE2', borderRadius: 2, backgroundColor: '#EFF8FF', display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
-          <Typography variant="body2" fontWeight={700}>{t("Đã chọn {0} hồ sơ shortlist", selectedIds.size)}</Typography>
+        <Box sx={{ position: 'sticky', top: { xs: 72, md: 76 }, zIndex: 4, mb: 3, p: 1.5, border: '1px solid #B9CBE2', borderRadius: 2, backgroundColor: '#EFF8FF', display: 'flex', alignItems: 'center', gap: 1.25, flexWrap: 'wrap' }}>
+          <Typography variant="body2" fontWeight={700}>{t("Đã chọn {0} hồ sơ", selectedIds.size)}</Typography>
           <Box sx={{ flex: 1 }} />
           <Button size="small" onClick={() => setSelectedIds(new Set())}>{t("Bỏ chọn")}</Button>
+          <Tooltip title={selectedAssessedIds.length < 2 || selectedAssessedIds.length > 4 ? t("Chọn 2–4 hồ sơ đã đánh giá để so sánh") : t("So sánh song song")}>
+            <span>
+              <Button
+                size="small"
+                variant="outlined"
+                startIcon={<CompareArrowsIcon />}
+                disabled={selectedAssessedIds.length < 2 || selectedAssessedIds.length > 4}
+                component={Link}
+                href={`/positions/${positionId}/compare?ids=${selectedAssessedIds.join(',')}`}
+              >
+                {t("So sánh song song")} {selectedAssessedIds.length > 0 ? `(${selectedAssessedIds.length})` : ''}
+              </Button>
+            </span>
+          </Tooltip>
           <Button size="small" variant="outlined" startIcon={<MailOutlineIcon />} onClick={() => setBatchEmailOpen(true)}>{t("Soạn thư hàng loạt")}</Button>
-          <Button size="small" variant="contained" color="secondary" startIcon={<ShareIcon />} onClick={handleOpenShare}>{t("Chia sẻ Shortlist")}</Button>
-        </Box>
-      )}
-
-      {compareIds.length > 0 && (
-        <Box sx={{ position: 'sticky', top: { xs: 72, md: 76 }, zIndex: 4, mb: 3, p: 1.5, border: '1px solid #A6F4C5', borderRadius: 2, backgroundColor: '#ECFDF3', display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
-          <Typography variant="body2" fontWeight={700}>{t("Đã chọn {0}/4 hồ sơ để so sánh", compareIds.length)}</Typography>
-          {compareIds.length < 2 && <Typography variant="caption" color="text.secondary">{t("Chọn thêm ít nhất 1 hồ sơ")}</Typography>}
-          <Box sx={{ flex: 1 }} />
-          <Button size="small" onClick={() => setCompareIds([])}>{t("Bỏ chọn")}</Button>
-          <Button size="small" variant="contained" color="secondary" startIcon={<CompareArrowsIcon />}
-            disabled={compareIds.length < 2} component={Link}
-            href={`/positions/${positionId}/compare?ids=${compareIds.join(',')}`}>{t("So sánh song song")}</Button>
+          <Tooltip title={selectedShortlistedIds.length === 0 ? t("Chọn ít nhất 1 hồ sơ ở trạng thái Shortlist để chia sẻ") : t("Chia sẻ Shortlist")}>
+            <span>
+              <Button
+                size="small"
+                variant="contained"
+                color="secondary"
+                startIcon={<ShareIcon />}
+                disabled={selectedShortlistedIds.length === 0}
+                onClick={handleOpenShare}
+              >
+                {t("Chia sẻ Shortlist")} {selectedShortlistedIds.length > 0 ? `(${selectedShortlistedIds.length})` : ''}
+              </Button>
+            </span>
+          </Tooltip>
         </Box>
       )}
 
       <Alert severity="info" sx={{ mb: 3 }}>
-        {t("Cách đọc danh sách: điểm một phần chỉ tính trên phần trọng số đã có bằng chứng (cột Độ phủ), chưa phải điểm cuối. Ô chọn ở đầu mỗi dòng chỉ dùng để chọn hồ sơ đã Shortlist khi chia sẻ cho Hiring Manager. Mở rộng từng dòng để xem kết quả theo từng tiêu chí.")}
+        {t("Cách đọc danh sách: điểm một phần chỉ tính trên phần trọng số đã có bằng chứng (cột Độ phủ), chưa phải điểm cuối. Đánh dấu ở đầu mỗi dòng để so sánh 2–4 hồ sơ, gửi thư hàng loạt hoặc chia sẻ Shortlist cho Hiring Manager.")}
       </Alert>
 
       {/* Cards keep the primary actions visible on narrow screens. */}
@@ -613,9 +628,7 @@ export default function ApplicantsRankingPage() {
               )}
               <Button size="small" onClick={() => toggleExpanded(item.application_id)} endIcon={expandedIds.has(item.application_id) ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />} sx={{ mt: 0.5, px: 0.5 }}>{t("Chi tiết tiêu chí")}</Button>
               {expandedIds.has(item.application_id) && <Box sx={{ mt: 1 }}>{renderCriterionBreakdown(item)}</Box>}
-              {compareCheckbox(item)}
-              {item.is_shortlisted && <FormControlLabel sx={{ display: 'flex', mt: 0.5 }} control={<Checkbox checked={selectedIds.has(item.application_id)} onChange={() => handleToggleSelect(item.application_id)} />} label={t("Chọn để chia sẻ")} />}
-              {!item.is_shortlisted && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>{t("Chuyển hồ sơ sang Shortlist để chọn chia sẻ cho Hiring Manager.")}</Typography>}
+              <FormControlLabel sx={{ display: 'flex', mt: 0.5 }} control={<Checkbox checked={selectedIds.has(item.application_id)} onChange={() => handleToggleSelect(item.application_id)} />} label={t("Chọn hồ sơ")} />
               <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1.5 }}>
                 <Button component={Link} href={`/positions/${positionId}/applicants/${item.application_id}`} onClick={storeNavigationContext} variant="outlined" size="small">{t("Xem chi tiết")}</Button>
                 {(item.is_shortlisted || item.application_status === 'IN_REVIEW' || item.application_status === 'NEW') && <Button size="small" onClick={() => handleToggleShortlist(item.application_id, !!item.is_shortlisted, item.application_status)}>{item.is_shortlisted ? t("Bỏ shortlist") : t("Thêm vào shortlist")}</Button>}
@@ -630,14 +643,14 @@ export default function ApplicantsRankingPage() {
           <TableHead>
             <TableRow>
               <TableCell padding="checkbox" width="40">
-                <Tooltip title={t("Chọn tất cả hồ sơ Shortlist đang hiển thị để chia sẻ")}>
+                <Tooltip title={t("Chọn tất cả hồ sơ đang hiển thị")}>
                   <span>
                     <Checkbox
-                      inputProps={{ 'aria-label': t("Chọn tất cả hồ sơ shortlist đang hiển thị") }}
-                      checked={filteredItems.filter(i => i.is_shortlisted).length > 0 && filteredItems.filter(i => i.is_shortlisted).every(i => selectedIds.has(i.application_id))}
-                      indeterminate={selectedIds.size > 0 && !filteredItems.filter(i => i.is_shortlisted).every(i => selectedIds.has(i.application_id))}
+                      inputProps={{ 'aria-label': t("Chọn tất cả hồ sơ đang hiển thị") }}
+                      checked={filteredItems.length > 0 && filteredItems.every(i => selectedIds.has(i.application_id))}
+                      indeterminate={selectedIds.size > 0 && !filteredItems.every(i => selectedIds.has(i.application_id))}
                       onChange={handleSelectAllVisible}
-                      disabled={filteredItems.filter(i => i.is_shortlisted).length === 0}
+                      disabled={filteredItems.length === 0}
                     />
                   </span>
                 </Tooltip>
@@ -665,16 +678,11 @@ export default function ApplicantsRankingPage() {
                 <React.Fragment key={item.application_id}>
                 <TableRow hover selected={selectedIds.has(item.application_id)}>
                   <TableCell padding="checkbox">
-                    <Tooltip title={item.is_shortlisted ? t("Chọn hồ sơ để chia sẻ shortlist") : t("Chỉ chọn được hồ sơ đã Shortlist để chia sẻ cho Hiring Manager")}>
-                      <span>
-                        <Checkbox
-                          inputProps={{ 'aria-label': t("Chọn hồ sơ {0} để chia sẻ", item.candidate_name || t("ứng viên")) }}
-                          checked={selectedIds.has(item.application_id)}
-                          disabled={!item.is_shortlisted}
-                          onChange={() => handleToggleSelect(item.application_id)}
-                        />
-                      </span>
-                    </Tooltip>
+                    <Checkbox
+                      inputProps={{ 'aria-label': t("Chọn hồ sơ {0}", item.candidate_name || t("ứng viên")) }}
+                      checked={selectedIds.has(item.application_id)}
+                      onChange={() => handleToggleSelect(item.application_id)}
+                    />
                   </TableCell>
                   <TableCell>
                     <Typography
@@ -722,7 +730,6 @@ export default function ApplicantsRankingPage() {
                         <Chip label={t("Đang xử lý")} size="small" sx={{ height: 20, fontSize: 10 }} />
                       )}
                     </Box>
-                    {compareCheckbox(item)}
                   </TableCell>
                   <TableCell>{getMatchingStatusBadge(item)}</TableCell>
                   <TableCell align="center">
@@ -873,10 +880,9 @@ export default function ApplicantsRankingPage() {
             )}
           />
           <Box sx={{ mt: 2 }}>
-            <Typography variant="subtitle2" sx={{ mb: 1 }}>{t("              Ứng viên được chia sẻ (")}{selectedIds.size})
-            </Typography>
+            <Typography variant="subtitle2" sx={{ mb: 1 }}>{t("Ứng viên được chia sẻ ({0})", selectedShortlistedIds.length)}</Typography>
             <Box sx={{ maxHeight: 220, overflowY: 'auto', border: '1px solid #F2F4F7', borderRadius: 1, p: 1 }}>
-              {rankingItems.filter(i => selectedIds.has(i.application_id)).map(i => (
+              {rankingItems.filter(i => selectedShortlistedIds.includes(i.application_id)).map(i => (
                 <Box key={i.application_id} sx={{
                   display: 'flex',
                   justifyContent: 'space-between',
@@ -894,7 +900,7 @@ export default function ApplicantsRankingPage() {
                   />
                 </Box>
               ))}
-              {selectedIds.size === 0 && (
+              {selectedShortlistedIds.length === 0 && (
                 <Typography variant="caption" color="text.secondary">{t("Chưa chọn ứng viên nào. Hãy đánh dấu vào ô chọn ứng viên shortlist.")}</Typography>
               )}
             </Box>
@@ -920,7 +926,7 @@ export default function ApplicantsRankingPage() {
             variant="contained"
             color="secondary"
             onClick={handleShareSubmit}
-            disabled={!shareRecipient || selectedIds.size === 0 || shareSubmitting}
+            disabled={!shareRecipient || selectedShortlistedIds.length === 0 || shareSubmitting}
           >
             {shareSubmitting ? t("Đang gửi...") : t("Chia sẻ")}
           </Button>
@@ -929,7 +935,7 @@ export default function ApplicantsRankingPage() {
       <Snackbar open={!!notice} autoHideDuration={5000} onClose={() => setNotice(null)} message={notice ? t(notice) : ""} />
       {overrideGate.dialog}
       <ExportReportDialog open={exportOpen} onClose={() => setExportOpen(false)} positionId={positionId}
-        selectedIds={compareIds} />
+        selectedIds={selectedItems.map(i => i.application_id)} />
       <BatchCandidateEmailDialog
         open={batchEmailOpen}
         candidates={rankingItems.map(item => ({
@@ -938,7 +944,7 @@ export default function ApplicantsRankingPage() {
           application_status: item.application_status,
           matching_score: item.matching_score,
         }))}
-        initialSelectedIds={Array.from(selectedIds)}
+        initialSelectedIds={selectedItems.map(i => i.application_id)}
         onClose={() => setBatchEmailOpen(false)}
         onDone={() => {
           setBatchEmailOpen(false);

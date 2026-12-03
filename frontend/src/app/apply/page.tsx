@@ -151,6 +151,7 @@ export default function ApplyPage() {
     [positions, search, unitFilter, levelFilter, modeFilter, typeFilter],
   );
   const filtersActive = Boolean(search.trim() || unitFilter || levelFilter || modeFilter || typeFilter);
+  const activeFilterCount = [search.trim(), unitFilter, levelFilter, modeFilter, typeFilter].filter(Boolean).length;
   const clearFilters = () => { setSearch(''); setUnitFilter(''); setLevelFilter(''); setModeFilter(''); setTypeFilter(''); };
 
   // List view (cards or table) and table sorting; only UI preferences, nothing personal.
@@ -328,6 +329,46 @@ export default function ApplyPage() {
             <LanguageSwitcher />
           </Stack>
         </Container>
+        {!selected && !done && (
+          <Box
+            component="nav"
+            aria-label={t('Điều hướng nhanh trên di động')}
+            sx={{
+              display: { xs: 'flex', md: 'none' },
+              overflowX: 'auto',
+              gap: 0.75,
+              px: 2,
+              py: 1,
+              borderTop: '1px solid #EEF2F7',
+              bgcolor: '#F8FAFC',
+              scrollbarWidth: 'none',
+              '&::-webkit-scrollbar': { display: 'none' },
+            }}
+          >
+            {navItems.map(n => (
+              <Button
+                key={n.id}
+                size="small"
+                variant="text"
+                onClick={() => goToSection(n.id)}
+                sx={{
+                  color: '#0A2B57',
+                  fontWeight: 600,
+                  fontSize: 12.5,
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
+                  minHeight: 36,
+                  px: 1.25,
+                  borderRadius: '999px',
+                  bgcolor: '#FFFFFF',
+                  border: '1px solid #E2E8F0',
+                }}
+              >
+                {n.label}
+              </Button>
+            ))}
+          </Box>
+        )}
       </Box>
 
       {/* Hero with integrated search and live stats (position listing only) */}
@@ -337,35 +378,43 @@ export default function ApplyPage() {
             background: 'linear-gradient(135deg, #0A2B57 0%, #134D8B 100%)',
             color: '#FFFFFF',
             borderBottom: '3px solid #C72127',
-            py: { xs: 4, md: 6 },
+            py: { xs: 3, md: 5.5 },
           }}
         >
           <Container maxWidth="lg">
-            <Grid container spacing={{ xs: 3, md: 5 }} alignItems="stretch">
+            <Grid container spacing={{ xs: 2.5, md: 5 }} alignItems="stretch">
               <Grid item xs={12} md={7} sx={{ display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
                 <Typography variant="overline" sx={{ color: 'rgba(255,255,255,0.75)', letterSpacing: '0.1em' }}>
                   VinUniversity Careers
                 </Typography>
-                <Typography component="h1" sx={{ fontSize: { xs: 28, md: 40 }, fontWeight: 700, letterSpacing: '-0.02em', lineHeight: 1.15, mt: 0.75 }}>
+                <Typography component="h1" sx={{ fontSize: { xs: 26, md: 40 }, fontWeight: 700, letterSpacing: '-0.02em', lineHeight: 1.15, mt: 0.75 }}>
                   {t('Cùng xây dựng VinUniversity')}
                 </Typography>
-                <Typography sx={{ color: 'rgba(255,255,255,0.85)', mt: 1.5, fontSize: { xs: 15, md: 16.5 } }}>
+                <Typography sx={{ color: 'rgba(255,255,255,0.85)', mt: 1.25, fontSize: { xs: 14.5, md: 16.5 } }}>
                   {t('Khám phá các vị trí đang mở tại các phòng ban và đơn vị của VinUniversity, rồi nộp hồ sơ trực tuyến trong vài phút.')}
                 </Typography>
                 <TextField
                   fullWidth
                   size="medium"
-                  placeholder={t('Tìm theo tên vị trí, mã tuyển dụng, đơn vị hoặc địa điểm...')}
+                  disabled={loadError}
+                  placeholder={loadError ? t('Danh sách vị trí tạm thời chưa tải được...') : t('Tìm theo tên vị trí, mã tuyển dụng, đơn vị hoặc địa điểm...')}
                   value={search}
                   onChange={e => setSearch(e.target.value)}
                   inputProps={{ 'aria-label': t('Tìm vị trí') }}
-                  sx={{ mt: 3, bgcolor: '#fff', borderRadius: '10px', '& fieldset': { border: 'none' } }}
+                  sx={{ mt: 2.5, bgcolor: '#fff', borderRadius: '10px', '& fieldset': { border: 'none' } }}
                   InputProps={{
                     startAdornment: (
                       <InputAdornment position="start">
                         <SearchIcon sx={{ color: '#64748B' }} />
                       </InputAdornment>
                     ),
+                    endAdornment: search.trim() ? (
+                      <InputAdornment position="end">
+                        <IconButton size="small" aria-label={t('Xóa từ khóa tìm kiếm')} onClick={() => setSearch('')}>
+                          <CloseIcon fontSize="small" />
+                        </IconButton>
+                      </InputAdornment>
+                    ) : undefined,
                   }}
                 />
                 {unitFacets.length > 1 && (
@@ -388,28 +437,45 @@ export default function ApplyPage() {
                   </Stack>
                 )}
                 {positions && positions.length > 0 && (
-                  <Stack direction="row" spacing={{ xs: 3, md: 4.5 }} sx={{ mt: 3.5 }} data-testid="hero-stats">
+                  <Stack direction="row" spacing={{ xs: 3, md: 4.5 }} sx={{ mt: 3 }} data-testid="hero-stats">
                     {[
                       [positions.length, t('vị trí đang mở')],
                       [unitFacets.length, t('đơn vị')],
                       ...(locationCount > 0 ? [[locationCount, t('địa điểm')]] : []),
                     ].map(([n, label]) => (
                       <Box key={String(label)}>
-                        <Typography sx={{ fontSize: { xs: 26, md: 32 }, fontWeight: 700, lineHeight: 1 }}>{n}</Typography>
+                        <Typography sx={{ fontSize: { xs: 24, md: 32 }, fontWeight: 700, lineHeight: 1 }}>{n}</Typography>
                         <Typography sx={{ color: 'rgba(255,255,255,0.78)', fontSize: 13, mt: 0.5 }}>{label}</Typography>
                       </Box>
                     ))}
                   </Stack>
                 )}
+                {/* Compact mobile step summary so the positions section stays above/near the fold */}
+                <Typography
+                  sx={{
+                    display: { xs: 'block', md: 'none' },
+                    mt: 2,
+                    px: 1.5,
+                    py: 1,
+                    borderRadius: '8px',
+                    bgcolor: 'rgba(255,255,255,0.1)',
+                    border: '1px solid rgba(255,255,255,0.18)',
+                    fontSize: 12.5,
+                    color: 'rgba(255,255,255,0.9)',
+                    fontWeight: 500,
+                  }}
+                >
+                  {t('1. Chọn vị trí · 2. Tải CV lên · 3. HR liên hệ nếu phù hợp')}
+                </Typography>
               </Grid>
-              <Grid item xs={12} md={5}>
+              <Grid item xs={12} md={5} sx={{ display: { xs: 'none', md: 'block' } }}>
                 <Box sx={{ height: '100%', bgcolor: 'rgba(255,255,255,0.1)', border: '1px solid rgba(255,255,255,0.22)', borderRadius: '14px', p: { xs: 2.5, md: 3 }, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
                   <Typography component="h2" sx={{ fontSize: 17, fontWeight: 700, mb: 2 }}>{t('Ứng tuyển trong 3 bước')}</Typography>
                   <Stack spacing={2}>
                     {[
                       [t('Chọn vị trí'), t('Xem mô tả công việc và yêu cầu của đơn vị tuyển dụng.')],
                       [t('Tải CV lên'), t('PDF, DOCX, JPG hoặc PNG, tối đa 10 MB.')],
-                      [t('Theo dõi hồ sơ'), t('Bộ phận Nhân sự xem xét hồ sơ. Đăng nhập bằng Google (không bắt buộc) để xem hồ sơ đã gửi tới HR chưa.')],
+                      [t('HR xem xét & liên hệ'), t('Bộ phận Nhân sự rà soát hồ sơ và liên hệ trực tiếp nếu phù hợp.')],
                     ].map(([title, body], i) => (
                       <Stack key={title} direction="row" spacing={1.75} alignItems="flex-start">
                         <Box sx={{ width: 28, height: 28, borderRadius: '50%', bgcolor: '#C72127', color: '#fff', fontSize: 13, fontWeight: 700, display: 'grid', placeItems: 'center', flexShrink: 0 }}>{i + 1}</Box>
@@ -680,6 +746,11 @@ export default function ApplyPage() {
                         </Box>
                       )}
 
+                      {/* Trust & format note */}
+                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', lineHeight: 1.45 }}>
+                        {t('Ưu tiên PDF để giữ nguyên bố cục. VinUniversity không thu bất kỳ khoản phí nào trong quá trình tuyển dụng.')}
+                      </Typography>
+
                       <Box sx={{ p: 1.5, bgcolor: '#F8FAFC', borderRadius: '10px', border: '1px solid #E5EAF0' }}>
                         <FormControlLabel
                           required
@@ -768,7 +839,10 @@ export default function ApplyPage() {
                       <Typography variant="body2" color="text.secondary" role="status" data-testid="result-count">
                         {t('Hiển thị')} <strong>{visiblePositions.length}</strong> / {positions.length} {t('vị trí')}
                       </Typography>
-                      <Stack direction="row" spacing={1.5} alignItems="center">
+                      <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
+                        {activeFilterCount > 0 && (
+                          <Chip size="small" color="primary" variant="outlined" label={t('Đang lọc: {0}', activeFilterCount)} />
+                        )}
                         {filtersActive && (
                           <Button size="small" onClick={clearFilters}>{t('Xóa bộ lọc')}</Button>
                         )}

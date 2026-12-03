@@ -32,6 +32,7 @@ import {
   InputLabel,
   MenuItem,
   Select,
+  Skeleton,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import LinkIcon from '@mui/icons-material/Link';
@@ -53,9 +54,10 @@ export default function PositionsPage() {
   const { t } = useI18n();
   const router = useRouter();
   const [positions, setPositions] = useState<Position[]>([]);
-  // Kept in the URL (?q=&status=) so Back and the sidebar reopen the same filtered list.
+  // Kept in the URL (?q=&status=&dept=) so Back and the sidebar reopen the same filtered list.
   const [search, setSearch] = useUrlState<string>('q', '');
   const [statusFilter, setStatusFilter] = useUrlState<'ALL' | Position['status']>('status', 'ALL', ['ALL', 'OPEN', 'PAUSED', 'CLOSED']);
+  const [deptFilter, setDeptFilter] = useUrlState<string>('dept', 'ALL');
   const [families, setFamilies] = useState<JobFamily[]>([]);
   const [loading, setLoading] = useState(true);
   useScrollMemory(!loading);
@@ -81,6 +83,10 @@ export default function PositionsPage() {
   const [jdImporting, setJdImporting] = useState(false);
   const [jdImportError, setJdImportError] = useState<string | null>(null);
   const [jdImportResult, setJdImportResult] = useState<any | null>(null);
+  const [pendingJdOverwrite, setPendingJdOverwrite] = useState<{
+    message: string;
+    onConfirm: () => void;
+  } | null>(null);
   // Title and level the AI filled in from the posting. A field still holding that value
   // is labelled as an AI suggestion and is refreshed by the next import; once HR types
   // something else, an import leaves it alone.
@@ -139,7 +145,7 @@ export default function PositionsPage() {
   const startTemplate = publishedTemplates.find(tpl => tpl.published_version_id === startTemplateVersionId);
 
   // Choosing a template also pre-fills the JD with its sample JD. A JD HR wrote or imported is only
-  // replaced after confirmation; a JD that still holds the previous template's sample is refreshed silently.
+  // replaced after inline confirmation; a JD that still holds the previous template's sample is refreshed silently.
   const chooseStartTemplate = async (versionId: string) => {
     setStartTemplateVersionId(versionId);
     const tpl = publishedTemplates.find(item => item.published_version_id === versionId);
@@ -147,11 +153,20 @@ export default function PositionsPage() {
     try {
       const sample = ((await rubricApi.getVersion(versionId)).data?.jd_template || '').trim();
       if (!sample) return;
+      const applySample = () => {
+        setJdFromTemplate(sample);
+        setFormData(prev => ({ ...prev, jd_content: sample }));
+        setPendingJdOverwrite(null);
+      };
       const current = formData.jd_content.trim();
-      if (current && current !== jdFromTemplate.trim() && current !== sample
-          && !window.confirm(t("Mẫu này có JD mẫu. Thay nội dung JD hiện tại bằng JD mẫu?"))) return;
-      setJdFromTemplate(sample);
-      setFormData(prev => ({ ...prev, jd_content: sample }));
+      if (current && current !== jdFromTemplate.trim() && current !== sample) {
+        setPendingJdOverwrite({
+          message: t("Mẫu này có JD mẫu. Bạn có muốn thay nội dung JD hiện tại bằng JD mẫu?"),
+          onConfirm: applySample,
+        });
+        return;
+      }
+      applySample();
     } catch { /* the template is still applied; HR writes the JD */ }
   };
 
@@ -198,12 +213,9 @@ export default function PositionsPage() {
     }
   };
 
-  const handleImportJd = async () => {
-    const url = jdUrl.trim();
-    if (!url || jdImporting) return;
-    if (formData.jd_content.trim() && !window.confirm(t("Nội dung JD hiện tại sẽ được thay bằng JD lấy từ đường dẫn. Tiếp tục?"))) return;
+  const runImportJd = async (url: string) => {
     try {
-      setJdImporting(true); setJdImportError(null); setJdImportResult(null);
+      setJdImporting(true); setJdImportError(null); setJdImportResult(null); setPendingJdOverwrite(null);
       const res = await positionsApi.importJd(url);
       const data = res.data;
       const aiTitle = (data.title || '').trim();
@@ -225,6 +237,19 @@ export default function PositionsPage() {
     } finally {
       setJdImporting(false);
     }
+  };
+
+  const handleImportJd = async () => {
+    const url = jdUrl.trim();
+    if (!url || jdImporting) return;
+    if (formData.jd_content.trim()) {
+      setPendingJdOverwrite({
+        message: t("Nội dung JD hiện tại sẽ được thay bằng JD lấy từ đường dẫn. Bạn có muốn thay thế?"),
+        onConfirm: () => { void runImportJd(url); },
+      });
+      return;
+    }
+    await runImportJd(url);
   };
 
   // Preload the department dropdown and the Hiring Manager list as soon as
@@ -288,16 +313,29 @@ export default function PositionsPage() {
     );
   };
 
+  const departmentOptions = Array.from(
+    new Set(positions.map(p => (p.department_name || p.org_unit || '').trim()).filter(Boolean)),
+  ).sort((a, b) => a.localeCompare(b));
   const searchTerm = search.trim().toLowerCase();
   const visiblePositions = positions.filter(p =>
     (statusFilter === 'ALL' || p.status === statusFilter) &&
+    (deptFilter === 'ALL' || (p.department_name || p.org_unit || '').trim() === deptFilter) &&
     (!searchTerm || p.title.toLowerCase().includes(searchTerm) || p.position_code.toLowerCase().includes(searchTerm)));
   const emptyMessage = positions.length === 0 ? t("Chưa có vị trí trong phạm vi của bạn") : t("Không có vị trí phù hợp với bộ lọc");
 
   if (loading) {
     return (
-      <Box sx={{ display: 'flex', justifyContent: 'center', mt: 10 }}>
-        <CircularProgress color="secondary" />
+      <Box aria-label={t("Đang tải dữ liệu")}>
+        <Skeleton variant="rounded" height={64} sx={{ mb: 3 }} />
+        <Grid container spacing={{ xs: 2, sm: 2.5 }} sx={{ mb: 3 }}>
+          {[0, 1, 2, 3].map(n => (
+            <Grid item xs={6} md={3} key={n}>
+              <Skeleton variant="rounded" height={86} />
+            </Grid>
+          ))}
+        </Grid>
+        <Skeleton variant="rounded" height={62} sx={{ mb: 2.5 }} />
+        <Skeleton variant="rounded" height={280} />
       </Box>
     );
   }
@@ -369,18 +407,27 @@ export default function PositionsPage() {
         </Grid>
       </Grid>
 
-      {/* S-03: search by title/code and filter by position status. */}
+      {/* S-03: search by title/code and filter by position status & department. */}
       <Card variant="outlined" sx={{ mb: 2.5 }}>
         <CardContent sx={{ py: 1.75, '&:last-child': { pb: 1.75 }, display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center' }}>
           <TextField size="small" label={t("Tìm theo tên hoặc mã vị trí")} value={search}
-            onChange={e => setSearch(e.target.value)} sx={{ minWidth: 260, flex: 1, maxWidth: 440 }} inputProps={{ maxLength: 200 }} />
-          <TextField size="small" select label={t("Trạng thái")} value={statusFilter} sx={{ minWidth: 180 }}
+            onChange={e => setSearch(e.target.value)} sx={{ minWidth: 240, flex: 1, maxWidth: 420 }} inputProps={{ maxLength: 200 }} />
+          <TextField size="small" select label={t("Trạng thái")} value={statusFilter} sx={{ minWidth: 160 }}
             onChange={e => setStatusFilter(e.target.value as 'ALL' | Position['status'])}>
             <MenuItem value="ALL">{t("Tất cả")}</MenuItem>
             <MenuItem value="OPEN">{t("Đang mở")}</MenuItem>
             <MenuItem value="PAUSED">{t("Tạm dừng")}</MenuItem>
             <MenuItem value="CLOSED">{t("Đã đóng")}</MenuItem>
           </TextField>
+          {departmentOptions.length > 1 && (
+            <TextField size="small" select label={t("Đơn vị")} value={deptFilter} sx={{ minWidth: 190 }}
+              onChange={e => setDeptFilter(e.target.value)}>
+              <MenuItem value="ALL">{t("Tất cả đơn vị")}</MenuItem>
+              {departmentOptions.map(dept => (
+                <MenuItem key={dept} value={dept}>{dept}</MenuItem>
+              ))}
+            </TextField>
+          )}
           <Typography variant="caption" color="text.secondary" className="tabular-nums" sx={{ ml: 'auto' }}>
             {visiblePositions.length}/{positions.length}
           </Typography>
@@ -478,6 +525,20 @@ export default function PositionsPage() {
         <DialogTitle sx={{ color: 'primary.main', fontWeight: 700 }}>{t("Tạo vị trí tuyển dụng mới")}</DialogTitle>
         <DialogContent dividers>
           {createError && <Alert severity="error" sx={{ mb: 2 }}>{t(createError)}</Alert>}
+          {pendingJdOverwrite && (
+            <Alert
+              severity="warning"
+              sx={{ mb: 2 }}
+              action={(
+                <Box sx={{ display: 'flex', gap: 1 }}>
+                  <Button color="inherit" size="small" onClick={() => setPendingJdOverwrite(null)}>{t("Giữ nguyên")}</Button>
+                  <Button color="warning" variant="contained" size="small" onClick={pendingJdOverwrite.onConfirm}>{t("Thay thế")}</Button>
+                </Box>
+              )}
+            >
+              {pendingJdOverwrite.message}
+            </Alert>
+          )}
           <Grid container spacing={3} sx={{ pt: 1 }}>
             <Grid item xs={12}>
               <FormControl fullWidth required>
