@@ -1,18 +1,8 @@
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const test = require('node:test');
-const ts = require('typescript');
+const { loadTs } = require('./helpers/source.cjs');
 
-function load(relativePath) {
-  const filename = path.join(__dirname, '..', relativePath);
-  const output = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }, fileName: filename,
-  }).outputText;
-  const loaded = { exports: {} };
-  new Function('module', 'exports', 'require', output)(loaded, loaded.exports, require);
-  return loaded.exports;
-}
+const load = loadTs;
 const { chartPoints, fillMissingPeriods, localIsoDate, markerIndex, markerKindKey, pct, periodLabel, trendStatement } = load('src/lib/aiQuality.ts');
 
 const point = (rate, low, high, insufficient = false) => ({ rate, ci_low: low, ci_high: high, count: 5, total: 20, insufficient });

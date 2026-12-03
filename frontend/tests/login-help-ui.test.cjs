@@ -1,9 +1,8 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const fs = require('node:fs');
-const path = require('node:path');
+const { readSource } = require('./helpers/source.cjs');
 
-const read = rel => fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
+const read = readSource;
 const en = require('../src/i18n/en.json');
 
 test('login help separates users (ask an Admin) from Admins (recovery key)', () => {

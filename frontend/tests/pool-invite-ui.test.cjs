@@ -1,10 +1,10 @@
 // Talent Pool invitations (ND13): written only from a scan, with a confirmation, never from the pool list.
 const test = require('node:test');
+const { readSource } = require('./helpers/source.cjs');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const path = require('node:path');
 
-const read = rel => fs.readFileSync(path.join(__dirname, '..', 'src', rel), 'utf8');
+const read = rel => readSource(path.join('src', rel));
 
 test('POOL_INVITE is not a general compose choice and needs a scan', () => {
   const dialog = read('components/candidates/CandidateEmailDialog.tsx');
@@ -38,7 +38,7 @@ test('the client passes the scan to compose and create', () => {
 });
 
 test('Talent Pool scan counts the profiles "in the pool", not "eligible", so the no-result message does not contradict it', () => {
-  const panel = fs.readFileSync(path.join(__dirname, '..', 'src/components/talent-pool/ScanPanel.tsx'), 'utf8');
+  const panel = readSource('src/components/talent-pool/ScanPanel.tsx');
   assert.match(panel, /t\('Trong pool: \{0\}', scan\.eligible_count\)/);
   assert.ok(!/t\('Đủ điều kiện: \{0\}'/.test(panel));
   assert.ok(require('../src/i18n/en.json')['Trong pool: {0}']);

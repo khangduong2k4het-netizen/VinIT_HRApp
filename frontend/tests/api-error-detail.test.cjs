@@ -1,9 +1,8 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const fs = require('node:fs');
-const path = require('node:path');
+const { readSource } = require('./helpers/source.cjs');
 
-const read = rel => fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
+const read = readSource;
 
 test('API error interceptor keeps structured detail objects (409 interview conflicts) and only localizes their message', () => {
   const api = read('src/lib/api.ts');

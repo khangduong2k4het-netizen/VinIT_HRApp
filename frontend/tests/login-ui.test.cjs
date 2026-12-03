@@ -1,9 +1,8 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const fs = require('node:fs');
-const path = require('node:path');
+const { readSource } = require('./helpers/source.cjs');
 
-const source = fs.readFileSync(path.join(__dirname, '../src/app/page.tsx'), 'utf8');
+const source = readSource('src/app/page.tsx');
 
 test('login is kept simple: one neutral help link, nothing about recovery next to it', () => {
   assert.match(source, /router\.push\('\/login-help'\)/);

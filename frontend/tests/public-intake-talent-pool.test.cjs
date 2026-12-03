@@ -2,17 +2,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
-const ts = require('typescript');
+const { readSource, loadTs } = require('./helpers/source.cjs');
 
-function load(relativePath) {
-  const filename = path.join(__dirname, '..', relativePath);
-  const output = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }, fileName: filename,
-  }).outputText;
-  const loaded = { exports: {} };
-  new Function('module', 'exports', 'require', output)(loaded, loaded.exports, require);
-  return loaded.exports;
-}
+const load = loadTs;
 
 const { buildWithdrawalReceiptText, failureFromStatus, filterPublicPositions, MAX_FILE_BYTES, validateCv } = load('src/lib/publicApply.ts');
 const { buildMailtoHref, filterPoolMarks, poolRef, scanIsActive, scoreText, SKIP_REASONS } = load('src/lib/talentPool.ts');
@@ -82,7 +74,7 @@ test('filterPublicPositions filters by search text and unit', () => {
 });
 
 test('the Talent Pool panel reloads its state when the application status changes', () => {
-  const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+  const read = readSource;
   const page = read('src/app/positions/[id]/applicants/[applicantId]/page.tsx');
   const panel = read('src/components/talent-pool/TalentPoolPanel.tsx');
   assert.match(page, /<TalentPoolPanel[^>]*refreshKey=\{application\.application_status\}/);
@@ -91,7 +83,7 @@ test('the Talent Pool panel reloads its state when the application status change
 });
 
 test('narrow /apply clamps the job description and offers a jump to the form', () => {
-  const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+  const read = readSource;
   const page = read('src/app/apply/page.tsx');
   const clamp = read('src/components/public/CollapsibleText.tsx');
   const en = require('../src/i18n/en.json');
@@ -111,7 +103,7 @@ test('narrow /apply clamps the job description and offers a jump to the form', (
 });
 
 test('a collapsed sidebar has a clear, labelled, 40px way back near the top', () => {
-  const sidebar = fs.readFileSync(path.join(__dirname, '..', 'src/components/layout/Sidebar.tsx'), 'utf8');
+  const sidebar = readSource('src/components/layout/Sidebar.tsx');
   // One button under the header and one in the footer, both labelled and with a tooltip.
   assert.equal((sidebar.match(/aria-label=\{t\('Mở rộng thanh bên'\)\}/g) || []).length, 2);
   assert.equal((sidebar.match(/<Tooltip title=\{t\('Mở rộng thanh bên'\)\}/g) || []).length, 2);
@@ -140,8 +132,8 @@ test('only the language provider stores the chosen language, so /apply cannot re
 });
 
 test('/apply upgrade: facets, filters, JD blocks and deep-link source', () => {
-  const src = fs.readFileSync(path.join(__dirname, '../src/lib/publicApply.ts'), 'utf8');
-  const page = fs.readFileSync(path.join(__dirname, '../src/app/apply/page.tsx'), 'utf8');
+  const src = readSource('src/lib/publicApply.ts');
+  const page = readSource('src/app/apply/page.tsx');
   assert.match(src, /export function facetCounts/);
   assert.match(src, /export function parseJdBlocks/);
   assert.match(page, /addEventListener\('popstate'/);

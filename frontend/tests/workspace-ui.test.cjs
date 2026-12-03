@@ -1,20 +1,8 @@
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const test = require('node:test');
-const ts = require('typescript');
+const { loadTs } = require('./helpers/source.cjs');
 
-function loadTypeScriptModule(relativePath) {
-  const filename = path.join(__dirname, '..', relativePath);
-  const source = fs.readFileSync(filename, 'utf8');
-  const output = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
-    fileName: filename,
-  }).outputText;
-  const loaded = { exports: {} };
-  new Function('module', 'exports', 'require', output)(loaded, loaded.exports, require);
-  return loaded.exports;
-}
+const loadTypeScriptModule = loadTs;
 
 const review = loadTypeScriptModule('src/lib/applicantReview.ts');
 const intake = loadTypeScriptModule('src/lib/intake.ts');
