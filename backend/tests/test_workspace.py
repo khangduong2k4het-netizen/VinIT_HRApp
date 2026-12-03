@@ -1,4 +1,4 @@
-from app.services.positions.workspace import build_work_queue_items, build_workflow, summarize_applications
+from app.services.workspace import build_work_queue_items, build_workflow, summarize_applications
 
 
 def _counts(**overrides):

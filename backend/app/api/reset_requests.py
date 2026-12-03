@@ -1,5 +1,6 @@
 """ADMIN review of password-reset requests. Approving emails a one-time reset link to the account's own address;
 the link is never returned to the Admin or to the person who asked."""
+import json
 from typing import Literal, Optional
 from uuid import UUID
 
@@ -11,9 +12,8 @@ from app.core.config import settings
 from app.core.logging import get_logger
 from app.core.permissions import require_admin_role
 from app.db.database import SessionLocal
-from app.services.accounts import password_reset
-from app.services.candidates.mailer import MailError, email_enabled, send_email
-from app.services import audit
+from app.services import password_reset
+from app.services.mailer import MailError, email_enabled, send_email
 
 router = APIRouter()
 logger = get_logger(__name__)
@@ -39,8 +39,11 @@ def expire_old_requests(db) -> None:
 
 
 def _audit(db, actor_id: str, action: str, request_id: str, user_id: str, outcome: str) -> None:
-    audit.record(db, action, "USER", actor=actor_id, object_id=user_id, outcome=outcome,
-                 metadata={"request_id": request_id})
+    db.execute(text("""
+        INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, outcome, metadata)
+        VALUES (:actor, :action, 'USER', :user_id, :outcome, CAST(:metadata AS jsonb))
+    """), {"actor": actor_id, "action": action, "user_id": user_id, "outcome": outcome,
+            "metadata": json.dumps({"request_id": request_id})})
 
 
 @router.get("")
@@ -161,8 +164,10 @@ def resolve_unmatched_request(request_id: UUID, body: ResolveRequest, current_us
             UPDATE app_private.password_reset_requests
             SET status = :status, decided_by = :actor, decided_at = NOW(), decision_note = :note WHERE request_id = :id
         """), {"status": body.outcome, "actor": actor_id, "id": rid, "note": (body.note or "").strip() or None})
-        audit.record(db, "RESOLVE_UNMATCHED_RESET_REQUEST", "PASSWORD_RESET_REQUEST", actor=actor_id, object_id=rid,
-                     outcome=body.outcome)
+        db.execute(text("""
+            INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, outcome)
+            VALUES (:actor, 'RESOLVE_UNMATCHED_RESET_REQUEST', 'PASSWORD_RESET_REQUEST', :id, :outcome)
+        """), {"actor": actor_id, "id": rid, "outcome": body.outcome})
         db.commit()
         return {"request_id": rid, "status": body.outcome}
     except HTTPException:

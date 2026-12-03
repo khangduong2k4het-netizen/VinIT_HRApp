@@ -20,7 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.services.retention.retention_automation import run_retention_cycle  # noqa: E402
+from app.services.retention_automation import run_retention_cycle  # noqa: E402
 
 
 def main() -> int:

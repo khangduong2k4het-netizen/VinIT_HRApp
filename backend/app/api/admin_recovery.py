@@ -5,8 +5,8 @@ Admin accounts and set a new password for one of them in the web page /admin-rec
 per address and overall; every use is audited without the key or any password."""
 import hashlib
 import hmac
+import json
 import secrets
-import threading
 import time
 from collections import defaultdict, deque
 from uuid import UUID
@@ -20,9 +20,8 @@ from app.core.config import settings
 from app.core.logging import get_logger
 from app.db.database import SessionLocal
 from app.schemas.accounts import validate_password
-from app.services.accounts import local_auth
-from app.services.candidates.mailer import MailError, email_enabled, send_email
-from app.services import audit
+from app.services import local_auth
+from app.services.mailer import MailError, email_enabled, send_email
 
 router = APIRouter()
 logger = get_logger(__name__)
@@ -33,8 +32,6 @@ MAX_FAILURES_PER_IP = 5
 MAX_FAILURES_OVERALL = 20
 _failures_by_ip: dict[str, deque] = defaultdict(deque)
 _failures_overall: deque = deque()
-# Endpoints run in the threadpool, so the failure windows are shared between threads.
-_failures_lock = threading.Lock()
 
 
 def recovery_enabled() -> bool:
@@ -76,26 +73,28 @@ def _check_key(http_request: Request, key: SecretStr) -> None:
     if not recovery_enabled():
         raise HTTPException(status_code=404, detail="Không tìm thấy.")
     ip, now = client_address(http_request), time.time()
-    with _failures_lock:
-        _prune_ip_map(now)
-        mine = _failures_by_ip[ip]
-        _prune(mine, now)
-        _prune(_failures_overall, now)
-        if len(mine) >= MAX_FAILURES_PER_IP or len(_failures_overall) >= MAX_FAILURES_OVERALL:
-            raise HTTPException(status_code=429, detail="Đã nhập sai mã quá nhiều lần. Vui lòng thử lại sau 15 phút.")
-        given = hashlib.sha256(key.get_secret_value().strip().encode("utf-8")).digest()
-        expected = hashlib.sha256(settings.ADMIN_RECOVERY_KEY.strip().encode("utf-8")).digest()
-        if not hmac.compare_digest(given, expected):
-            mine.append(now)
-            _failures_overall.append(now)
-            logger.warning("Admin recovery key rejected")
-            raise HTTPException(status_code=401, detail="Mã khôi phục không đúng.")
-        _failures_by_ip.pop(ip, None)
+    _prune_ip_map(now)
+    mine = _failures_by_ip[ip]
+    _prune(mine, now)
+    _prune(_failures_overall, now)
+    if len(mine) >= MAX_FAILURES_PER_IP or len(_failures_overall) >= MAX_FAILURES_OVERALL:
+        raise HTTPException(status_code=429, detail="Đã nhập sai mã quá nhiều lần. Vui lòng thử lại sau 15 phút.")
+    given = hashlib.sha256(key.get_secret_value().strip().encode("utf-8")).digest()
+    expected = hashlib.sha256(settings.ADMIN_RECOVERY_KEY.strip().encode("utf-8")).digest()
+    if not hmac.compare_digest(given, expected):
+        mine.append(now)
+        _failures_overall.append(now)
+        logger.warning("Admin recovery key rejected")
+        raise HTTPException(status_code=401, detail="Mã khôi phục không đúng.")
+    _failures_by_ip.pop(ip, None)
 
 
 def _audit(db, action: str, user_id: str | None, http_request: Request, extra: dict | None = None) -> None:
     meta = {"via": "recovery_page", "ip_hash": _ip_hash(http_request), **(extra or {})}
-    audit.record(db, action, "USER", object_id=user_id, metadata=meta)
+    db.execute(text("""
+        INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, outcome, metadata)
+        VALUES (NULL, :action, 'USER', :user_id, 'SUCCESS', CAST(:meta AS jsonb))
+    """), {"action": action, "user_id": user_id, "meta": json.dumps(meta)})
 
 
 @router.post("/admins")
@@ -250,12 +249,10 @@ def reset_with_email_code(body: RecoveryCodeReset, http_request: Request):
         raise HTTPException(status_code=409, detail="Chưa cấu hình email. Hãy dùng mã khôi phục, hoặc nhờ Admin khác / "
                             "người quản trị máy chủ.")
     ip, now = client_address(http_request), time.time()
-    with _failures_lock:
-        _prune_ip_map(now)
-        mine = _failures_by_ip[ip]
-        _prune(mine, now)
-        too_many = len(mine) >= MAX_FAILURES_PER_IP
-    if too_many:
+    _prune_ip_map(now)
+    mine = _failures_by_ip[ip]
+    _prune(mine, now)
+    if len(mine) >= MAX_FAILURES_PER_IP:
         raise HTTPException(status_code=429, detail="Đã nhập sai quá nhiều lần. Vui lòng thử lại sau 15 phút.")
     invalid = HTTPException(status_code=400, detail=GENERIC_CODE_ERROR)
     email = str(body.email).strip().lower()
@@ -272,8 +269,7 @@ def reset_with_email_code(body: RecoveryCodeReset, http_request: Request):
         stored = open_code["code_hash"] if open_code else hashlib.sha256(b"no-open-code").hexdigest()
         matches = hmac.compare_digest(given, stored)
         if not open_code or not matches:
-            with _failures_lock:
-                mine.append(now)
+            mine.append(now)
             if open_code:
                 attempts = open_code["failed_attempts"] + 1
                 db.execute(text("""
@@ -294,8 +290,7 @@ def reset_with_email_code(body: RecoveryCodeReset, http_request: Request):
         """), {"id": user_id})
         _audit(db, "ADMIN_RECOVERY_EMAIL_CODE_USED", user_id, http_request)
         db.commit()
-        with _failures_lock:
-            mine.clear()
+        mine.clear()
         return {"changed": True}
     except HTTPException:
         raise

@@ -1,7 +1,6 @@
 from typing import List, Optional
 from uuid import UUID
 from fastapi import HTTPException, status, Depends, Request
-from app.core.access import is_admin, is_global
 from app.core.security import get_current_user
 from app.db.database import SessionLocal
 from sqlalchemy import text
@@ -12,7 +11,7 @@ class PositionAccessChecker:
 
     Usage in endpoints:
         @router.get("/{position_id}")
-        def get_position(
+        async def get_position(
             position_id: UUID,
             _: bool = Depends(PositionAccessChecker()),
         ):
@@ -23,13 +22,13 @@ class PositionAccessChecker:
         self.required_roles = required_roles
         self.param_name = param_name
 
-    def __call__(self, request: Request, current_user: dict = Depends(get_current_user)) -> bool:
+    async def __call__(self, request: Request, current_user: dict = Depends(get_current_user)) -> bool:
         value = request.path_params.get(self.param_name)
         try:
             position_id = UUID(str(value))
         except (TypeError, ValueError):
             raise HTTPException(status_code=400, detail="Invalid position id")
-        check_position_access(position_id, current_user, required_roles=self.required_roles)
+        await check_position_access(position_id, current_user, required_roles=self.required_roles)
         return True
 
 
@@ -50,7 +49,15 @@ def require_admin_role(current_user: dict = Depends(get_current_user)) -> dict:
 
     db = SessionLocal()
     try:
-        if not is_admin(db, user_id):
+        result = db.execute(text("""
+            SELECT 1 FROM app_private.user_role_assignments
+            WHERE user_id = :user_id
+              AND revoked_at IS NULL
+              AND role_code = 'ADMIN'
+            LIMIT 1
+        """), {"user_id": user_id})
+
+        if not result.fetchone():
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Admin role required for this endpoint",
@@ -60,7 +67,7 @@ def require_admin_role(current_user: dict = Depends(get_current_user)) -> dict:
         db.close()
 
 
-def check_position_access(
+async def check_position_access(
     position_id: UUID,
     current_user: dict,
     required_roles: Optional[List[str]] = None,
@@ -68,8 +75,7 @@ def check_position_access(
 ) -> str:
     """Check position access and return position_id (looked up from application_id if needed).
 
-    Synchronous on purpose: it queries the database, so callers are plain ``def`` endpoints that FastAPI runs in its
-    threadpool. Raises HTTPException 403 if access is denied.
+    Raises HTTPException 403 if access is denied.
     """
     user_id = current_user.get("user_id")
     if not user_id:
@@ -93,7 +99,15 @@ def check_position_access(
                 raise HTTPException(status_code=404, detail="Application not found")
             lookup_position_id = str(app_row[0])
 
-        if is_global(db, user_id):
+        # Check global admin/HR Lead access
+        admin_check = db.execute(text("""
+            SELECT 1 FROM app_private.user_role_assignments
+            WHERE user_id = :user_id
+              AND revoked_at IS NULL
+              AND role_code IN ('ADMIN', 'HR_LEAD')
+            LIMIT 1
+        """), {"user_id": user_id})
+        if admin_check.fetchone():
             return lookup_position_id
 
         # Check position assignment
@@ -136,7 +150,11 @@ def is_system_admin(user_id: str) -> bool:
     """True when the account holds the ADMIN system role."""
     db = SessionLocal()
     try:
-        return is_admin(db, user_id)
+        return db.execute(text("""
+            SELECT 1 FROM app_private.user_role_assignments
+            WHERE user_id = :user_id AND revoked_at IS NULL AND role_code = 'ADMIN'
+            LIMIT 1
+        """), {"user_id": user_id}).fetchone() is not None
     finally:
         db.close()
 
@@ -145,7 +163,12 @@ def can_update_application_status(user_id: str, position_id: str) -> bool:
     """Check if user can update application status (HR_RECRUITER on the position, or ADMIN/HR_LEAD)."""
     db = SessionLocal()
     try:
-        if is_global(db, user_id):
+        admin_check = db.execute(text("""
+            SELECT 1 FROM app_private.user_role_assignments
+            WHERE user_id = :user_id AND revoked_at IS NULL AND role_code IN ('ADMIN', 'HR_LEAD')
+            LIMIT 1
+        """), {"user_id": user_id})
+        if admin_check.fetchone():
             return True
 
         hr_check = db.execute(text("""

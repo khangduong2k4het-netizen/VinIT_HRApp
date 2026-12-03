@@ -11,8 +11,7 @@ from app.core.exceptions import NotFoundError
 from app.core.permissions import application_access
 from app.core.security import get_current_user
 from app.db.database import SessionLocal
-from app.services.intake.cross_duplicates import refresh_application
-from app.services import audit
+from app.services.cross_duplicates import refresh_application
 
 router = APIRouter()
 
@@ -87,7 +86,7 @@ def _load_profile(db, application_id: str) -> dict:
 
 
 @router.get("/{application_id}/profile")
-def get_profile(application_id: UUID, current_user: dict = Depends(get_current_user)):
+async def get_profile(application_id: UUID, current_user: dict = Depends(get_current_user)):
     db = SessionLocal()
     try:
         position = _position_id(db, application_id)
@@ -100,7 +99,7 @@ def get_profile(application_id: UUID, current_user: dict = Depends(get_current_u
 
 
 @router.put("/{application_id}/profile")
-def update_profile(application_id: UUID, request: ProfileUpdate, current_user: dict = Depends(get_current_user)):
+async def update_profile(application_id: UUID, request: ProfileUpdate, current_user: dict = Depends(get_current_user)):
     name = request.display_name.strip()
     if not name:
         raise HTTPException(status_code=400, detail="Tên ứng viên không được để trống")
@@ -167,8 +166,10 @@ def update_profile(application_id: UUID, request: ProfileUpdate, current_user: d
                 WHERE review_status = 'PENDING' AND (application_id_1 = :id OR application_id_2 = :id)
             """), {"id": app_id, "user": current_user["user_id"]})
         refresh_application(db, app_id)
-        audit.record(db, "UPDATE_PROFILE", "PROFILE_VERSION", actor=current_user["user_id"], object_id=profile_id,
-                     position_id=position)
+        db.execute(text("""
+            INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, position_id, outcome)
+            VALUES (:user, 'UPDATE_PROFILE', 'PROFILE_VERSION', :id, :position, 'SUCCESS')
+        """), {"user": current_user["user_id"], "id": profile_id, "position": position})
         db.commit()
         return _load_profile(db, app_id)
     except Exception:
@@ -179,7 +180,7 @@ def update_profile(application_id: UUID, request: ProfileUpdate, current_user: d
 
 
 @router.get("/{application_id}/private-notes")
-def list_private_notes(application_id: UUID, current_user: dict = Depends(get_current_user)):
+async def list_private_notes(application_id: UUID, current_user: dict = Depends(get_current_user)):
     db = SessionLocal()
     try:
         position = _position_id(db, application_id)
@@ -195,7 +196,7 @@ def list_private_notes(application_id: UUID, current_user: dict = Depends(get_cu
 
 
 @router.post("/{application_id}/private-notes", status_code=status.HTTP_201_CREATED)
-def add_private_note(application_id: UUID, request: PrivateNoteCreate, current_user: dict = Depends(get_current_user)):
+async def add_private_note(application_id: UUID, request: PrivateNoteCreate, current_user: dict = Depends(get_current_user)):
     content = request.content.strip()
     if not content:
         raise HTTPException(status_code=400, detail="Vui lòng nhập ghi chú")
@@ -207,8 +208,10 @@ def add_private_note(application_id: UUID, request: PrivateNoteCreate, current_u
             INSERT INTO app_private.application_private_notes (application_id, created_by, content)
             VALUES (:id, :user, :content) RETURNING note_id, created_at
         """), {"id": str(application_id), "user": current_user["user_id"], "content": content}).mappings().one()
-        audit.record(db, "ADD_HR_NOTE", "HR_NOTE", actor=current_user["user_id"], object_id=note["note_id"],
-                     position_id=position)
+        db.execute(text("""
+            INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, position_id, outcome)
+            VALUES (:user, 'ADD_HR_NOTE', 'HR_NOTE', :note, :position, 'SUCCESS')
+        """), {"user": current_user["user_id"], "note": note["note_id"], "position": position})
         db.commit()
         return dict(note)
     except Exception:

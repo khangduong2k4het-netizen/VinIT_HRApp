@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from app.services.matching.embedding import (
+from app.services.embedding import (
     BGEHttpEmbeddingProvider,
     EmbeddingError,
     HashEmbeddingProvider,
@@ -17,20 +17,20 @@ from app.services.matching.embedding import (
     semantic_config_fingerprint,
     vector_literal,
 )
-from app.services.matching.semantic_diagnostics import (
+from app.services.semantic_diagnostics import (
     get_semantic_diagnostics,
     record_semantic_run,
     reset_semantic_diagnostics,
 )
-from app.services.matching.ltr import (
+from app.services.ltr import (
     LTRError,
     LTRModel,
     artifact_sha256,
     extract_ranking_features,
     train_ltr_model,
 )
-from app.services.matching.matching import MatchingEngine
-from app.services.matching.semantic_retrieval import merge_candidate_chunks, retrieve_semantic_candidates
+from app.services.matching import MatchingEngine
+from app.services.semantic_retrieval import merge_candidate_chunks, retrieve_semantic_candidates
 from app.workers.processor import ProcessingWorker
 
 
@@ -102,7 +102,7 @@ class _FakeAsyncClient:
 
 
 def test_bge_provider_reorders_response_rows_and_validates_dimension(monkeypatch):
-    import app.services.matching.embedding as embedding_module
+    import app.services.embedding as embedding_module
 
     monkeypatch.setattr(embedding_module.httpx, "AsyncClient", _FakeAsyncClient)
     provider = BGEHttpEmbeddingProvider(
@@ -197,7 +197,7 @@ class _FakeDb:
 
 
 def test_worker_semantic_fallback_uses_in_memory_when_pgvector_fails(monkeypatch):
-    import app.workers.processing.semantic as processor_module
+    import app.workers.processor as processor_module
     from app.core.config import settings
 
     monkeypatch.setattr(settings, "SEMANTIC_RETRIEVAL_ENABLED", True)
@@ -297,7 +297,7 @@ class _CountingHashProvider(HashEmbeddingProvider):
 
 
 def test_worker_semantic_embedding_cache_avoids_repeat_document_calls(monkeypatch):
-    import app.workers.processing.semantic as processor_module
+    import app.workers.processor as processor_module
     from app.core.config import settings
 
     reset_semantic_diagnostics()

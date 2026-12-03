@@ -171,7 +171,7 @@ class Settings(BaseSettings):
     # Langfuse AI observability. Disabled by default and metadata-first:
     # enabling it must never be required for LLM, worker or assessment
     # operations. Content capture is additionally blocked in production by
-    # app.services.ai.langfuse_observability.
+    # app.services.langfuse_observability.
     LANGFUSE_ENABLED: bool = False
     LANGFUSE_PUBLIC_KEY: Optional[str] = None
     LANGFUSE_SECRET_KEY: Optional[str] = None

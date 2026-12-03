@@ -40,7 +40,7 @@ def gmail_message(gid, *, to=MAILBOX, subject="Ứng tuyển", body="Chào anh c
 @pytest.fixture
 def box(seed, monkeypatch, tmp_path):
     from cryptography.fernet import Fernet
-    from app.services.intake import gmail_client, mail_intake
+    from app.services import gmail_client, mail_intake
     with engine.begin() as conn:
         conn.execute(text("TRUNCATE app_private.mailbox_accounts CASCADE"))
         conn.execute(text("UPDATE app_private.criteria_versions SET status = 'APPROVED' WHERE criteria_version_id = :c"), {"c": seed["cv"]})
@@ -196,7 +196,7 @@ def test_hr_assigns_or_ignores_triage_mail(client, box):
 
 def test_connect_flow_checks_state_and_admin(client, box, monkeypatch):
     from app.api import mailbox
-    from app.services.intake import gmail_client
+    from app.services import gmail_client
     with engine.begin() as conn:
         conn.execute(text("INSERT INTO app_private.user_role_assignments(user_id, role_code) VALUES (:u, 'ADMIN')"), {"u": box["other"]})
     assert client.post("/v1/mailbox/gmail/connect", headers=headers(box["hr"])).status_code == 403
@@ -204,7 +204,7 @@ def test_connect_flow_checks_state_and_admin(client, box, monkeypatch):
     assert "gmail.modify" in url and "pubsub" in url and "access_type=offline" in url
     monkeypatch.setattr(gmail_client, "exchange_code", lambda code: {"access_token": "a", "refresh_token": "new-refresh"})
     monkeypatch.setattr(gmail_client, "get_profile", lambda token: {"emailAddress": "New.Box@gmail.com", "historyId": "5"})
-    monkeypatch.setattr("app.services.intake.mail_intake.sync_mailbox", lambda: {})
+    monkeypatch.setattr("app.services.mail_intake.sync_mailbox", lambda: {})
     bad = client.get("/v1/mailbox/gmail/callback", params={"code": "c", "state": "forged"}, follow_redirects=False)
     assert bad.status_code == 302 and "error=STATE_INVALID" in bad.headers["location"]
     hr_state = mailbox.make_state(box["hr"])  # signed, but not for an admin
@@ -224,7 +224,7 @@ def test_connect_flow_checks_state_and_admin(client, box, monkeypatch):
 
 
 def test_email_cv_held_while_busy_is_queued_once_the_position_is_free(box):
-    from app.services.candidates.portal_dispatch import dispatch_held_portal_cvs
+    from app.services.portal_dispatch import dispatch_held_portal_cvs
     box["deliver"](gmail_message("busy1", to="hra.test+REQ-IT-901@gmail.com", files=(("a.pdf", PDF + b"%a1"),)),
                    gmail_message("busy2", to="hra.test+REQ-IT-901@gmail.com", files=(("b.pdf", PDF + b"%b2"),),
                                  sender="b@example.test"))
@@ -241,8 +241,8 @@ def test_email_cv_held_while_busy_is_queued_once_the_position_is_free(box):
 
 def test_oversized_attachment_skipped_before_download_and_failed_message_retried(client, box, monkeypatch):
     from app.core.config import Settings
-    from app.services.intake import gmail_client, mail_intake
-    from app.services.intake.malware_scan import ScanUnavailable
+    from app.services import gmail_client, mail_intake
+    from app.services.malware_scan import ScanUnavailable
 
     # Production config guard: GMAIL_INTAKE_ENABLED outside dev/test requires clamav + encryption key.
     with pytest.raises(ValueError, match="GMAIL_INTAKE_ENABLED requires MALWARE_SCAN_MODE=clamav"):

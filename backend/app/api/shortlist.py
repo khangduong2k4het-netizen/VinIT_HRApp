@@ -10,8 +10,7 @@ from app.core.exceptions import NotFoundError
 from app.core.permissions import can_update_application_status
 from app.core.security import get_current_user
 from app.db.database import SessionLocal
-from app.services.positions.workflow_rules import add_business_days
-from app.services import audit
+from app.services.workflow_rules import add_business_days
 
 router = APIRouter()
 
@@ -37,7 +36,7 @@ def _require_hr(user_id: str, position_id: UUID):
 
 
 @router.get("/potential-recipients/{position_id}")
-def get_potential_recipients(position_id: UUID, current_user: dict = Depends(get_current_user)):
+async def get_potential_recipients(position_id: UUID, current_user: dict = Depends(get_current_user)):
     """Only active Hiring Managers assigned to this position can receive a share."""
     _require_hr(current_user["user_id"], position_id)
     db = SessionLocal()
@@ -57,7 +56,7 @@ def get_potential_recipients(position_id: UUID, current_user: dict = Depends(get
 
 
 @router.get("/shortlisted-applications/{position_id}")
-def list_shortlisted_applications(position_id: UUID, current_user: dict = Depends(get_current_user)):
+async def list_shortlisted_applications(position_id: UUID, current_user: dict = Depends(get_current_user)):
     _require_hr(current_user["user_id"], position_id)
     db = SessionLocal()
     try:
@@ -87,7 +86,7 @@ def list_shortlisted_applications(position_id: UUID, current_user: dict = Depend
 
 
 @router.post("/share", status_code=status.HTTP_201_CREATED)
-def create_shortlist_share(request: CreateShortlistShareRequest, current_user: dict = Depends(get_current_user)):
+async def create_shortlist_share(request: CreateShortlistShareRequest, current_user: dict = Depends(get_current_user)):
     user_id = current_user["user_id"]
     _require_hr(user_id, request.position_id)
     position_id, recipient = str(request.position_id), str(request.shared_with_user_id)
@@ -174,8 +173,10 @@ def create_shortlist_share(request: CreateShortlistShareRequest, current_user: d
                 JOIN app_private.criteria_items ci ON ci.criteria_version_id = sc.criteria_version_id
                 WHERE sc.scorecard_id = :scorecard_id
             """), {"scorecard_id": scorecard_id})
-        audit.record(db, "SHARE_SHORTLIST", "SHORTLIST_SHARE", actor=user_id, object_id=share_id,
-                     position_id=position_id)
+        db.execute(text("""
+            INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, position_id, outcome)
+            VALUES (:user_id, 'SHARE_SHORTLIST', 'SHORTLIST_SHARE', :share_id, :position_id, 'SUCCESS')
+        """), {"user_id": user_id, "share_id": share_id, "position_id": position_id})
         db.commit()
         return {"share_id": share_id, "status": "ACTIVE", "position_id": position_id,
                 "shared_with": recipient, "applications_count": len(ids), "due_at": due_at,
@@ -188,7 +189,7 @@ def create_shortlist_share(request: CreateShortlistShareRequest, current_user: d
 
 
 @router.get("/shared-with-me")
-def get_shortlists_shared_with_me(current_user: dict = Depends(get_current_user)):
+async def get_shortlists_shared_with_me(current_user: dict = Depends(get_current_user)):
     """Inbox for recipients and shares managed by HR responsible for the position."""
     db = SessionLocal()
     try:
@@ -262,7 +263,7 @@ def _get_share(db, share_id: str, user_id: str, lock: bool = False):
 
 
 @router.get("/{share_id}")
-def get_shortlist_detail(share_id: UUID, current_user: dict = Depends(get_current_user)):
+async def get_shortlist_detail(share_id: UUID, current_user: dict = Depends(get_current_user)):
     db = SessionLocal()
     try:
         result = _share_response(_get_share(db, str(share_id), current_user["user_id"]), current_user["user_id"])
@@ -300,8 +301,8 @@ def get_shortlist_detail(share_id: UUID, current_user: dict = Depends(get_curren
 
 
 @router.post("/{share_id}/feedback", status_code=status.HTTP_201_CREATED)
-def add_shortlist_feedback(share_id: UUID, request: ShortlistFeedbackRequest,
-                           current_user: dict = Depends(get_current_user)):
+async def add_shortlist_feedback(share_id: UUID, request: ShortlistFeedbackRequest,
+                                 current_user: dict = Depends(get_current_user)):
     content = request.content.strip()
     if not content:
         raise HTTPException(status_code=400, detail="Vui lòng nhập phản hồi")
@@ -330,7 +331,7 @@ def add_shortlist_feedback(share_id: UUID, request: ShortlistFeedbackRequest,
 
 
 @router.post("/{share_id}/revoke")
-def revoke_shortlist(share_id: UUID, current_user: dict = Depends(get_current_user)):
+async def revoke_shortlist(share_id: UUID, current_user: dict = Depends(get_current_user)):
     db = SessionLocal()
     try:
         share = _get_share(db, str(share_id), current_user["user_id"], lock=True)
@@ -340,8 +341,10 @@ def revoke_shortlist(share_id: UUID, current_user: dict = Depends(get_current_us
             UPDATE app_private.shortlist_shares SET status = 'REVOKED', revoked_at = NOW()
             WHERE share_id = :share_id
         """), {"share_id": str(share_id)})
-        audit.record(db, "REVOKE_SHORTLIST", "SHORTLIST_SHARE", actor=current_user["user_id"], object_id=str(share_id),
-                     position_id=str(share["position_id"]))
+        db.execute(text("""
+            INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, position_id, outcome)
+            VALUES (:user_id, 'REVOKE_SHORTLIST', 'SHORTLIST_SHARE', :share_id, :position_id, 'SUCCESS')
+        """), {"user_id": current_user["user_id"], "share_id": str(share_id), "position_id": str(share["position_id"])})
         db.commit()
         return {"status": "REVOKED", "share_id": share_id}
     except Exception:

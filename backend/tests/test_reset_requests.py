@@ -11,9 +11,8 @@ from sqlalchemy import text
 from app.core.config import settings
 from app.db.database import SessionLocal, engine
 from app.main import app
-from app.services.accounts import local_auth
-from app.services.candidates import mailer
-from app.services.accounts.accounts import provision_user
+from app.services import local_auth, mailer
+from app.services.accounts import provision_user
 
 pytestmark = pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"),
                                 reason="Requires a disposable local migrated *_test database")

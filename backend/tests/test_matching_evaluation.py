@@ -1,8 +1,8 @@
 import json
 from pathlib import Path
 
-from app.services.matching.deterministic_matching import deterministic_matcher
-from app.services.matching.evaluation import (
+from app.services.deterministic_matching import deterministic_matcher
+from app.services.evaluation import (
     build_repeatability_report,
     compare_assessments,
     compare_rankings,

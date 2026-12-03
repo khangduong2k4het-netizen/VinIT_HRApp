@@ -16,7 +16,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from app.core.config import settings
 from app.core.exceptions import FileValidationError
-from app.services.intake import document_processor as dp
+from app.services import document_processor as dp
 
 HAS_TESSERACT = shutil.which("tesseract") is not None
 needs_tesseract = pytest.mark.skipif(not HAS_TESSERACT, reason="Tesseract binary is not installed")
@@ -187,7 +187,7 @@ if os.environ.get("TEST_DATABASE_URL"):
     from sqlalchemy import text
 
     from app.db.database import engine
-    from app.services.retention import retention_automation as automation
+    from app.services import retention_automation as automation
     from test_phase1_integration import client, headers, purge_with_otp, seed, uid  # noqa: F401
 
 

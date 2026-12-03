@@ -17,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.services.matching.ltr import LTRError, train_ltr_model  # noqa: E402
+from app.services.ltr import LTRError, train_ltr_model  # noqa: E402
 
 
 def main() -> int:

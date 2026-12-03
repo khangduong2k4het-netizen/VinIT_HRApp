@@ -130,7 +130,7 @@ def test_templates_are_listed_for_hr_and_edited_by_hr_lead_only(client, mail):
 
 
 def test_header_injection_rejected_and_failed_smtp_can_be_retried(client, mail, monkeypatch):
-    from app.services.candidates.mailer import MailError, send_email
+    from app.services.mailer import MailError, send_email
     d = _compose(client, mail, "ACK_RECEIVED").json()
     route = f"/v1/candidate-emails/applications/{mail['app']}/emails"
     bad = client.post(route, headers=headers(mail["hr"]), json={

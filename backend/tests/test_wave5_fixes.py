@@ -207,7 +207,7 @@ def test_send_refused_before_it_starts_leaves_no_orphan_draft(client, mail, monk
 
 
 def test_failed_attempts_count_toward_the_hourly_limit(client, mail, monkeypatch):
-    from app.services.candidates.mailer import MailError
+    from app.services.mailer import MailError
     from app.api import candidate_emails
     monkeypatch.setattr(settings, "CANDIDATE_EMAIL_SEND_MODE", "smtp")
     monkeypatch.setattr(settings, "CANDIDATE_EMAIL_MAX_PER_HOUR", 2)
@@ -244,7 +244,7 @@ def test_mailbox_queue_stays_with_the_hr_system_roles(client, box):
 
 def test_message_retry_is_limited_and_cleans_up(client, box, monkeypatch):
     lead = headers(lead_user())  # mail not tied to a position is triaged by HR Lead / Admin
-    from app.services.intake import mail_intake
+    from app.services import mail_intake
     spent = _failed_message(box, retry_count=mail_intake.MAX_MESSAGE_RETRIES)
     r = client.post(f"/v1/mailbox/messages/{spent}/retry", headers=lead)
     assert r.status_code == 409 and "hết lượt" in r.json()["detail"]
@@ -269,7 +269,7 @@ def test_message_retry_is_limited_and_cleans_up(client, box, monkeypatch):
 
 
 def test_gmail_label_sync_never_breaks_the_hr_decision(box, monkeypatch):
-    from app.services.intake import gmail_client, mail_intake
+    from app.services import gmail_client, mail_intake
     with engine.connect() as conn:
         account = str(conn.execute(text("SELECT account_id FROM app_private.mailbox_accounts LIMIT 1")).scalar_one())
 
@@ -282,7 +282,7 @@ def test_gmail_label_sync_never_breaks_the_hr_decision(box, monkeypatch):
 
 def test_assign_and_ignore_do_not_wait_for_gmail(client, box, monkeypatch):
     lead = headers(lead_user())  # mail not tied to a position is triaged by HR Lead / Admin
-    from app.services.intake import mail_intake
+    from app.services import mail_intake
     scheduled = []
     monkeypatch.setattr(mail_intake, "schedule_triage_label_sync", lambda *a: scheduled.append(a))
     with engine.begin() as conn:

@@ -1,4 +1,4 @@
-from fastapi import status
+from fastapi import HTTPException, status
 
 
 class HRAException(Exception):

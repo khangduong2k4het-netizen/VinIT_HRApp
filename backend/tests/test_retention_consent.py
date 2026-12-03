@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from app.services.retention.retention import add_months, earliest_retention_months, retention_due_date
+from app.services.retention import add_months, earliest_retention_months, retention_due_date
 
 CLOSED = datetime(2026, 1, 15, tzinfo=timezone.utc)
 POLICY = {"policy_version": "p", "months": 60, "base_months": 12}
@@ -48,7 +48,7 @@ if os.environ.get("TEST_DATABASE_URL"):
     from sqlalchemy import text
 
     from app.db.database import engine
-    from app.services.retention import retention_automation as automation
+    from app.services import retention_automation as automation
     from test_ocr_images_retention import _close, _grant_lead
     from test_phase1_integration import client, headers, seed, uid  # noqa: F401
 

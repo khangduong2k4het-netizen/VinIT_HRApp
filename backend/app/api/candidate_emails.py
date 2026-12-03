@@ -11,6 +11,7 @@ or body.
 """
 from __future__ import annotations
 
+import json
 import re
 from datetime import datetime, timezone
 from typing import Literal, Optional
@@ -25,9 +26,8 @@ from app.core.config import settings
 from app.core.security import get_current_user
 from app.core.logging import get_logger
 from app.db.database import SessionLocal
-from app.services.candidates.mailer import MailError, email_enabled, send_email
-from app.services.candidates.talent_pool import ELIGIBLE_POOL_SQL, pool_block_message
-from app.services import audit
+from app.services.mailer import MailError, email_enabled, send_email
+from app.services.talent_pool import ELIGIBLE_POOL_SQL, pool_block_message
 
 router = APIRouter()
 logger = get_logger(__name__)
@@ -204,8 +204,11 @@ def _audit(db, user_id: str, action: str, application: dict, metadata: dict) -> 
     if application.get("pool"):
         metadata = {**metadata, "pool_invite": True, "scan_id": application["pool"]["scan_id"],
                     "target_position_id": application["pool"]["target_position_id"]}
-    audit.record(db, action, "APPLICATION", actor=user_id, object_id=str(application["application_id"]),
-                 position_id=str(application["position_id"]), metadata=metadata)
+    db.execute(text("""
+        INSERT INTO app_private.audit_events(actor_user_id, action_type, object_type, object_id, position_id, outcome, metadata)
+        VALUES (:u, :action, 'APPLICATION', :a, :p, 'SUCCESS', CAST(:m AS jsonb))
+    """), {"u": user_id, "action": action, "a": str(application["application_id"]),
+           "p": str(application["position_id"]), "m": json.dumps(metadata)})
 
 
 def _check_sendable(to_address: str, subject: str, body: str) -> None:
@@ -353,8 +356,9 @@ async def update_template(template_code: TemplateCode, body: TemplateUpdate, cur
                               "u": current_user["user_id"], "c": template_code}).mappings().first()
             if not row:
                 raise HTTPException(status_code=404, detail="Không tìm thấy mẫu thư")
-            audit.record(db, "UPDATE_EMAIL_TEMPLATE", "EMAIL_TEMPLATE", actor=current_user["user_id"],
-                         metadata={"template_code": template_code})
+            db.execute(text("""INSERT INTO app_private.audit_events(actor_user_id, action_type, object_type, outcome, metadata)
+                VALUES (:u, 'UPDATE_EMAIL_TEMPLATE', 'EMAIL_TEMPLATE', 'SUCCESS', CAST(:m AS jsonb))"""),
+                       {"u": current_user["user_id"], "m": json.dumps({"template_code": template_code})})
             db.commit()
             return dict(row)
         except Exception:
@@ -405,7 +409,7 @@ async def compose(application_id: UUID, body: ComposeRequest, current_user: dict
             if not template:
                 raise HTTPException(status_code=404, detail="Không tìm thấy mẫu thư")
             # A file name is not a name: greet "Anh/Chị" unless the CV gave a real one.
-            from app.services.candidates.talent_pool_scan import usable_candidate_name
+            from app.services.talent_pool_scan import usable_candidate_name
             cv_file = db.execute(text("""SELECT d.original_filename FROM app_private.application_documents d
                 WHERE d.application_id = :a AND d.document_type = 'CV' ORDER BY d.created_at LIMIT 1"""),
                                  {"a": str(application_id)}).scalar()

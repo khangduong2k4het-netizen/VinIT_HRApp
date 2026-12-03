@@ -9,9 +9,9 @@ import pytest
 from sqlalchemy import text
 
 from app.core.config import settings
-from app.services.intake import malware_scan
-from app.services.intake.malware_scan import ScanRejected, ScanUnavailable, scan_with_clamd
-from app.services.candidates.talent_pool import ineligibility_reason, pool_expiry
+from app.services import malware_scan
+from app.services.malware_scan import ScanRejected, ScanUnavailable, scan_with_clamd
+from app.services.talent_pool import ineligibility_reason, pool_expiry
 
 NOW = datetime(2026, 11, 17, tzinfo=timezone.utc)
 PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF"
@@ -325,7 +325,7 @@ def test_portal_job_is_tied_to_position_and_waits_for_a_running_job(client, port
         parked = conn.execute(text("""SELECT a.application_id, d.file_processing_status, d.processing_error
             FROM app_private.applications a JOIN app_private.application_documents d USING (application_id)
             WHERE a.source_code = 'PORTAL' ORDER BY a.created_at DESC LIMIT 1""")).one()
-    from app.services.candidates.portal_dispatch import DEFERRED_WHILE_BUSY
+    from app.services.portal_dispatch import DEFERRED_WHILE_BUSY
     assert parked.file_processing_status == "NEEDS_HR_REVIEW" and parked.processing_error == DEFERRED_WHILE_BUSY
     assert _count("SELECT COUNT(*) FROM app_private.operations WHERE position_id = :p", p=seed["pos"]) == 1
 
@@ -500,7 +500,7 @@ def test_mark_requires_valid_consent_and_scope(client, seed):
 @integration
 def test_eligible_pool_excludes_withdrawn_expired_and_pending_deletion(client, seed):
     from app.db.database import SessionLocal
-    from app.services.candidates.talent_pool import eligible_pool
+    from app.services.talent_pool import eligible_pool
     hr = headers(seed["hr"])
     good, withdrawn, expired, held = (_consented_application(seed) for _ in range(4))
     for a in (good, withdrawn, expired, held):
@@ -583,8 +583,8 @@ def test_withdrawal_still_works_when_the_portal_is_off(client, portal, monkeypat
 
 @integration
 def test_portal_gives_up_with_503_while_hr_holds_the_position(client, portal, monkeypatch):
-    from app.services.intake import submission
-    monkeypatch.setattr(submission, "LOCK_TIMEOUT", "300ms")
+    from app.api import public_intake
+    monkeypatch.setattr(public_intake, "LOCK_TIMEOUT", "300ms")
     conn = engine.connect()
     trans = conn.begin()
     try:
@@ -599,15 +599,15 @@ def test_portal_gives_up_with_503_while_hr_holds_the_position(client, portal, mo
 
 @integration
 def test_position_unpublished_after_lookup_is_refused_under_the_lock(client, portal, monkeypatch):
-    from app.services.intake import submission
-    real_admit = submission.admit
+    from app.api import public_intake
+    real_admit = public_intake._admit
 
     def admit_then_unpublish(code, ip_hash):
         pos = real_admit(code, ip_hash)
         with engine.begin() as conn:
             conn.execute(text("UPDATE app_private.positions SET public_apply_enabled = FALSE WHERE position_id = :p"), {"p": portal["pos"]})
         return pos
-    monkeypatch.setattr(submission, "admit", admit_then_unpublish)
+    monkeypatch.setattr(public_intake, "_admit", admit_then_unpublish)
     assert _apply(client, portal).status_code == 404
     assert _count("SELECT COUNT(*) FROM app_private.applications WHERE source_code = 'PORTAL'") == 0
 
@@ -630,7 +630,7 @@ def test_oversized_chunked_upload_is_413_through_the_real_app(client, portal, mo
 def test_worker_queues_held_portal_cvs_as_one_job(client, portal):
     """Bug #2: CVs that arrive while the position is busy are held, then queued together
     as one job once the position is free, without HR pressing "reprocess" for each."""
-    from app.services.candidates.portal_dispatch import LEGACY_DEFERRED_WHILE_BUSY, dispatch_held_portal_cvs
+    from app.services.portal_dispatch import LEGACY_DEFERRED_WHILE_BUSY, dispatch_held_portal_cvs
     seed = portal
     assert _apply(client, seed).status_code == 202  # first CV starts a job right away
     for i in range(3):
@@ -670,7 +670,7 @@ def test_worker_queues_held_portal_cvs_as_one_job(client, portal):
 
 @integration
 def test_held_portal_cvs_wait_while_position_is_closed(client, portal):
-    from app.services.candidates.portal_dispatch import dispatch_held_portal_cvs
+    from app.services.portal_dispatch import dispatch_held_portal_cvs
     seed = portal
     assert _apply(client, seed).status_code == 202
     assert _apply(client, seed, content=PDF + b"\n%held-closed").status_code == 202

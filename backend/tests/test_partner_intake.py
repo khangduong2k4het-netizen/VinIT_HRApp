@@ -163,7 +163,7 @@ def test_partner_rejects_a_file_that_is_not_a_cv(client, site):
 
 def test_worker_queues_held_partner_cvs_as_one_job(client, site):
     """Partner-site CVs arriving while a job runs on the position are held, then queued together."""
-    from app.services.candidates.portal_dispatch import dispatch_held_portal_cvs
+    from app.services.portal_dispatch import dispatch_held_portal_cvs
     s = site
     assert _submit(client, s, content=PDF + b"\n%first").status_code == 202
     assert _submit(client, s, content=PDF + b"\n%held-1").status_code == 202

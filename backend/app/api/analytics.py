@@ -1,4 +1,5 @@
 """F2.03 — operational analytics API (pilot report) and P3-2 AI quality dashboard."""
+import json
 from datetime import date
 from typing import Optional
 from uuid import UUID
@@ -8,16 +9,14 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
-from app.core.access import is_global
 from app.core.permissions import require_admin_role
 from app.core.security import get_current_user
 from app.db.database import SessionLocal
-from app.services.ai.ai_quality import (
+from app.services.ai_quality import (
     MARKER_NOTE_MAX, MARKER_TITLE_MAX, QualityError, evidence_calibration, golden_set_csv, golden_set_rows,
     quality_breakdown, quality_trends, resolve_period, version_markers,
 )
-from app.services.quality.analytics import AnalyticsError, has_any_hr_scope, operational_report, resolve_range
-from app.services import audit
+from app.services.analytics import AnalyticsError, has_any_hr_scope, has_global_scope, operational_report, resolve_range
 
 router = APIRouter()
 
@@ -143,9 +142,11 @@ async def create_quality_marker(body: MarkerInput, current_user: dict = Depends(
             """), {"d": body.occurred_on, "t": title, "n": (body.note or "").strip() or None,
                    "u": current_user["user_id"]}).scalar_one()
             # The audit record keeps ids and sizes only, never the marker text.
-            audit.record(db, "CREATE_QUALITY_MARKER", "QUALITY_MARKER", actor=current_user["user_id"],
-                         object_id=marker_id,
-                         metadata={"occurred_on": body.occurred_on.isoformat(), "title_length": len(title)})
+            db.execute(text("""
+                INSERT INTO app_private.audit_events(actor_user_id, action_type, object_type, object_id, outcome, metadata)
+                VALUES (:u, 'CREATE_QUALITY_MARKER', 'QUALITY_MARKER', :id, 'SUCCESS', CAST(:m AS jsonb))
+            """), {"u": current_user["user_id"], "id": marker_id,
+                   "m": json.dumps({"occurred_on": body.occurred_on.isoformat(), "title_length": len(title)})})
             db.commit()
             return {"marker_id": marker_id, "occurred_on": body.occurred_on.isoformat(), "title": title,
                     "note": (body.note or "").strip() or None}
@@ -177,7 +178,7 @@ async def export_quality_golden_set(
     def _run():
         db = SessionLocal()
         try:
-            if not is_global(db, current_user["user_id"]):
+            if not has_global_scope(db, current_user["user_id"]):
                 raise HTTPException(status_code=403, detail="Chỉ HR Lead hoặc Admin được xuất tập nhãn đánh giá AI")
             items = golden_set_rows(
                 db, user_id=current_user["user_id"], start=start, end=end,
@@ -185,9 +186,12 @@ async def export_quality_golden_set(
                 department_id=str(department_id) if department_id else None,
                 job_family_id=str(job_family_id) if job_family_id else None,
             )
-            audit.record(db, "EXPORT_QUALITY_GOLDEN_SET", "QUALITY_GOLDEN_SET", actor=current_user["user_id"],
-                         metadata={"date_from": start.isoformat(), "date_to": end.isoformat(), "format": fmt,
-                                   "row_count": len(items)})
+            db.execute(text("""
+                INSERT INTO app_private.audit_events(actor_user_id, action_type, object_type, outcome, metadata)
+                VALUES (:u, 'EXPORT_QUALITY_GOLDEN_SET', 'QUALITY_GOLDEN_SET', 'SUCCESS', CAST(:m AS jsonb))
+            """), {"u": current_user["user_id"],
+                   "m": json.dumps({"date_from": start.isoformat(), "date_to": end.isoformat(),
+                                    "format": fmt, "row_count": len(items)})})
             db.commit()
             return items
         except Exception:

@@ -9,9 +9,8 @@ from pydantic import ValidationError
 from sqlalchemy import text
 
 from app.core.config import Settings, settings
-from app.services.accounts import local_auth
-from app.services.ai import mock_ai
-from app.services.ai.llm_client import LLMClient
+from app.services import local_auth, mock_ai
+from app.services.llm_client import LLMClient
 
 SECRET = "x" * 48
 

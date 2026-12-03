@@ -18,9 +18,7 @@ from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Uploa
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import text
 
-from app.api.public_intake import read_checked_upload
-from app.services.intake.portal_repository import OPEN_POSITION_SQL
-from app.services.intake.submission import admit, commit_application
+from app.api.public_intake import OPEN_POSITION_SQL, _admit, _commit_application, read_checked_upload
 from app.core.config import settings
 from app.db.database import SessionLocal
 
@@ -121,13 +119,13 @@ async def submit_application(position_code: str, file: UploadFile = File(...),
         except ValueError:
             raise HTTPException(status_code=422, detail="consented_at phải theo định dạng ISO 8601") from None
     # Per-site limit, on its own counter (the bucket is the client id, not an address).
-    pos = await run_in_threadpool(admit, position_code, f"partner:{client['client_id']}",
+    pos = await run_in_threadpool(_admit, position_code, f"partner:{client['client_id']}",
                                   settings.INTAKE_MAX_PER_CLIENT_HOUR)
     if pos is None:
         raise HTTPException(status_code=404, detail="Vị trí không còn nhận hồ sơ.")
     filename, content, mime, size = await read_checked_upload(file)
     return await run_in_threadpool(
-        commit_application, pos, filename=filename, content=content, mime=mime, declared_type=file.content_type,
+        _commit_application, pos, filename=filename, content=content, mime=mime, declared_type=file.content_type,
         size=size, sha=hashlib.sha256(content).hexdigest(),
         # The site's mandatory consent covers this position, AI-assisted assessment,
         # 5-year storage and reuse for other positions (same scope as the /apply portal).

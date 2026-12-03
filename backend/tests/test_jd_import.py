@@ -7,8 +7,8 @@ import httpx
 import pytest
 from sqlalchemy import text
 
-from app.services.intake import jd_import
-from app.services.intake.jd_import import JDImportError, extract_job_page, fetch_page, validate_url
+from app.services import jd_import
+from app.services.jd_import import JDImportError, extract_job_page, fetch_page, validate_url
 
 PUBLIC_IP = "93.184.216.34"
 
@@ -139,7 +139,7 @@ if os.environ.get("TEST_DATABASE_URL"):
 
 @integration
 def test_api_returns_a_reviewable_draft_and_audits_only_metadata(client, seed, monkeypatch):
-    from app.services.ai.llm_client import LLMError, llm_client
+    from app.services.llm_client import LLMError, llm_client
 
     async def fake_fetch(url):
         return "https://vinuni.talent.vn/job/11227", LD_PAGE
@@ -198,7 +198,7 @@ def test_api_returns_a_reviewable_draft_and_audits_only_metadata(client, seed, m
 
 
 def test_sectioned_ai_output_is_flattened_to_plain_text():
-    from app.services.ai.llm_client import _jd_sections_to_text
+    from app.services.llm_client import _jd_sections_to_text
     text = _jd_sections_to_text({"Summary": "QA engineer for 3D medical devices",
                                  "Requirements": ["Bachelor in Engineering", "ISO 13485 knowledge"]})
     assert text == "Summary\nQA engineer for 3D medical devices\n\nRequirements\n- Bachelor in Engineering\n- ISO 13485 knowledge"
@@ -206,7 +206,7 @@ def test_sectioned_ai_output_is_flattened_to_plain_text():
 
 
 def test_level_is_one_of_the_standard_levels_or_empty():
-    from app.services.intake.jd_import import guess_level_from_title, normalize_level
+    from app.services.jd_import import guess_level_from_title, normalize_level
     assert [normalize_level(v) for v in ("senior", "Sr.", "Mid-level", "Trưởng nhóm", "Rockstar", "", None)] == \
         ["Senior", "Senior", "Middle", "Lead", "", "", ""]
     assert guess_level_from_title("Senior Data Engineer") == "Senior"
@@ -218,7 +218,7 @@ def test_level_is_one_of_the_standard_levels_or_empty():
 
 def test_model_output_with_a_made_up_level_is_cleaned(monkeypatch):
     import asyncio
-    from app.services.ai.llm_client import llm_client
+    from app.services.llm_client import llm_client
 
     async def fake_call(**kwargs):
         return {"is_job_posting": True, "title": "Data Engineer", "level": "Ninja", "jd_content": "Requirements",
@@ -231,7 +231,7 @@ def test_model_output_with_a_made_up_level_is_cleaned(monkeypatch):
 
 def test_level_basis_marks_inferred_levels(monkeypatch):
     import asyncio
-    from app.services.ai.llm_client import llm_client
+    from app.services.llm_client import llm_client
     replies = iter([
         {"level": "Middle", "level_basis": "INFERRED"},
         {"level": "senior", "level_basis": "stated"},

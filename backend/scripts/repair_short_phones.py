@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from sqlalchemy import text  # noqa: E402
 
-from app.services.intake.cross_duplicates import refresh_application  # noqa: E402
+from app.services.cross_duplicates import refresh_application  # noqa: E402
 
 _SHORT = "phone IS NOT NULL AND length(regexp_replace(phone, '\\D', '', 'g')) < 9"
 

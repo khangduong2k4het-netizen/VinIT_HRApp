@@ -1,8 +1,4 @@
-"""Applications: CV upload batches, reprocessing, lists and detail, HR status decisions, CV download.
-
-Access checks, file storage, transactions and audit live here; SQL is in ``app.services.applications.repository``.
-"""
-from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Query
+from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Query, Request
 from fastapi.responses import FileResponse
 from typing import List, Optional
 from uuid import UUID, uuid4
@@ -10,9 +6,9 @@ from app.core.security import get_current_user
 from app.core.permissions import (
     application_access, can_update_application_status, check_position_access, is_system_admin,
 )
-from app.services.ai.ai_config import sanitize_provider_snapshot
+from app.services.ai_config import sanitize_provider_snapshot
 from app.core.config import settings
-from app.services.matching.override_rules import REASON_CODES, classify_override, override_reason_error
+from app.services.override_rules import REASON_CODES, classify_override, override_reason_error
 from app.core.logging import get_logger
 from app.core.exceptions import (
     FileValidationError,
@@ -24,16 +20,18 @@ from app.schemas.applications import (
     ApplicationWithAssessment,
     ApplicationStatus,
     ApplicationStatusUpdate,
+    CVBatch,
+    CVUploadItem,
+    FileProcessingStatus,
 )
 from app.schemas.common import OperationResponse
-from app.schemas.responses import ApplicationStatusEvent, CVAccess, OverrideCheck
 from app.db.supabase import get_supabase_client
 from app.db.database import SessionLocal
-from app.services.applications import repository as repo
-from app.services.intake.document_processor import MIME_EXTENSIONS, document_processor
+from sqlalchemy import text
+from app.services.document_processor import MIME_EXTENSIONS, document_processor
 import os
+import json
 import aiofiles
-from app.services import audit
 
 router = APIRouter()
 logger = get_logger(__name__)
@@ -56,7 +54,7 @@ async def create_cv_batch(position_id: UUID, files: List[UploadFile] = File(...)
                           current_user: dict = Depends(get_current_user)):
     """Save the batch transactionally; the worker cannot see it until commit."""
     user_id, position_id_str = current_user["user_id"], str(position_id)
-    check_position_access(position_id, current_user, required_roles=["HR_RECRUITER"])
+    await check_position_access(position_id, current_user, required_roles=["HR_RECRUITER"])
     if not files or len(files) > settings.MAX_FILES_PER_BATCH:
         raise HTTPException(status_code=400, detail=f"Vui lòng chọn từ 1 đến {settings.MAX_FILES_PER_BATCH} tệp")
     sizes = []
@@ -75,18 +73,30 @@ async def create_cv_batch(position_id: UUID, files: List[UploadFile] = File(...)
     saved_paths = []
     accepted = failed = 0
     try:
-        pos = repo.lock_position_status(db, position_id_str)
+        pos = db.execute(text("SELECT status FROM app_private.positions WHERE position_id = :id FOR UPDATE"), {"id": position_id_str}).scalar_one_or_none()
         if pos is None:
             raise NotFoundError("Position")
         if pos != "OPEN":
             raise HTTPException(status_code=400, detail="Không thể tải CV cho vị trí đã đóng hoặc tạm dừng")
-        if not repo.has_current_approved_criteria(db, position_id_str):
+        approved = db.execute(text("""SELECT 1 FROM app_private.criteria_versions WHERE position_id = :id AND status = 'APPROVED'
+            AND jd_version_id = (SELECT jd_version_id FROM app_private.jd_versions WHERE position_id = :id ORDER BY version_number DESC LIMIT 1) LIMIT 1"""), {"id": position_id_str}).first()
+        if not approved:
             raise HTTPException(status_code=400, detail="Tiêu chí cần được HR và Hiring Manager duyệt trước khi tải CV")
-        if repo.has_active_processing(db, position_id_str):
+        active = db.execute(text("""
+            SELECT 1 FROM app_private.operations WHERE position_id = :id
+              AND capability IN ('CV_PROCESSING', 'ASSESSMENT', 'RANKING') AND status IN ('PENDING', 'PROCESSING') LIMIT 1
+        """), {"id": position_id_str}).first()
+        if active:
             raise HTTPException(status_code=409, detail="Vị trí đang có tác vụ xử lý. Vui lòng đợi tác vụ hoàn tất trước khi tải thêm CV.")
-        operation_id = repo.insert_cv_operation(db, position_id_str, user_id)
-        batch_id = repo.insert_batch(db, position_id=position_id_str, user_id=user_id, operation_id=operation_id,
-                                     total_files=len(files), total_size=total_size)
+        operation_id = db.execute(text("""
+            INSERT INTO app_private.operations (position_id, capability, status, requested_by)
+            VALUES (:position_id, 'CV_PROCESSING', 'PENDING', :user_id) RETURNING operation_id
+        """), {"position_id": position_id_str, "user_id": user_id}).scalar_one()
+        batch_id = db.execute(text("""
+            INSERT INTO app_private.cv_batches (position_id, uploaded_by, operation_id, status, total_files, total_size_bytes)
+            VALUES (:position_id, :user_id, :operation_id, 'PROCESSING', :total, :size) RETURNING batch_id
+        """), {"position_id": position_id_str, "user_id": user_id, "operation_id": operation_id,
+                "total": len(files), "size": total_size}).scalar_one()
         for file, size in zip(files, sizes):
             filename = os.path.basename(file.filename or 'unnamed')
             error = None
@@ -103,7 +113,10 @@ async def create_cv_batch(position_id: UUID, files: List[UploadFile] = File(...)
             if error:
                 failed += 1
             else:
-                app_id = repo.insert_application(db, position_id_str, user_id)
+                app_id = db.execute(text("""
+                    INSERT INTO app_private.applications (position_id, created_by)
+                    VALUES (:position_id, :user_id) RETURNING application_id
+                """), {"position_id": position_id_str, "user_id": user_id}).scalar_one()
                 extension = MIME_EXTENSIONS[detected_mime]
                 storage_path = f"{position_id_str}/{app_id}/{uuid4()}{extension}"
                 # Track before I/O so even a partially written file or an
@@ -117,17 +130,30 @@ async def create_cv_batch(position_id: UUID, files: List[UploadFile] = File(...)
                 else:
                     storage.storage.from_(settings.SUPABASE_STORAGE_BUCKET_CV).upload(
                         path=storage_path, file=content, file_options={"content-type": detected_mime})
-                document_id = repo.insert_cv_document(db, app_id, bucket=settings.SUPABASE_STORAGE_BUCKET_CV,
-                                                      storage_path=storage_path, filename=filename,
-                                                      mime=detected_mime, size=size)
-                repo.ensure_identity_row(db, app_id)
-                repo.queue_extraction(db, document_id, operation_id)
+                document_id = db.execute(text("""
+                    INSERT INTO app_private.application_documents (application_id, document_type, bucket, storage_path,
+                        original_filename, mime_type, size_bytes, file_processing_status)
+                    VALUES (:app_id, 'CV', :bucket, :storage_path, :filename, :mime, :size, 'RECEIVED') RETURNING document_id
+                """), {"app_id": app_id, "bucket": settings.SUPABASE_STORAGE_BUCKET_CV, "storage_path": storage_path,
+                        "filename": filename, "mime": detected_mime, "size": size}).scalar_one()
+                db.execute(text("INSERT INTO app_private.application_identities (application_id) VALUES (:id)"), {"id": app_id})
+                db.execute(text("""
+                    INSERT INTO app_private.document_processing_runs (document_id, operation_id, extraction_type, status)
+                    VALUES (:document_id, :operation_id, 'INITIAL_EXTRACTION', 'PENDING')
+                """), {"document_id": document_id, "operation_id": operation_id})
                 accepted += 1
-            repo.insert_batch_item(db, batch_id, filename=filename, declared_mime=file.content_type,
-                                   detected_mime=detected_mime, size=size, error=error, application_id=app_id)
-        repo.set_batch_failed_count(db, batch_id, failed)
-        audit.record(db, "UPLOAD_CV_BATCH", "CV_BATCH", actor=user_id, object_id=batch_id, position_id=position_id_str,
-                     metadata={"total_files": len(files), "accepted": accepted, "failed": failed})
+            db.execute(text("""
+                INSERT INTO app_private.cv_batch_items (batch_id, original_filename, declared_mime_type, detected_mime_type,
+                    size_bytes, validation_result, error_code, application_id)
+                VALUES (:batch_id, :filename, :declared, :detected, :size, :result, :error, :app_id)
+            """), {"batch_id": batch_id, "filename": filename, "declared": file.content_type, "detected": detected_mime,
+                    "size": size, "result": 'ERROR' if error else 'ACCEPTED', "error": error, "app_id": app_id})
+        db.execute(text("UPDATE app_private.cv_batches SET failed_files = :failed WHERE batch_id = :id"), {"failed": failed, "id": batch_id})
+        db.execute(text("""
+            INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, position_id, outcome, metadata)
+            VALUES (:user_id, 'UPLOAD_CV_BATCH', 'CV_BATCH', :batch_id, :position_id, 'SUCCESS', CAST(:metadata AS jsonb))
+        """), {"user_id": user_id, "batch_id": batch_id, "position_id": position_id_str,
+                "metadata": json.dumps({"total_files": len(files), "accepted": accepted, "failed": failed})})
         db.commit()
         return OperationResponse(operation_id=operation_id, status="pending",
                                  message=f"Đã nhận {accepted} tệp hợp lệ, {failed} tệp lỗi.")
@@ -150,7 +176,7 @@ async def create_cv_batch(position_id: UUID, files: List[UploadFile] = File(...)
 
 
 @router.post("/{application_id}/reprocess", response_model=OperationResponse, status_code=status.HTTP_202_ACCEPTED)
-def reprocess_application_cv(application_id: UUID, current_user: dict = Depends(get_current_user)):
+async def reprocess_application_cv(application_id: UUID, current_user: dict = Depends(get_current_user)):
     """Queue one failed CV document for extraction/profile/assessment again.
 
     A new operation and one-item batch are created for traceability; the
@@ -159,40 +185,85 @@ def reprocess_application_cv(application_id: UUID, current_user: dict = Depends(
     user_id, app_id = current_user["user_id"], str(application_id)
     db = SessionLocal()
     try:
-        app = repo.lock_application(db, app_id)
+        app = db.execute(text("""
+            SELECT application_id, position_id FROM app_private.applications
+            WHERE application_id = :app_id FOR UPDATE
+        """), {"app_id": app_id}).mappings().first()
         if not app:
             raise NotFoundError("Application")
         position_id = str(app["position_id"])
         if not can_update_application_status(user_id, position_id):
             raise HTTPException(status_code=403, detail="Chỉ HR phụ trách mới được xử lý lại CV")
 
-        position_status = repo.lock_position_status(db, position_id)
+        position_status = db.execute(text("""
+            SELECT status FROM app_private.positions WHERE position_id = :id FOR UPDATE
+        """), {"id": position_id}).scalar_one_or_none()
         if position_status is None:
             raise NotFoundError("Position")
         if position_status != "OPEN":
             raise HTTPException(status_code=400, detail="Không thể xử lý lại CV cho vị trí đã đóng hoặc tạm dừng")
-        if not repo.has_current_approved_criteria(db, position_id):
+        approved = db.execute(text("""
+            SELECT 1 FROM app_private.criteria_versions WHERE position_id = :id AND status = 'APPROVED'
+              AND jd_version_id = (SELECT jd_version_id FROM app_private.jd_versions
+                                   WHERE position_id = :id ORDER BY version_number DESC LIMIT 1) LIMIT 1
+        """), {"id": position_id}).first()
+        if not approved:
             raise HTTPException(status_code=400, detail="Tiêu chí cần được HR và Hiring Manager duyệt trước khi tải CV")
-        if repo.has_active_processing(db, position_id):
+        active = db.execute(text("""
+            SELECT 1 FROM app_private.operations WHERE position_id = :id
+              AND capability IN ('CV_PROCESSING', 'ASSESSMENT', 'RANKING')
+              AND status IN ('PENDING', 'PROCESSING') LIMIT 1
+        """), {"id": position_id}).first()
+        if active:
             raise HTTPException(status_code=409, detail="Vị trí đang có tác vụ xử lý. Vui lòng đợi tác vụ hoàn tất trước khi xử lý lại CV.")
 
-        doc = repo.latest_cv_document(db, app_id, for_update=True)
+        doc = db.execute(text("""
+            SELECT * FROM app_private.application_documents
+            WHERE application_id = :app_id AND document_type = 'CV'
+            ORDER BY created_at DESC, document_id DESC LIMIT 1 FOR UPDATE
+        """), {"app_id": app_id}).mappings().first()
         if not doc:
             raise NotFoundError("CV document")
         if doc["file_processing_status"] not in ("NEEDS_HR_REVIEW", "ERROR_UNSUPPORTED"):
             raise HTTPException(status_code=409, detail="Hồ sơ không ở trạng thái cần xử lý lại")
 
-        operation_id = repo.insert_cv_operation(db, position_id, user_id)
-        batch_id = repo.insert_batch(db, position_id=position_id, user_id=user_id, operation_id=operation_id,
-                                     total_files=1, total_size=doc["size_bytes"])
-        repo.insert_batch_item(db, batch_id, filename=doc["original_filename"], declared_mime=doc["mime_type"],
-                               detected_mime=doc["mime_type"], size=doc["size_bytes"], error=None, application_id=app_id)
-        repo.ensure_identity_row(db, app_id, may_exist=True)
-        repo.reset_document_for_reprocess(db, doc["document_id"])
-        repo.queue_extraction(db, doc["document_id"], operation_id)
-        audit.record(db, "REPROCESS_CV_DOCUMENT", "APPLICATION", actor=user_id, object_id=app_id,
-                     position_id=position_id,
-                     metadata={"document_id": str(doc["document_id"]), "batch_id": str(batch_id)})
+        operation_id = db.execute(text("""
+            INSERT INTO app_private.operations (position_id, capability, status, requested_by)
+            VALUES (:position_id, 'CV_PROCESSING', 'PENDING', :user_id) RETURNING operation_id
+        """), {"position_id": position_id, "user_id": user_id}).scalar_one()
+        batch_id = db.execute(text("""
+            INSERT INTO app_private.cv_batches
+                (position_id, uploaded_by, operation_id, status, total_files, total_size_bytes)
+            VALUES (:position_id, :user_id, :operation_id, 'PROCESSING', 1, :size) RETURNING batch_id
+        """), {"position_id": position_id, "user_id": user_id, "operation_id": operation_id,
+                "size": doc["size_bytes"]}).scalar_one()
+        db.execute(text("""
+            INSERT INTO app_private.cv_batch_items
+                (batch_id, original_filename, declared_mime_type, detected_mime_type,
+                 size_bytes, validation_result, application_id)
+            VALUES (:batch_id, :filename, :mime, :mime, :size, 'ACCEPTED', :app_id)
+        """), {"batch_id": batch_id, "filename": doc["original_filename"], "mime": doc["mime_type"],
+                "size": doc["size_bytes"], "app_id": app_id})
+        db.execute(text("""
+            INSERT INTO app_private.application_identities (application_id) VALUES (:id)
+            ON CONFLICT (application_id) DO NOTHING
+        """), {"id": app_id})
+        db.execute(text("""
+            UPDATE app_private.application_documents
+            SET file_processing_status = 'RECEIVED', processing_error = NULL
+            WHERE document_id = :document_id
+        """), {"document_id": doc["document_id"]})
+        db.execute(text("""
+            INSERT INTO app_private.document_processing_runs (document_id, operation_id, extraction_type, status)
+            VALUES (:document_id, :operation_id, 'INITIAL_EXTRACTION', 'PENDING')
+        """), {"document_id": doc["document_id"], "operation_id": operation_id})
+        db.execute(text("""
+            INSERT INTO app_private.audit_events
+                (actor_user_id, action_type, object_type, object_id, position_id, outcome, metadata)
+            VALUES (:user_id, 'REPROCESS_CV_DOCUMENT', 'APPLICATION', :app_id, :position_id, 'SUCCESS',
+                    CAST(:metadata AS jsonb))
+        """), {"user_id": user_id, "app_id": app_id, "position_id": position_id,
+                "metadata": json.dumps({"document_id": str(doc["document_id"]), "batch_id": str(batch_id)})})
         db.commit()
         return OperationResponse(operation_id=operation_id, status="pending",
                                  message="Đã đưa CV vào hàng đợi xử lý lại.")
@@ -226,7 +297,7 @@ def _normalize_application(app: dict) -> None:
 
 
 @router.get("", response_model=List[ApplicationWithAssessment])
-def list_applications(
+async def list_applications(
     position_id: UUID = Query(...),
     status_filter: Optional[ApplicationStatus] = Query(None, alias="status"),
     matching_status: Optional[str] = Query(None),
@@ -235,13 +306,40 @@ def list_applications(
     current_user: dict = Depends(get_current_user)
 ):
     """List applications only for HR assigned to the position."""
-    check_position_access(position_id, current_user, required_roles=["HR_RECRUITER"])
+    await check_position_access(position_id, current_user, required_roles=["HR_RECRUITER"])
     db = SessionLocal()
     try:
-        applications = repo.list_for_position(db, str(position_id),
-                                              status=status_filter.value if status_filter else None,
-                                              matching_status=matching_status, page_size=page_size,
-                                              offset=(page - 1) * page_size)
+        rows = db.execute(text("""
+            SELECT a.*, row_to_json(i) AS identity, COALESCE(d.documents, '[]'::jsonb) AS documents,
+                   row_to_json(latest) AS latest_assessment,
+                   EXISTS (SELECT 1 FROM app_private.duplicate_signals ds
+                           WHERE ds.position_id = a.position_id AND ds.review_status = 'PENDING'
+                             AND (ds.application_id_1 = a.application_id OR ds.application_id_2 = a.application_id)) AS has_duplicate_warning
+            FROM app_private.applications a
+            LEFT JOIN app_private.application_identities i ON i.application_id = a.application_id
+            LEFT JOIN LATERAL (
+                SELECT jsonb_agg(to_jsonb(ad) ORDER BY ad.created_at DESC) AS documents
+                FROM app_private.application_documents ad WHERE ad.application_id = a.application_id
+            ) d ON TRUE
+            LEFT JOIN LATERAL (
+                SELECT ar.* FROM app_private.assessment_runs ar
+                WHERE ar.application_id = a.application_id AND ar.status = 'COMPLETED'
+                  AND ar.profile_version_id = (SELECT profile_version_id FROM app_private.profile_versions
+                      WHERE application_id = a.application_id AND status = 'COMPLETED' ORDER BY version_number DESC LIMIT 1)
+                  AND ar.criteria_version_id = (SELECT c.criteria_version_id FROM app_private.criteria_versions c
+                      WHERE c.position_id = a.position_id AND c.status = 'APPROVED'
+                        AND c.jd_version_id = (SELECT jd_version_id FROM app_private.jd_versions
+                            WHERE position_id = a.position_id ORDER BY version_number DESC LIMIT 1)
+                      ORDER BY c.version_number DESC LIMIT 1)
+                ORDER BY ar.created_at DESC, ar.assessment_id DESC LIMIT 1
+            ) latest ON TRUE
+            WHERE a.position_id = :position_id
+              AND (CAST(:status_filter AS text) IS NULL OR a.application_status = :status_filter)
+              AND (CAST(:matching_status AS text) IS NULL OR COALESCE(latest.matching_status, 'NOT_ASSESSED') = :matching_status)
+            ORDER BY a.created_at DESC, a.application_id DESC LIMIT :page_size OFFSET :offset
+        """), {"position_id": str(position_id), "status_filter": status_filter.value if status_filter else None,
+                "matching_status": matching_status, "page_size": page_size, "offset": (page - 1) * page_size}).mappings().all()
+        applications = [dict(row) for row in rows]
         for item in applications:
             if isinstance(item.get("latest_assessment"), dict):
                 item["latest_assessment"]["provider_model_snapshot"] = sanitize_provider_snapshot(
@@ -254,23 +352,50 @@ def list_applications(
 
 
 @router.get("/{application_id}", response_model=ApplicationWithAssessment)
-def get_application(application_id: UUID, current_user: dict = Depends(get_current_user)):
+async def get_application(application_id: UUID, current_user: dict = Depends(get_current_user)):
     """Get a visible application's latest completed assessment and authorized evidence."""
     app_id = str(application_id)
     db = SessionLocal()
     try:
-        row = repo.application_with_identity(db, app_id)
+        row = db.execute(text("""
+            SELECT a.*, row_to_json(i) AS identity FROM app_private.applications a
+            LEFT JOIN app_private.application_identities i ON i.application_id = a.application_id
+            WHERE a.application_id = :id
+        """), {"id": app_id}).mappings().first()
         if not row:
             raise NotFoundError("Application")
         access = application_access(current_user["user_id"], str(row["position_id"]), app_id)
         app = dict(row)
         app.update(access)
-        app["documents"] = repo.documents(db, app_id)
+        documents = db.execute(text("SELECT * FROM app_private.application_documents WHERE application_id = :id ORDER BY created_at DESC"), {"id": app_id}).mappings().all()
+        app["documents"] = [dict(d) for d in documents]
         _normalize_application(app)
-        app["has_duplicate_warning"] = bool(access["can_update_status"]
-                                            and repo.has_pending_duplicate(db, app_id, str(row["position_id"])))
-        latest = repo.visible_current_assessment(db, app_id, hr_access=access["can_update_status"],
-                                                 user_id=current_user["user_id"])
+        app["has_duplicate_warning"] = bool(access["can_update_status"] and db.execute(text("""
+            SELECT EXISTS(SELECT 1 FROM app_private.duplicate_signals WHERE position_id = :position_id
+                AND review_status = 'PENDING' AND (application_id_1 = :id OR application_id_2 = :id))
+        """), {"id": app_id, "position_id": str(row["position_id"])}).scalar_one())
+        assessment = db.execute(text("""
+            SELECT ar.* FROM app_private.assessment_runs ar
+            JOIN app_private.applications a ON a.application_id = ar.application_id
+            WHERE ar.application_id = :id AND ar.status = 'COMPLETED'
+                  AND ar.profile_version_id = (SELECT profile_version_id FROM app_private.profile_versions
+                      WHERE application_id = a.application_id AND status = 'COMPLETED' ORDER BY version_number DESC LIMIT 1)
+                  AND ar.criteria_version_id = (SELECT c.criteria_version_id FROM app_private.criteria_versions c
+                      WHERE c.position_id = a.position_id AND c.status = 'APPROVED'
+                        AND c.jd_version_id = (SELECT jd_version_id FROM app_private.jd_versions
+                            WHERE position_id = a.position_id ORDER BY version_number DESC LIMIT 1)
+                      ORDER BY c.version_number DESC LIMIT 1)
+                  AND (:hr_access OR EXISTS (
+                      SELECT 1 FROM app_private.shortlist_share_items si
+                      JOIN app_private.shortlist_shares s ON s.share_id = si.share_id
+                      JOIN app_private.position_assignments hm ON hm.position_id = s.position_id
+                          AND hm.user_id = s.shared_with AND hm.position_role = 'HIRING_MANAGER' AND hm.revoked_at IS NULL
+                      WHERE s.shared_with = :user_id AND s.status = 'ACTIVE'
+                        AND si.application_id = a.application_id AND si.assessment_id = ar.assessment_id
+                  ))
+            ORDER BY ar.created_at DESC, ar.assessment_id DESC LIMIT 1
+        """), {"id": app_id, "hr_access": access["can_update_status"], "user_id": current_user["user_id"]}).mappings().first()
+        latest = dict(assessment) if assessment else None
         if latest:
             latest["provider_model_snapshot"] = sanitize_provider_snapshot(
                 latest.get("provider_model_snapshot"),
@@ -281,11 +406,32 @@ def get_application(application_id: UUID, current_user: dict = Depends(get_curre
             latest["criterion_results"] = []
             # A separate summary-only share must not gain evidence just because
             # another active share grants access to an older CV snapshot.
-            can_view_evidence = access["can_update_status"] or bool(access["can_view_cv"] and repo.shared_with_cv_view(
-                db, user_id=current_user["user_id"], application_id=app_id, assessment_id=latest["assessment_id"]))
+            can_view_evidence = access["can_update_status"] or bool(access["can_view_cv"] and db.execute(text("""
+                SELECT 1 FROM app_private.shortlist_share_items si
+                JOIN app_private.shortlist_shares s ON s.share_id = si.share_id
+                JOIN app_private.position_assignments hm ON hm.position_id = s.position_id
+                    AND hm.user_id = s.shared_with AND hm.position_role = 'HIRING_MANAGER' AND hm.revoked_at IS NULL
+                WHERE s.shared_with = :user_id AND s.status = 'ACTIVE' AND s.allow_cv_view
+                  AND si.application_id = :application_id AND si.assessment_id = :assessment_id
+            """), {"user_id": current_user["user_id"], "application_id": app_id,
+                    "assessment_id": latest["assessment_id"]}).first())
             app["can_view_assessment_evidence"] = can_view_evidence
             if can_view_evidence:
-                latest["criterion_results"] = repo.criterion_results_with_evidence(db, str(latest["assessment_id"]))
+                results = db.execute(text("""
+                    SELECT car.*, ci.name AS criterion_name, ci.category,
+                           car.requires_hr_verification AS requires_verification
+                    FROM app_private.criterion_assessment_results car
+                    JOIN app_private.criteria_items ci ON ci.criterion_id = car.criterion_id
+                    WHERE car.assessment_id = :assessment_id ORDER BY ci.display_order, ci.criterion_id
+                """), {"assessment_id": str(latest["assessment_id"])}).mappings().all()
+                for item in results:
+                    criterion_result = dict(item)
+                    evidence = db.execute(text("""
+                        SELECT evidence_id, verbatim_quote, page_number, verification_status
+                        FROM app_private.evidence_items WHERE criterion_result_id = :result_id ORDER BY created_at
+                    """), {"result_id": str(item["result_id"])}).mappings().all()
+                    criterion_result["evidence"] = [dict(e) for e in evidence]
+                    latest["criterion_results"].append(criterion_result)
         app["latest_assessment"] = latest
         if not access["can_view_cv"]:
             # Summary-only sharing includes the display name, not contact
@@ -300,35 +446,65 @@ def get_application(application_id: UUID, current_user: dict = Depends(get_curre
         db.close()
 
 
-@router.get("/{application_id}/status-events", response_model=List[ApplicationStatusEvent])
-def list_application_status_events(application_id: UUID, current_user: dict = Depends(get_current_user)):
+@router.get("/{application_id}/status-events")
+async def list_application_status_events(application_id: UUID, current_user: dict = Depends(get_current_user)):
     """Recruiter-only decision history, including reasons and notes."""
     db = SessionLocal()
     try:
-        position_id = repo.application_position(db, str(application_id))
+        position_id = db.execute(text("SELECT position_id FROM app_private.applications WHERE application_id = :id"),
+                                 {"id": str(application_id)}).scalar_one_or_none()
         if not position_id:
             raise NotFoundError("Application")
         if not can_update_application_status(current_user["user_id"], str(position_id)):
             raise HTTPException(status_code=403, detail="Chỉ HR phụ trách được xem lịch sử quyết định")
-        return repo.status_events(db, str(application_id))
+        rows = db.execute(text("""
+            SELECT e.event_id, e.previous_status, e.new_status, e.reason_code AS reason, e.note,
+                   e.changed_at, p.display_name AS changed_by_name
+            FROM app_private.application_status_events e
+            LEFT JOIN app_private.user_profiles p ON p.user_id = e.changed_by
+            WHERE e.application_id = :id ORDER BY e.changed_at DESC, e.event_id DESC
+        """), {"id": str(application_id)}).mappings().all()
+        return [dict(row) for row in rows]
     finally:
         db.close()
 
 
-@router.get("/{application_id}/override-check", response_model=OverrideCheck)
-def check_status_override(application_id: UUID, new_status: ApplicationStatus,
-                          current_user: dict = Depends(get_current_user)):
+def _current_ai_conclusion(db, app_id: str) -> dict:
+    """The AI conclusion HR sees now: the latest completed assessment for the
+    current profile under the approved criteria of the latest JD."""
+    row = db.execute(text("""
+        SELECT ar.assessment_id, ar.matching_status, ar.matching_score, ar.evidence_coverage
+        FROM app_private.assessment_runs ar
+        JOIN app_private.applications a ON a.application_id = ar.application_id
+        WHERE ar.application_id = :app_id AND ar.status = 'COMPLETED'
+          AND ar.profile_version_id = (SELECT profile_version_id FROM app_private.profile_versions
+              WHERE application_id = a.application_id AND status = 'COMPLETED' ORDER BY version_number DESC LIMIT 1)
+          AND ar.criteria_version_id = (SELECT c.criteria_version_id FROM app_private.criteria_versions c
+              WHERE c.position_id = a.position_id AND c.status = 'APPROVED'
+                AND c.jd_version_id = (SELECT jd_version_id FROM app_private.jd_versions
+                    WHERE position_id = a.position_id ORDER BY version_number DESC LIMIT 1)
+              ORDER BY c.version_number DESC LIMIT 1)
+        ORDER BY ar.created_at DESC LIMIT 1
+    """), {"app_id": app_id}).mappings().first()
+    return dict(row) if row else {"assessment_id": None, "matching_status": None, "matching_score": None,
+                                  "evidence_coverage": None}
+
+
+@router.get("/{application_id}/override-check")
+async def check_status_override(application_id: UUID, new_status: ApplicationStatus,
+                                current_user: dict = Depends(get_current_user)):
     """F2.03: tell the UI whether a status change would contradict the AI, so
     it can ask for a reason before submitting."""
     app_id = str(application_id)
     db = SessionLocal()
     try:
-        position_id = repo.application_position(db, app_id)
+        position_id = db.execute(text("SELECT position_id FROM app_private.applications WHERE application_id = :id"),
+                                 {"id": app_id}).scalar_one_or_none()
         if not position_id:
             raise NotFoundError("Application")
         if not can_update_application_status(current_user["user_id"], str(position_id)):
             raise HTTPException(status_code=403, detail="Chỉ HR phụ trách mới được cập nhật trạng thái hồ sơ")
-        ai = repo.current_ai_conclusion(db, app_id)
+        ai = _current_ai_conclusion(db, app_id)
         direction = classify_override(new_status.value, ai["matching_status"])
         return {"is_override": direction is not None, "direction": direction,
                 "ai_matching_status": ai["matching_status"], "ai_matching_score": ai["matching_score"],
@@ -339,7 +515,7 @@ def check_status_override(application_id: UUID, new_status: ApplicationStatus,
 
 
 @router.patch("/{application_id}/status", response_model=Application)
-def update_application_status(
+async def update_application_status(
     application_id: UUID,
     update: ApplicationStatusUpdate,
     current_user: dict = Depends(get_current_user)
@@ -349,7 +525,8 @@ def update_application_status(
     app_id = str(application_id)
     db = SessionLocal()
     try:
-        app = repo.lock_application(db, app_id)
+        app = db.execute(text("SELECT * FROM app_private.applications WHERE application_id = :app_id FOR UPDATE"),
+                         {"app_id": app_id}).mappings().first()
         if not app:
             raise NotFoundError("Application")
         if not can_update_application_status(user_id, str(app["position_id"])):
@@ -363,7 +540,7 @@ def update_application_status(
         if new_status in (ApplicationStatus.REJECTED_SCREENING, ApplicationStatus.REJECTED_INTERVIEW) and not reason:
             raise HTTPException(status_code=400, detail="Vui lòng nhập lý do loại hồ sơ")
         # F2.03: snapshot the AI conclusion at decision time; an override needs a reason code.
-        ai = repo.current_ai_conclusion(db, app_id)
+        ai = _current_ai_conclusion(db, app_id)
         direction = classify_override(new_status.value, ai["matching_status"])
         override_reason = (update.override_reason_code or "").strip().upper() or None
         problem = override_reason_error(direction, override_reason, note)
@@ -371,16 +548,30 @@ def update_application_status(
             raise HTTPException(status_code=400, detail=problem)
         if direction is None:
             override_reason = None
-        changed = repo.set_status(db, app_id, new_status.value)
-        repo.insert_status_event(db, app_id, previous=current_status.value, new_status=new_status.value,
-                                 user_id=user_id, reason=reason, note=note, ai=ai, direction=direction,
-                                 override_reason=override_reason)
-        audit.record(db, "UPDATE_APPLICATION_STATUS", "APPLICATION", actor=user_id, object_id=app_id,
-                     position_id=app["position_id"], outcome=new_status.value,
-                     metadata={"override_direction": direction, "override_reason_code": override_reason}
-                     if direction else None)
+        changed = db.execute(text("""
+            UPDATE app_private.applications SET application_status = :new_status, updated_at = NOW()
+            WHERE application_id = :app_id RETURNING *
+        """), {"new_status": new_status.value, "app_id": app_id}).mappings().one()
+        db.execute(text("""
+            INSERT INTO app_private.application_status_events
+                (application_id, previous_status, new_status, changed_by, reason_code, note,
+                 ai_assessment_id, ai_matching_status, ai_matching_score, ai_evidence_coverage,
+                 override_direction, override_reason_code)
+            VALUES (:app_id, :previous, :new_status, :user_id, :reason, :note,
+                    :ai_assessment_id, :ai_status, :ai_score, :ai_coverage, :direction, :override_reason)
+        """), {"app_id": app_id, "previous": current_status.value, "new_status": new_status.value,
+                "user_id": user_id, "reason": reason, "note": note,
+                "ai_assessment_id": str(ai["assessment_id"]) if ai["assessment_id"] else None,
+                "ai_status": ai["matching_status"], "ai_score": ai["matching_score"],
+                "ai_coverage": ai["evidence_coverage"], "direction": direction, "override_reason": override_reason})
+        db.execute(text("""
+            INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, position_id, outcome, metadata)
+            VALUES (:user_id, 'UPDATE_APPLICATION_STATUS', 'APPLICATION', :app_id, :position_id, :outcome, CAST(:metadata AS jsonb))
+        """), {"user_id": user_id, "app_id": app_id, "position_id": str(app["position_id"]), "outcome": new_status.value,
+                "metadata": json.dumps({"override_direction": direction, "override_reason_code": override_reason})
+                if direction else None})
         db.commit()
-        return changed
+        return dict(changed)
     except Exception:
         db.rollback()
         raise
@@ -392,21 +583,24 @@ def _authorized_cv_document(application_id: UUID, user_id: str) -> dict:
     app_id = str(application_id)
     db = SessionLocal()
     try:
-        position_id = repo.application_position(db, app_id)
-        if not position_id:
+        app = db.execute(text("SELECT position_id FROM app_private.applications WHERE application_id = :id"), {"id": app_id}).mappings().first()
+        if not app:
             raise NotFoundError("Application")
-        if not application_access(user_id, str(position_id), app_id)["can_view_cv"]:
+        if not application_access(user_id, str(app["position_id"]), app_id)["can_view_cv"]:
             raise HTTPException(status_code=403, detail="Shortlist này không cho phép xem CV gốc")
-        doc = repo.latest_cv_document(db, app_id)
+        doc = db.execute(text("""
+            SELECT * FROM app_private.application_documents WHERE application_id = :id AND document_type = 'CV'
+            ORDER BY created_at DESC, document_id DESC LIMIT 1
+        """), {"id": app_id}).mappings().first()
         if not doc:
             raise NotFoundError("CV document")
-        return doc
+        return dict(doc)
     finally:
         db.close()
 
 
-@router.get("/{application_id}/cv-download-url", response_model=CVAccess, response_model_exclude_unset=True)
-def get_cv_signed_url(application_id: UUID, current_user: dict = Depends(get_current_user)):
+@router.get("/{application_id}/cv-download-url")
+async def get_cv_signed_url(application_id: UUID, current_user: dict = Depends(get_current_user)):
     """Give authorized users a short-lived URL or a local authenticated file path."""
     doc = _authorized_cv_document(application_id, current_user["user_id"])
     if settings.STORAGE_BACKEND == "local":
@@ -431,7 +625,7 @@ def get_cv_signed_url(application_id: UUID, current_user: dict = Depends(get_cur
 
 
 @router.get("/{application_id}/cv-file")
-def serve_cv_file(application_id: UUID, current_user: dict = Depends(get_current_user)):
+async def serve_cv_file(application_id: UUID, current_user: dict = Depends(get_current_user)):
     """Serve an authorized local CV without exposing its filesystem path."""
     if settings.STORAGE_BACKEND != "local":
         raise HTTPException(status_code=400, detail="Local file serving is only available with local storage backend")

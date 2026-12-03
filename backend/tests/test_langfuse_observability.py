@@ -60,7 +60,7 @@ class FakeClient:
 @pytest.fixture(autouse=True)
 def reset_observability(monkeypatch):
     from app.core.config import settings
-    from app.services.ai import langfuse_observability as observability
+    from app.services import langfuse_observability as observability
 
     observability.reset_observability_client(None)
     monkeypatch.setattr(settings, "LANGFUSE_ENABLED", False)
@@ -73,7 +73,7 @@ def reset_observability(monkeypatch):
 
 
 def test_disabled_observability_is_noop():
-    from app.services.ai import langfuse_observability as observability
+    from app.services import langfuse_observability as observability
 
     with observability.generation("hra.llm.test", model="synthetic") as generation:
         generation.update(output={"status": "ok"})
@@ -84,7 +84,7 @@ def test_disabled_observability_is_noop():
 
 
 def test_sanitize_metadata_drops_secrets_and_candidate_content():
-    from app.services.ai.langfuse_observability import sanitize_metadata
+    from app.services.langfuse_observability import sanitize_metadata
 
     clean = sanitize_metadata({
         "operation_id": "op-1",
@@ -113,7 +113,7 @@ def test_sanitize_metadata_drops_secrets_and_candidate_content():
 
 
 def test_content_summary_hashes_without_exporting_text():
-    from app.services.ai.langfuse_observability import content_summary
+    from app.services.langfuse_observability import content_summary
 
     summary = content_summary("Synthetic CV text that must not leave the backend")
 
@@ -124,7 +124,7 @@ def test_content_summary_hashes_without_exporting_text():
 
 def test_content_capture_is_blocked_in_production(monkeypatch):
     from app.core.config import settings
-    from app.services.ai import langfuse_observability as observability
+    from app.services import langfuse_observability as observability
 
     monkeypatch.setattr(settings, "APP_ENV", "production")
     monkeypatch.setattr(settings, "LANGFUSE_CAPTURE_CONTENT", True)
@@ -137,7 +137,7 @@ def test_content_capture_is_blocked_in_production(monkeypatch):
 
 
 def test_fake_client_records_generation_and_observation_score():
-    from app.services.ai import langfuse_observability as observability
+    from app.services import langfuse_observability as observability
 
     fake = FakeClient()
     observability.reset_observability_client(fake)
@@ -162,7 +162,7 @@ def test_fake_client_records_generation_and_observation_score():
 
 
 def test_fake_client_marks_generation_error_and_reraises():
-    from app.services.ai import langfuse_observability as observability
+    from app.services import langfuse_observability as observability
 
     fake = FakeClient()
     observability.reset_observability_client(fake)
@@ -178,7 +178,7 @@ def test_fake_client_marks_generation_error_and_reraises():
 
 def test_status_never_returns_keys_or_host(monkeypatch):
     from app.core.config import settings
-    from app.services.ai import langfuse_observability as observability
+    from app.services import langfuse_observability as observability
 
     monkeypatch.setattr(settings, "LANGFUSE_ENABLED", True)
     monkeypatch.setattr(settings, "LANGFUSE_PUBLIC_KEY", "pk-lf-synthetic")
@@ -195,7 +195,7 @@ def test_status_never_returns_keys_or_host(monkeypatch):
 
 
 def test_llm_output_summary_contains_counts_not_reasoning_or_quotes():
-    from app.services.ai.llm_client import _parsed_output_summary, _usage_details
+    from app.services.llm_client import _parsed_output_summary, _usage_details
 
     summary = _parsed_output_summary({
         "findings": [

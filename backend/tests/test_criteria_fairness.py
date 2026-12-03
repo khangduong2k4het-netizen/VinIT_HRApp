@@ -1,7 +1,7 @@
 """Unit tests for the F1.02 protected-attribute screen (no database needed)."""
 import pytest
 
-from app.services.matching.criteria_fairness import detect_protected_attributes, fairness_warnings
+from app.services.criteria_fairness import detect_protected_attributes, fairness_warnings
 
 
 @pytest.mark.parametrize("criterion, expected", [

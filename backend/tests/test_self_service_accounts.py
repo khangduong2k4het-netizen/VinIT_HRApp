@@ -190,8 +190,8 @@ def _token_from(link):
 
 def _admin_headers():
     from app.db.database import SessionLocal
-    from app.services.accounts import local_auth
-    from app.services.accounts.accounts import provision_user
+    from app.services import local_auth
+    from app.services.accounts import provision_user
     email = f"admin{uuid4().hex[:8]}@vinuni.edu.vn"
     db = SessionLocal()
     try:

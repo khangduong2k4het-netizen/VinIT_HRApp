@@ -5,8 +5,8 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy import text
 
-from app.services.intake.identity_matching import identity_signal, normalize_email, normalize_phone
-from app.services.quality.quality import ocr_mean_confidence, read_storage, risk_reasons, select_samples
+from app.services.identity_matching import identity_signal, normalize_email, normalize_phone
+from app.services.quality import ocr_mean_confidence, read_storage, risk_reasons, select_samples
 
 
 def test_contact_normalization_is_conservative():
@@ -49,7 +49,7 @@ def test_samples_include_all_risks_and_freeze_random_selection():
 
 
 def test_borderline_band_follows_configured_coverage_threshold(monkeypatch):
-    from app.services.quality.quality import settings
+    from app.services.quality import settings
     monkeypatch.setattr(settings, 'MIN_EVIDENCE_COVERAGE', 0.7)
     assert risk_reasons(0.70, 0) == risk_reasons(0.65, 0) == risk_reasons(0.75, 0) == ['BORDERLINE_COVERAGE']
     assert risk_reasons(0.76, 0) == []
@@ -64,7 +64,7 @@ def test_ocr_confidence_discards_sentinels_and_does_not_store_text():
 
 
 def test_qa_storage_rejects_paths_outside_bucket(tmp_path, monkeypatch):
-    from app.services.quality.quality import settings
+    from app.services.quality import settings
     monkeypatch.setattr(settings, 'LOCAL_STORAGE_PATH', str(tmp_path))
     monkeypatch.setattr(settings, 'STORAGE_BACKEND', 'local')
     for path in ('../secret', '/secret', 'nested/../../secret', 'nested\\secret'):
@@ -91,7 +91,7 @@ if os.environ.get('TEST_DATABASE_URL'):
 
 @integration
 def test_quality_scope_lifecycle_idempotence_and_no_decision_mutation(client, seed):
-    from app.services.quality.quality import generate_samples
+    from app.services.quality import generate_samples
     application_id = _assessed_application(seed, 'MEETS_MANDATORY', 'Synthetic QA')
     with engine.begin() as conn:
         conn.execute(text("INSERT INTO app_private.user_role_assignments(user_id,role_code) VALUES (:u,'HR_LEAD')"), {'u': seed['other']})
@@ -157,7 +157,7 @@ def test_cross_position_redaction_review_and_identity_refresh(client, seed):
 def test_quality_document_is_pinned_and_admin_is_not_a_reviewer(client, seed, tmp_path, monkeypatch):
     from uuid import uuid4
     from app.core.config import settings
-    from app.services.quality.quality import generate_samples
+    from app.services.quality import generate_samples
     application = _assessed_application(seed, 'MEETS_MANDATORY', 'Synthetic source')
     monkeypatch.setattr(settings, 'STORAGE_BACKEND', 'local')
     monkeypatch.setattr(settings, 'LOCAL_STORAGE_PATH', str(tmp_path))
@@ -236,7 +236,7 @@ def test_new_tables_are_not_browser_readable():
 
 @integration
 def test_sampling_uses_only_each_applications_latest_completed_assessment(client, seed):
-    from app.services.quality.quality import generate_samples
+    from app.services.quality import generate_samples
     application_id = _assessed_application(seed, 'MEETS_MANDATORY', 'Synthetic reassessed QA')
     with engine.begin() as conn:
         old = conn.execute(text('SELECT assessment_id FROM app_private.assessment_runs WHERE application_id=:a'),

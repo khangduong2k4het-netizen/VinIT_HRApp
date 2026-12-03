@@ -29,7 +29,7 @@ from sqlalchemy import text  # noqa: E402
 
 from app.core.config import settings  # noqa: E402
 from app.db.database import SessionLocal  # noqa: E402
-from app.services.retention.retention import delete_storage_objects, extracted_storage_paths  # noqa: E402
+from app.services.retention import delete_storage_objects, extracted_storage_paths  # noqa: E402
 
 CONFIRMATION = "PURGE_ALL_CV_KEEP_ACCOUNTS"
 

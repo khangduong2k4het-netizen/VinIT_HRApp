@@ -5,7 +5,7 @@ import pytest
 import app.db.supabase as supabase_module
 from app.api.retention import RetentionActionRequest
 from app.core.config import settings
-from app.services.retention.retention import (
+from app.services.retention import (
     RetentionError,
     add_months,
     application_opaque_id,

@@ -6,6 +6,7 @@ directly into P3-2 AI Quality calibration metrics (aggregates only).
 """
 from __future__ import annotations
 
+import json
 from typing import Literal, Optional
 from uuid import UUID
 
@@ -18,7 +19,6 @@ from app.core.exceptions import NotFoundError
 from app.core.permissions import application_access, can_update_application_status
 from app.core.security import get_current_user
 from app.db.database import SessionLocal
-from app.services import audit
 
 router = APIRouter()
 
@@ -172,10 +172,27 @@ async def create_evidence_signoff(
             ).mappings().first()
 
             # PII-free audit trail: never store candidate info or free-text note in audit metadata.
-            audit.record(db, "REVIEW_CRITERION_EVIDENCE", "CRITERION_RESULT", actor=user_id,
-                         object_id=target["result_id"], position_id=target["position_id"],
-                         metadata={"verdict": body.verdict, "reason_code": body.reason_code,
-                                   "has_note": bool(body.note)})
+            db.execute(
+                text("""
+                    INSERT INTO app_private.audit_events (
+                        actor_user_id, action_type, object_type, object_id, position_id, outcome, metadata
+                    )
+                    VALUES (
+                        :actor, 'REVIEW_CRITERION_EVIDENCE', 'CRITERION_RESULT', :result_id, :position_id,
+                        'SUCCESS', CAST(:metadata AS jsonb)
+                    )
+                """),
+                {
+                    "actor": user_id,
+                    "result_id": target["result_id"],
+                    "position_id": target["position_id"],
+                    "metadata": json.dumps({
+                        "verdict": body.verdict,
+                        "reason_code": body.reason_code,
+                        "has_note": bool(body.note),
+                    }),
+                },
+            )
             reviewer_name = db.execute(
                 text("SELECT COALESCE(display_name, 'HR') FROM app_private.user_profiles WHERE user_id = :u"),
                 {"u": user_id},

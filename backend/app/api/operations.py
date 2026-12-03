@@ -12,7 +12,7 @@ router = APIRouter()
 
 
 @router.get("/{operation_id}")
-def get_operation_status(operation_id: UUID, current_user: dict = Depends(get_current_user)):
+async def get_operation_status(operation_id: UUID, current_user: dict = Depends(get_current_user)):
     """Return progress only while the caller retains HR access to the position."""
     db = SessionLocal()
     try:
@@ -55,9 +55,9 @@ def get_operation_status(operation_id: UUID, current_user: dict = Depends(get_cu
 
 
 @router.get("/position/{position_id}/active")
-def get_active_position_operation(position_id: UUID, current_user: dict = Depends(get_current_user)):
+async def get_active_position_operation(position_id: UUID, current_user: dict = Depends(get_current_user)):
     """Resume polling an operation after navigation or a page refresh."""
-    check_position_access(position_id, current_user, required_roles=["HR_RECRUITER"])
+    await check_position_access(position_id, current_user, required_roles=["HR_RECRUITER"])
     db = SessionLocal()
     try:
         row = db.execute(text("""
@@ -70,4 +70,4 @@ def get_active_position_operation(position_id: UUID, current_user: dict = Depend
         db.close()
     if not row:
         return None
-    return get_operation_status(row["operation_id"], current_user)
+    return await get_operation_status(row["operation_id"], current_user)

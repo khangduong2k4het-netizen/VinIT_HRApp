@@ -3,9 +3,9 @@ import json
 import pytest
 from pydantic import ValidationError
 
-from app.services.ai.ai_config import sanitize_provider_snapshot
-from app.services.matching.evaluation import build_repeatability_report, compare_rankings
-from app.services.matching.matching import matching_engine
+from app.services.ai_config import sanitize_provider_snapshot
+from app.services.evaluation import build_repeatability_report, compare_rankings
+from app.services.matching import matching_engine
 
 
 def test_provider_snapshot_is_reduced_without_operations_access():
@@ -84,7 +84,7 @@ def test_repeatability_uses_explicit_run_order_not_file_order():
 
 @pytest.mark.asyncio
 async def test_llm_fallback_uses_chunks_and_isolates_invalid_findings(monkeypatch):
-    from app.services.ai.llm_client import LLMClient
+    from app.services.llm_client import LLMClient
 
     captured = {}
 
@@ -142,7 +142,7 @@ async def test_llm_fallback_uses_chunks_and_isolates_invalid_findings(monkeypatc
 @pytest.mark.asyncio
 async def test_strict_json_schema_is_opt_in(monkeypatch):
     from app.core.config import settings
-    from app.services.ai.llm_client import LLMClient
+    from app.services.llm_client import LLMClient
 
     captured = {}
 
@@ -167,11 +167,11 @@ async def test_strict_json_schema_is_opt_in(monkeypatch):
             captured.update(kwargs["json"])
             return FakeResponse()
 
-    monkeypatch.setattr("app.services.ai.llm_client.httpx.AsyncClient", FakeClient)
+    monkeypatch.setattr("app.services.llm_client.httpx.AsyncClient", FakeClient)
     monkeypatch.setattr(settings, "ALLOW_EXTERNAL_API", False)
     monkeypatch.setattr(settings, "LLM_API_BASE", "http://127.0.0.1:11434/v1")
     monkeypatch.setattr(settings, "LLM_STRICT_JSON_SCHEMA", True)
-    monkeypatch.setattr("app.services.ai.llm_client.get_active_runtime", lambda db: {
+    monkeypatch.setattr("app.services.llm_client.get_active_runtime", lambda db: {
         "provider": "local", "model_name": settings.LLM_MODEL_NAME,
         "api_base": settings.LLM_API_BASE, "temperature_default": 0.1,
     })

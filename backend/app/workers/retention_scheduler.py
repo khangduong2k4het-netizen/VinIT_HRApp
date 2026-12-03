@@ -11,7 +11,7 @@ import threading
 
 from app.core.config import settings
 from app.core.logging import get_logger
-from app.services.retention.retention_automation import run_retention_cycle
+from app.services.retention_automation import run_retention_cycle
 
 logger = get_logger(__name__)
 
