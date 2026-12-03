@@ -39,3 +39,6 @@ CREATE INDEX IF NOT EXISTS idx_applications_candidate_account ON app_private.app
 
 ALTER TABLE app_private.candidate_accounts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app_private.candidate_sessions ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON app_private.candidate_accounts, app_private.candidate_sessions FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON app_private.candidate_accounts, app_private.candidate_sessions TO service_role;

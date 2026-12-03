@@ -5,11 +5,12 @@ sign-in the candidate adds a phone number and accepts the consent wording once. 
 any HR endpoint. Off unless CANDIDATE_ACCOUNTS_ENABLED. Never log tokens, codes or cookie values.
 """
 import hashlib
+import hmac
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Optional
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -56,6 +57,17 @@ def _secure() -> bool:
 def _back(error: str | None = None) -> RedirectResponse:
     target = settings.APP_PUBLIC_URL.rstrip("/") + "/apply/account" + (f"?error={error}" if error else "")
     return RedirectResponse(target, status_code=303)
+
+
+def _require_same_origin(request: Request) -> None:
+    """Reject cross-origin browser mutations while keeping non-browser API clients working."""
+    raw = request.headers.get("origin") or request.headers.get("referer")
+    if not raw:
+        return
+    source = urlparse(raw)
+    expected = urlparse(settings.APP_PUBLIC_URL)
+    if (source.scheme.lower(), source.netloc.lower()) != (expected.scheme.lower(), expected.netloc.lower()):
+        raise HTTPException(status_code=403, detail="Nguồn yêu cầu không hợp lệ.")
 
 
 def get_candidate_account(request: Request, *, complete_only: bool = True) -> Optional[dict]:
@@ -128,7 +140,7 @@ def google_callback(request: Request, code: str = "", state: str = "", error: st
     from app.api.auth import _limit_public_calls
     _limit_public_calls(request)
     expected = request.cookies.get(STATE_COOKIE)
-    if error or not code or not state or not expected or _hash(state) != expected:
+    if error or not code or not state or not expected or not hmac.compare_digest(_hash(state), expected):
         response = _back("cancelled" if error else "failed")
         response.delete_cookie(STATE_COOKIE, path="/v1/public/candidate")
         return response
@@ -167,6 +179,7 @@ def google_callback(request: Request, code: str = "", state: str = "", error: st
 
 @router.post("/candidate/logout")
 def logout(request: Request, response: Response):
+    _require_same_origin(request)
     raw = request.cookies.get(COOKIE)
     if raw:
         db = SessionLocal()
@@ -202,6 +215,7 @@ class ProfileInput(BaseModel):
 def save_profile(body: ProfileInput, request: Request):
     """Name, phone and consent, asked once after the first Google sign-in (and editable later)."""
     _require_enabled()
+    _require_same_origin(request)
     account = get_candidate_account(request, complete_only=False)
     if not account:
         raise HTTPException(status_code=401, detail="Chưa đăng nhập.")
@@ -249,6 +263,7 @@ def delete_account(request: Request, response: Response):
     """Erase the account (name, phone, email, sessions). Submitted applications stay with HR under their own
     consent and retention rules; only their link to this account is removed."""
     _require_enabled()
+    _require_same_origin(request)
     account = get_candidate_account(request, complete_only=False)
     if not account:
         raise HTTPException(status_code=401, detail="Chưa đăng nhập.")

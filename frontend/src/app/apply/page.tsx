@@ -113,7 +113,7 @@ export default function ApplyPage() {
     setFailure(null);
     setFieldError(null);
     setSelected(position);
-    const url = position ? `/apply?code=${encodeURIComponent(position.code)}` : '/apply';
+    const url = position ? `/apply?code=${encodeURIComponent(position.code)}` : (view === 'table' ? '/apply?view=table' : '/apply');
     try { window.history.pushState(null, '', url); } catch { /* history unavailable: state still works */ }
     window.scrollTo({ top: 0 });
   };
@@ -292,7 +292,16 @@ export default function ApplyPage() {
         }}
       >
         <Container maxWidth="lg" sx={{ height: 60, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2 }}>
-          <Stack direction="row" spacing={1.5} alignItems="center" sx={{ flexShrink: 0 }}>
+          <Stack
+            direction="row"
+            spacing={1.5}
+            alignItems="center"
+            role="button"
+            tabIndex={0}
+            onClick={() => { setDone(false); openPosition(null); }}
+            onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setDone(false); openPosition(null); } }}
+            sx={{ flexShrink: 0, cursor: 'pointer' }}
+          >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/vinuni-logo.png" alt="VinUniversity" height={30} style={{ display: 'block' }} />
             <Divider orientation="vertical" flexItem sx={{ my: 1.5, display: { xs: 'none', sm: 'block', md: 'none' } }} />

@@ -176,14 +176,13 @@ export function ApplyFaq() {
 }
 
 /**
- * HR contact details. SAMPLE values are used until the NEXT_PUBLIC_HR_CONTACT_* variables are set
- * (example.com is a reserved domain, so mail to the sample address cannot reach a real person).
- * Replace them before going live.
+ * HR contact details. Leave unset until NEXT_PUBLIC_HR_CONTACT_* environment variables are configured
+ * so no placeholder contact info is exposed on the public careers footer.
  */
 export const HR_CONTACT = {
-  email: (process.env.NEXT_PUBLIC_HR_CONTACT_EMAIL || 'tuyendung@example.com').trim(),
-  phone: (process.env.NEXT_PUBLIC_HR_CONTACT_PHONE || '(+84) 000 000 000').trim(),
-  address: (process.env.NEXT_PUBLIC_HR_CONTACT_ADDRESS || 'Địa chỉ Phòng Nhân sự (thông tin mẫu, sẽ cập nhật)').trim(),
+  email: (process.env.NEXT_PUBLIC_HR_CONTACT_EMAIL || '').trim(),
+  phone: (process.env.NEXT_PUBLIC_HR_CONTACT_PHONE || '').trim(),
+  address: (process.env.NEXT_PUBLIC_HR_CONTACT_ADDRESS || '').trim(),
   privacyUrl: /^https?:\/\//i.test((process.env.NEXT_PUBLIC_PRIVACY_URL || '').trim()) ? (process.env.NEXT_PUBLIC_PRIVACY_URL || '').trim() : '',
 };
 export const HAS_HR_CONTACT = Boolean(HR_CONTACT.email || HR_CONTACT.phone || HR_CONTACT.address);

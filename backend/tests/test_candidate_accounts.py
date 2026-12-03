@@ -181,3 +181,53 @@ def test_same_cv_sent_anonymously_before_is_shown_under_the_signed_in_account(cl
     assert _apply(client, portal).status_code == 202  # same file again, now signed in
     listed = client.get("/v1/public/candidate/applications").json()["applications"]
     assert len(listed) == 1
+
+
+def test_duplicate_cv_from_non_portal_or_other_email_is_not_linked_to_google_account(client, accounts, portal):
+    import hashlib
+    # 1. Anonymous PORTAL submission whose extracted/known email belongs to another person.
+    other_cv = PDF + b"\n% belongs to another person"
+    assert _apply(client, portal, content=other_cv).status_code == 202
+    with engine.begin() as conn:
+        app_other = conn.execute(text("""
+            SELECT a.application_id FROM app_private.applications a
+            JOIN app_private.application_documents d USING (application_id)
+            WHERE d.content_sha256 = :sha
+        """), {"sha": hashlib.sha256(other_cv).hexdigest()}).scalar_one()
+        conn.execute(text("""
+            UPDATE app_private.application_identities SET email = 'other-person@example.com'
+            WHERE application_id = :a
+        """), {"a": app_other})
+
+    # 2. HR DIRECT_UPLOAD submission (email IS NULL, non-PORTAL source).
+    hr_cv = PDF + b"\n% uploaded by HR directly"
+    with engine.begin() as conn:
+        pos_id = portal["pos"]
+        hr_app = conn.execute(text("""
+            INSERT INTO app_private.applications(position_id, source_code) VALUES (:p, 'DIRECT_UPLOAD')
+            RETURNING application_id
+        """), {"p": pos_id}).scalar_one()
+        conn.execute(text("INSERT INTO app_private.application_identities(application_id) VALUES (:a)"), {"a": hr_app})
+        conn.execute(text("""
+            INSERT INTO app_private.application_documents
+                (application_id, document_type, bucket, storage_path, original_filename, mime_type, size_bytes, content_sha256)
+            VALUES (:a, 'CV', 'cv', :sp, 'hr.pdf', 'application/pdf', :sz, :sha)
+        """), {"a": hr_app, "sp": f"test/{hr_app}.pdf", "sz": len(hr_cv), "sha": hashlib.sha256(hr_cv).hexdigest()})
+
+    _sign_in(client)
+    assert _complete(client).status_code == 200
+    assert _apply(client, portal, content=other_cv).status_code == 202
+    assert _apply(client, portal, content=hr_cv).status_code == 202
+    assert client.get("/v1/public/candidate/applications").json()["applications"] == []
+
+
+def test_cross_origin_candidate_mutations_are_rejected(client, accounts):
+    _sign_in(client)
+    evil = {"Origin": "https://evil.example"}
+    assert client.put("/v1/public/candidate/profile",
+                      json={"display_name": "An", "phone": "0912345678", "consent": True, "notice_version": "v4"},
+                      headers=evil).status_code == 403
+    assert client.post("/v1/public/candidate/logout", headers=evil).status_code == 403
+    assert client.delete("/v1/public/candidate/me", headers=evil).status_code == 403
+    # Same-origin succeeds.
+    assert client.post("/v1/public/candidate/logout", headers={"Origin": settings.APP_PUBLIC_URL}).status_code == 200

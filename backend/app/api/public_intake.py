@@ -229,11 +229,24 @@ def _commit_application(pos, *, filename: str, content: bytes, mime: str, declar
             WHERE a.position_id = :p AND d.content_sha256 = :sha LIMIT 1"""), {"p": position_id, "sha": sha}).first()
         if duplicate:
             if candidate:
-                # The same CV was received before (for example anonymously). Show it under this signed-in account
-                # so "applications sent" is not empty; only an application with no account yet is linked.
-                db.execute(text("""UPDATE app_private.applications SET candidate_account_id = :acc
-                    WHERE application_id = :a AND candidate_account_id IS NULL"""),
-                           {"acc": str(candidate["account_id"]), "a": str(duplicate.application_id)})
+                # Only link an unlinked anonymous PORTAL submission (never HR uploads/emails or another email).
+                db.execute(text("""
+                    UPDATE app_private.applications a
+                    SET candidate_account_id = :acc
+                    WHERE a.application_id = :a
+                      AND a.candidate_account_id IS NULL
+                      AND a.source_code = 'PORTAL'
+                      AND NOT EXISTS (
+                          SELECT 1 FROM app_private.application_identities i
+                          WHERE i.application_id = a.application_id
+                            AND i.email IS NOT NULL
+                            AND LOWER(i.email) <> LOWER(:email)
+                      )
+                """), {
+                    "acc": str(candidate["account_id"]),
+                    "a": str(duplicate.application_id),
+                    "email": candidate["email"],
+                })
                 db.commit()
             if receipt_extra:  # a trusted partner site may know the CV was already received
                 return {"status": "duplicate"}
