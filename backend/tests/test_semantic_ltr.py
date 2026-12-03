@@ -197,7 +197,7 @@ class _FakeDb:
 
 
 def test_worker_semantic_fallback_uses_in_memory_when_pgvector_fails(monkeypatch):
-    import app.workers.processor as processor_module
+    import app.workers.processing.semantic as processor_module
     from app.core.config import settings
 
     monkeypatch.setattr(settings, "SEMANTIC_RETRIEVAL_ENABLED", True)
@@ -297,7 +297,7 @@ class _CountingHashProvider(HashEmbeddingProvider):
 
 
 def test_worker_semantic_embedding_cache_avoids_repeat_document_calls(monkeypatch):
-    import app.workers.processor as processor_module
+    import app.workers.processing.semantic as processor_module
     from app.core.config import settings
 
     reset_semantic_diagnostics()
