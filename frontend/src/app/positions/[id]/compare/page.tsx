@@ -92,7 +92,7 @@ export default function CompareCandidatesPage() {
           <TableCell key={cand.application_id} sx={{ width, verticalAlign: 'top', border: best ? '2px solid #12B76A' : undefined }}>
             {meta ? <Chip size="small" label={t(meta.label)} sx={{ color: meta.color, backgroundColor: meta.bg, fontWeight: 700 }} />
               : <Chip size="small" label={t("Không có kết quả")} variant="outlined" />}
-            {best && <Chip size="small" label={t("Tốt nhất")} sx={{ ml: 0.5, backgroundColor: '#12B76A', color: '#fff' }} />}
+            {best && <Chip size="small" label={t("Tốt nhất")} sx={{ ml: 0.5, backgroundColor: '#12B76A', color: 'common.white' }} />}
             {result?.requires_verification && <Chip size="small" variant="outlined" color="warning" label={t("Cần xác minh")} sx={{ ml: 0.5 }} />}
             {quote && (
               <Tooltip title={quote.quote}>
@@ -148,7 +148,7 @@ export default function CompareCandidatesPage() {
             <TableRow>{labelCell(t("Điểm"))}{data.candidates.map(c => (
               <TableCell key={c.application_id}>
                 <strong>{c.matching_score == null ? '—' : `${c.matching_score}%`}</strong>
-                {c.matching_score != null && (c.evidence_coverage ?? 0) < 1 && <Chip size="small" label={t("một phần")} sx={{ ml: 0.5, height: 20, fontSize: 10, backgroundColor: '#FFFAEB', color: '#B54708' }} />}
+                {c.matching_score != null && (c.evidence_coverage ?? 0) < 1 && <Chip size="small" label={t("một phần")} sx={{ ml: 0.5, height: 20, fontSize: 10, backgroundColor: '#FFFAEB', color: 'warning.main' }} />}
               </TableCell>))}</TableRow>
             <TableRow>{labelCell(t("Độ phủ bằng chứng"))}{data.candidates.map(c => (
               <TableCell key={c.application_id}>

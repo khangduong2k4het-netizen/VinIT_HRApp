@@ -82,7 +82,7 @@ export default function RankingTable({
                     sx={{
                       fontSize: 20,
                       fontWeight: 'bold',
-                      color: item.rank_number ? '#0A2B57' : 'text.disabled',
+                      color: item.rank_number ? 'primary.main' : 'text.disabled',
                     }}
                   >
                     {item.rank_number ?? '—'}
@@ -99,7 +99,7 @@ export default function RankingTable({
                         label={t("Cần HR xử lý CV")}
                         size="small"
                         icon={<ErrorOutlineIcon fontSize="small" />}
-                        sx={{ height: 20, fontSize: 10, backgroundColor: '#FECDCA', color: '#B42318' }}
+                        sx={{ height: 20, fontSize: 10, backgroundColor: '#FECDCA', color: 'error.main' }}
                       />
                     )}
                     {item.has_duplicate_warning && (
@@ -107,7 +107,7 @@ export default function RankingTable({
                         label={t("Hồ sơ trùng lặp")}
                         size="small"
                         icon={<ErrorOutlineIcon fontSize="small" />}
-                        sx={{ height: 20, fontSize: 10, backgroundColor: '#FEF0C7', color: '#B54708' }}
+                        sx={{ height: 20, fontSize: 10, backgroundColor: '#FEF0C7', color: 'warning.main' }}
                       />
                     )}
                     {item.evidence_coverage != null && item.evidence_coverage < 0.7 && (
@@ -115,7 +115,7 @@ export default function RankingTable({
                         label={t("Chưa đủ dữ liệu để xếp hạng ổn định")}
                         size="small"
                         icon={<ErrorOutlineIcon fontSize="small" />}
-                        sx={{ height: 20, fontSize: 10, backgroundColor: '#FFFAEB', color: '#B54708' }}
+                        sx={{ height: 20, fontSize: 10, backgroundColor: '#FFFAEB', color: 'warning.main' }}
                       />
                     )}
                     {item.file_processing_status === 'PROCESSING' && (
@@ -141,13 +141,13 @@ export default function RankingTable({
                             fontSize: 20,
                             fontWeight: 'bold',
                             color: isLowCoverageScore(item) ? LOW_COVERAGE_SCORE_COLOR
-                              : isPartialScore(item) ? '#B54708' : scoreColor(item.matching_score),
+                              : isPartialScore(item) ? 'warning.main' : scoreColor(item.matching_score),
                           }}
                         >
                           {`${item.matching_score}%`}
                         </Typography>
                         {isPartialScore(item) && (
-                          <Typography variant="caption" sx={{ display: 'block', color: '#B54708', fontWeight: 700 }}>
+                          <Typography variant="caption" sx={{ display: 'block', color: 'warning.main', fontWeight: 700 }}>
                             {isLowCoverageScore(item) ? t("chưa đủ bằng chứng") : t("một phần")}
                           </Typography>
                         )}
@@ -167,9 +167,9 @@ export default function RankingTable({
                           backgroundColor: '#F2F4F7',
                           '& .MuiLinearProgress-bar': {
                             backgroundColor:
-                              (item.evidence_coverage ?? 0) >= 0.7 ? '#067647'
-                              : (item.evidence_coverage ?? 0) >= 0.5 ? '#B54708'
-                              : '#C72127',
+                              (item.evidence_coverage ?? 0) >= 0.7 ? 'success.main'
+                              : (item.evidence_coverage ?? 0) >= 0.5 ? 'warning.main'
+                              : 'secondary.main',
                             borderRadius: 4,
                           },
                         }}
@@ -205,7 +205,7 @@ export default function RankingTable({
                       aria-label={t("Chi tiết tiêu chí của {0}", item.candidate_name || t("ứng viên"))}
                       aria-expanded={expandedIds.has(item.application_id)}
                       size="small"
-                      sx={{ color: '#0A2B57' }}
+                      sx={{ color: 'primary.main' }}
                     >
                       {expandedIds.has(item.application_id) ? <ExpandLessIcon /> : <ExpandMoreIcon />}
                     </IconButton>
@@ -216,7 +216,7 @@ export default function RankingTable({
                       href={`/positions/${positionId}/applicants/${item.application_id}`}
                       onClick={onOpen}
                       aria-label={t("Xem chi tiết hồ sơ {0}", item.candidate_name || t("ứng viên"))}
-                      sx={{ color: '#0A2B57' }}
+                      sx={{ color: 'primary.main' }}
                     >
                       <VisibilityIcon />
                     </IconButton>

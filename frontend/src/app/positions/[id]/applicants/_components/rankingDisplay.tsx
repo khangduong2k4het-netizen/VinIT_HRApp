@@ -59,18 +59,18 @@ export function CriterionBreakdown({ item }: { item: RankingItem }) {
         return (
           <Box key={result.criterion_id} sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
             <Typography variant="body2" fontWeight={600} sx={{ minWidth: 180, flex: '1 1 180px' }}>{result.criterion_name}</Typography>
-            <Chip size="small" label={t(result.category === 'MUST_HAVE' ? "Bắt buộc" : "Ưu tiên")} sx={{ height: 20, fontSize: 10, backgroundColor: result.category === 'MUST_HAVE' ? '#FDF2F2' : '#E8F1FC', color: result.category === 'MUST_HAVE' ? '#941616' : '#0A2B57', fontWeight: 600 }} />
+            <Chip size="small" label={t(result.category === 'MUST_HAVE' ? "Bắt buộc" : "Ưu tiên")} sx={{ height: 20, fontSize: 10, backgroundColor: result.category === 'MUST_HAVE' ? '#FDF2F2' : '#E8F1FC', color: result.category === 'MUST_HAVE' ? 'secondary.dark' : 'primary.main', fontWeight: 600 }} />
             <Typography variant="caption" color="text.secondary">{t("Trọng số {0}%", result.effective_weight ?? '—')}</Typography>
             <Chip size="small" variant="outlined" label={t(meta.label)} sx={{ height: 22, fontSize: 11, fontWeight: 700, color: meta.color, borderColor: meta.color }} />
             <Typography variant="body2" fontWeight={700} sx={{ color: meta.color, minWidth: 44 }}>{result.score == null ? '—' : `${result.score}%`}</Typography>
             {(result.outcome === 'UNCLEAR' || result.requires_verification) && (
-              <Typography variant="caption" sx={{ color: '#B54708' }}>{t("Cần HR xác minh")}</Typography>
+              <Typography variant="caption" sx={{ color: 'warning.main' }}>{t("Cần HR xác minh")}</Typography>
             )}
           </Box>
         );
       })}
       {isPartialScore(item) && (
-        <Typography variant="caption" sx={{ color: '#B54708', mt: 0.5 }}>
+        <Typography variant="caption" sx={{ color: 'warning.main', mt: 0.5 }}>
           {t("Điểm một phần: chỉ tính trên {0}% trọng số tiêu chí đã có bằng chứng, chưa phải điểm cuối.", coveragePercent(item))}
         </Typography>
       )}

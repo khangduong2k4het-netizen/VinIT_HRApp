@@ -356,8 +356,8 @@ export default function CreatePositionDialog({ open, onClose, isGlobal, myId, fa
             )}
           </Grid>
           <Grid item xs={12}>
-            <Box sx={{ p: 2, border: '1px dashed #C9D3E0', borderRadius: 2, backgroundColor: '#F8FAFC' }}>
-              <Typography variant="subtitle2" sx={{ color: '#0A2B57', mb: 0.5 }}>{t("Lấy JD từ đường dẫn tin tuyển dụng (tùy chọn)")}</Typography>
+            <Box sx={{ p: 2, border: '1px dashed #C9D3E0', borderRadius: 2, backgroundColor: 'background.subtle' }}>
+              <Typography variant="subtitle2" sx={{ color: 'primary.main', mb: 0.5 }}>{t("Lấy JD từ đường dẫn tin tuyển dụng (tùy chọn)")}</Typography>
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>
                 {t("Dán link trang tuyển dụng công khai, ví dụ vinuni.talent.vn. Hệ thống đọc trang, AI lọc ra phần mô tả công việc và yêu cầu, rồi điền vào ô JD bên dưới để bạn rà soát.")}
               </Typography>
@@ -368,7 +368,7 @@ export default function CreatePositionDialog({ open, onClose, isGlobal, myId, fa
                   placeholder="https://vinuni.talent.vn/job/..." inputProps={{ 'aria-label': t("Đường dẫn tin tuyển dụng") }} />
                 <Button variant="outlined" startIcon={jdImporting ? <CircularProgress size={16} /> : <LinkIcon />}
                   onClick={handleImportJd} disabled={jdImporting || !/^https?:\/\/\S+/i.test(jdUrl.trim())}
-                  sx={{ borderColor: '#0A2B57', color: '#0A2B57' }}>
+                  sx={{ borderColor: 'primary.main', color: 'primary.main' }}>
                   {jdImporting ? t("Đang lấy JD…") : t("Lấy JD")}
                 </Button>
               </Box>

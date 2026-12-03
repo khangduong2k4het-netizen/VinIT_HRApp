@@ -37,9 +37,9 @@ export default function ApplicantCards({
               {item.evidence_coverage != null && item.evidence_coverage < 0.7 && <Chip size="small" color="warning" variant="outlined" label={t("Độ phủ thấp — cần xác minh")} />}
             </Box>
             {/* component="div": a Chip renders a <div>, which is not allowed inside <p>. */}
-            <Typography component="div" variant="body2" sx={{ mt: 1.5 }}>{t("Điểm: ")}<strong style={isLowCoverageScore(item) ? { color: LOW_COVERAGE_SCORE_COLOR } : undefined}>{item.matching_score == null ? '—' : `${item.matching_score}%`}</strong>{isPartialScore(item) && <Chip size="small" label={isLowCoverageScore(item) ? t("chưa đủ bằng chứng") : t("một phần")} sx={{ height: 20, fontSize: 10, ml: 0.5, backgroundColor: '#FFFAEB', color: '#B54708', fontWeight: 700 }} />}{t("· Độ phủ: ")}<strong>{item.evidence_coverage == null ? '—' : `${Math.round(item.evidence_coverage * 100)}%`}</strong></Typography>
+            <Typography component="div" variant="body2" sx={{ mt: 1.5 }}>{t("Điểm: ")}<strong style={isLowCoverageScore(item) ? { color: LOW_COVERAGE_SCORE_COLOR } : undefined}>{item.matching_score == null ? '—' : `${item.matching_score}%`}</strong>{isPartialScore(item) && <Chip size="small" label={isLowCoverageScore(item) ? t("chưa đủ bằng chứng") : t("một phần")} sx={{ height: 20, fontSize: 10, ml: 0.5, backgroundColor: '#FFFAEB', color: 'warning.main', fontWeight: 700 }} />}{t("· Độ phủ: ")}<strong>{item.evidence_coverage == null ? '—' : `${Math.round(item.evidence_coverage * 100)}%`}</strong></Typography>
             {isLowCoverageScore(item) && (
-              <Typography variant="caption" sx={{ display: 'block', color: '#B54708', mt: 0.5 }}>
+              <Typography variant="caption" sx={{ display: 'block', color: 'warning.main', mt: 0.5 }}>
                 {t("Chưa so sánh được điểm: chỉ tính trên {0}% trọng số tiêu chí đã có bằng chứng.", coveragePercent(item))}
               </Typography>
             )}

@@ -66,7 +66,7 @@ export default function ApplyTemplateDialog({ positionId, hasOpenCriteria, onClo
                 const isSelected = match.template_version_id === selectedId;
                 return (
                   <Card key={match.template_version_id} variant="outlined"
-                    sx={{ cursor: 'pointer', borderColor: isSelected ? '#941616' : undefined, borderWidth: isSelected ? 2 : 1 }}
+                    sx={{ cursor: 'pointer', borderColor: isSelected ? 'secondary.dark' : undefined, borderWidth: isSelected ? 2 : 1 }}
                     onClick={() => setSelectedId(match.template_version_id)}>
                     <CardContent sx={{ py: 1.5, '&:last-child': { pb: 1.5 } }}>
                       <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap' }}>

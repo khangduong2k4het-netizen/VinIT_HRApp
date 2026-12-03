@@ -19,7 +19,7 @@ export default function PositionTalentPoolPage() {
   }, [positionId]);
   return <Box>
     <Button component={Link} href={`/positions/${positionId}`} startIcon={<ArrowBackIcon />} sx={{ mb: 1 }}>{t('Quay lại vị trí')}</Button>
-    <Typography variant="h2" sx={{ fontSize: 22, color: '#0A2B57', mb: 0.5 }}>{t('Quét Talent Pool')}</Typography>
+    <Typography variant="h2" sx={{ fontSize: 22, color: 'primary.main', mb: 0.5 }}>{t('Quét Talent Pool')}</Typography>
     <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{title}</Typography>
     <Alert severity="info" sx={{ mb: 2 }}>
       {t('Chỉ gồm hồ sơ HR đã đưa vào pool, ứng viên đã đồng ý cho dùng ở vị trí khác và chưa rút, còn trong hạn 5 năm và không chờ xóa. Hệ thống chỉ gợi ý xếp hạng; HR quyết định liên hệ.')}

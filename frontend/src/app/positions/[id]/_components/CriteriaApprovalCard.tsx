@@ -69,7 +69,7 @@ export default function CriteriaApprovalCard({ detail, version, readyToApprove, 
         <CardContent>
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 2 }}>
             <Box sx={{ display: 'flex', alignItems: 'flex-start', flex: 1, minWidth: 280 }}>
-              <WarningIcon sx={{ color: '#B54708', mr: 2, mt: 0.3 }} />
+              <WarningIcon sx={{ color: 'warning.main', mr: 2, mt: 0.3 }} />
               <Box>
                 <Typography variant="body1" fontWeight={600} color="#B54708">
                   {version.status === 'DRAFT' && t("Chờ HR Recruiter rà soát tiêu chí")}
@@ -120,7 +120,7 @@ export default function CriteriaApprovalCard({ detail, version, readyToApprove, 
                 <>
                   {isHM && (
                     <Button variant="outlined" onClick={() => askComment('REQUEST_CHANGES')} disabled={approving}
-                      sx={{ borderColor: '#B54708', color: '#B54708' }}>{t("Yêu cầu chỉnh sửa")}</Button>
+                      sx={{ borderColor: 'warning.main', color: 'warning.main' }}>{t("Yêu cầu chỉnh sửa")}</Button>
                   )}
                   {isHM && (
                     <Button variant="contained" color="secondary" startIcon={<CheckCircleIcon />}

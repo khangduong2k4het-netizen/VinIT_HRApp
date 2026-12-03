@@ -145,7 +145,7 @@ export default function CriteriaTab({ detail, generating, onGenerate, onApplyTem
       {!version ? (
         <Card>
           <CardContent sx={{ textAlign: 'center', py: 8 }}>
-            <WarningIcon sx={{ fontSize: 64, color: '#B54708', mb: 2 }} />
+            <WarningIcon sx={{ fontSize: 64, color: 'warning.main', mb: 2 }} />
             <Typography variant="h4" sx={{ fontSize: 18, mb: 1 }}>{t("Chưa có bộ tiêu chí nào")}</Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>{t("Nhấn nút “Đề xuất tiêu chí AI” để AI tự động phân tích JD và tạo bộ tiêu chí nháp")}</Typography>
             <Button variant="contained" color="secondary" startIcon={<AutoAwesomeIcon />} onClick={onGenerate}

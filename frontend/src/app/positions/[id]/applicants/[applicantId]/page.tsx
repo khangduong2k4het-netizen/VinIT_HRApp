@@ -120,7 +120,7 @@ export default function ApplicantDetailPage() {
   return (
     <Box>
       <Button component={Link} href={application.can_update_status ? navigation.listHref : '/shortlist'}
-        startIcon={<ArrowBackIcon />} sx={{ color: '#0A2B57', mb: 2 }}>
+        startIcon={<ArrowBackIcon />} sx={{ color: 'primary.main', mb: 2 }}>
         {application.can_update_status ? t("Quay lại danh sách xếp hạng") : t("Quay lại shortlist")}
       </Button>
 
@@ -142,7 +142,7 @@ export default function ApplicantDetailPage() {
       {/* Side-by-side layout: Evidence on left, CV on right */}
       <Grid container spacing={3}>
         <Grid item xs={12} md={6}>
-          <Typography variant="h4" sx={{ fontSize: 16, fontWeight: 600, color: '#0A2B57', mb: 2 }}>{t("Kết quả đánh giá theo tiêu chí")}</Typography>
+          <Typography variant="h4" sx={{ fontSize: 16, fontWeight: 600, color: 'primary.main', mb: 2 }}>{t("Kết quả đánh giá theo tiêu chí")}</Typography>
           {criteriaResults.length === 0 ? (
             <Card>
               <CardContent sx={{ textAlign: 'center', py: 6, color: 'text.secondary' }}>{assessment && !canViewEvidence ? t("Bản đánh giá này chỉ được chia sẻ ở chế độ tóm tắt.") : t("Chưa có kết quả đánh giá cho hồ sơ này")}</CardContent>

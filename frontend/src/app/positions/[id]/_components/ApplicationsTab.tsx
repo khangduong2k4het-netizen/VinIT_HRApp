@@ -68,7 +68,7 @@ export default function ApplicationsTab({ detail, intake, onUploadClick }: { det
                   startIcon={<UploadFileIcon />}
                   onClick={onUploadClick}
                   disabled={intakeDisabled}
-                  sx={{ borderColor: '#0A2B57', color: '#0A2B57' }}
+                  sx={{ borderColor: 'primary.main', color: 'primary.main' }}
                 >{t("Tải lên CV ứng viên")}</Button>
                 <Button component={Link} href={`/positions/${positionId}/applicants`} variant="contained" color="secondary">{t("Mở trang xếp hạng & đánh giá")}</Button>
               </Box>

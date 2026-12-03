@@ -172,7 +172,7 @@ export default function ApplicantsRankingPage() {
     return (
       <Box>
         <Button component={Link} href={`/positions/${positionId}`} startIcon={<ArrowBackIcon />} sx={{ mb: 1 }}>{t("Quay lại vị trí")}</Button>
-        <Typography variant="h2" sx={{ fontSize: 22, color: '#0A2B57', mb: 2 }}>{t("Danh sách ưu tiên rà soát ứng viên")}</Typography>
+        <Typography variant="h2" sx={{ fontSize: 22, color: 'primary.main', mb: 2 }}>{t("Danh sách ưu tiên rà soát ứng viên")}</Typography>
         <Alert severity="info" action={<Button component={Link} href="/shortlist" color="inherit">{t("Mở Shortlist")}</Button>}>
           {t("Danh sách ứng viên chỉ dành cho HR phụ trách vị trí. Hiring Manager xem và chấm các hồ sơ được HR chia sẻ trong mục Shortlist.")}
         </Alert>
