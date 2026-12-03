@@ -1,6 +1,6 @@
 """Load a labelled synthetic CV/JD dataset through the real API and compare rankings with the labels.
 
-Dataset layout (see cv_fake/):
+Dataset layout (see staging/synthetic/labelled_cvs/):
     jobs_en.json            {"jobs": [{"id", "title", "description", "requirements", ...}]}
     bang_cv_jd.md           table: ma_jd | phu_hop | khong_phu_hop | khong_lien_quan (markdown links to PDFs)
     phu_hop/ khong_phu_hop/ khong_lien_quan/   one CV per job in each label folder
@@ -11,7 +11,7 @@ the three CVs, the worker assesses and ranks. It then reports whether the
 ranking agrees with the labels (phu_hop > khong_phu_hop > khong_lien_quan).
 
 Only for synthetic data on a local/test server. Usage (from backend/):
-    python scripts/run_labelled_dataset.py --dataset ../cv_fake --users-file path/to/users.json [--limit 1]
+    python scripts/run_labelled_dataset.py --dataset ../staging/synthetic/labelled_cvs --users-file path/to/users.json [--limit 1]
 users.json: {"hr": {"email", "password"}, "hm": {"email", "password"}}
 """
 from __future__ import annotations
