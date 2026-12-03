@@ -32,6 +32,45 @@ Frontend (chạy trong `frontend/`):
 npm run type-check && npm run lint && npm run test:unit && npm run build
 ```
 
+Nếu đổi model request/response của API hoặc biến trong `config.py`, chạy thêm (CI kiểm tra cả hai):
+
+```bash
+cd backend && python scripts/export_openapi.py && cd ../frontend && npm run gen:types   # openapi.json + src/types/api.gen.ts
+cd backend && python scripts/generate_config_doc.py                                    # docs/CONFIG.md
+```
+
+## Thêm một endpoint
+
+1. Đặt vào router đúng khu vực trong `backend/app/api/` (router mới thì đăng ký trong `api/__init__.py`; đường dẫn cố định phải
+   đăng ký trước đường dẫn có tham số cùng prefix, xem chú thích trong file).
+2. Viết `def` đồng bộ, trừ khi endpoint gọi LLM trực tiếp. Truy vấn SQL viết bằng `text(...)` và tham số `:ten`, không ghép chuỗi.
+3. **Kiểm tra quyền trước mọi thứ khác**, bằng các hàm trong [PERMISSIONS.md](PERMISSIONS.md#hàm-kiểm-tra-chính). Thêm một dòng vào bảng quyền nếu là hành động mới.
+4. Logic dài đặt trong `services/<khu vực>/`, truy vấn dùng lại đặt trong `repository.py` của khu vực.
+5. Thay đổi dữ liệu thì ghi audit (`services/audit.py`), không đưa tên, email, nội dung CV vào metadata audit.
+6. Khai báo `response_model` để OpenAPI và kiểu frontend có đủ thông tin.
+7. Thông báo lỗi cho người dùng viết tiếng Việt; lỗi tiếng Anh hiện ra giao diện thì thêm vào `frontend/src/i18n/serverMessages.ts`.
+8. Test trong `backend/tests/`: test thuần (không DB) chạy ở CI; test tích hợp cần `TEST_DATABASE_URL`.
+
+## Thêm một trang
+
+1. Tạo `frontend/src/app/<đường dẫn>/page.tsx`. Gọi API qua module trong `src/lib/api/` (thêm hàm vào file của khu vực), dùng kiểu từ `src/types`.
+2. Trang dài thì tách: dữ liệu và polling ở `hooks/`, giao diện ở `_components/` cạnh `page.tsx`.
+3. Dùng `useAsync` cho tải dữ liệu, `errorMessage()` (`src/lib/errors.ts`) cho thông báo lỗi, `useConfirm()` cho hộp xác nhận.
+4. Chuỗi giao diện bọc `t("…")` và thêm bản tiếng Anh; màu dùng token theme (xem hai mục dưới).
+5. Thêm mục vào thanh bên (`src/components/layout/Sidebar.tsx`) nếu cần, với điều kiện vai trò phù hợp. Ẩn nút chỉ là tiện lợi; quyền thật kiểm tra ở backend.
+6. Test UI (`frontend/tests/*.test.cjs`) đọc mã nguồn bằng `readSource()` hoặc nạp hàm thuần bằng `loadTs()` (`tests/helpers/source.cjs`).
+   Đăng ký file test mới trong script `test:unit` của `package.json`.
+
+## Quy trình PR
+
+1. Tạo nhánh từ `main`. Mỗi PR một chủ đề; không gộp refactor với tính năng mới.
+2. Chạy các kiểm tra ở trên. Thay đổi chạm luồng chính (tạo vị trí, tải CV, duyệt tiêu chí, shortlist) thì thử trên trình duyệt
+   với tài khoản test cục bộ.
+3. Chỉ di chuyển file thì dùng `git mv` và không sửa nội dung trong cùng commit, để Git nhận ra đổi tên.
+4. Không commit bí mật (`backend/.env`, khóa, token), CV thật hay dữ liệu cá nhân. Chỉ dùng CV tổng hợp.
+5. Không sửa thư mục `doc/` (tài liệu gốc). Không sửa migration đã merge.
+6. Quyết định thiết kế quan trọng thì thêm ADR trong [adr/](adr/).
+
 ## Đa ngôn ngữ (i18n)
 
 Giao diện có tiếng Việt (mặc định) và tiếng Anh. Mã nằm trong `frontend/src/i18n/`.
