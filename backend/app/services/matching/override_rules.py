@@ -11,6 +11,7 @@ shown at that moment:
 Applications without a usable AI conclusion (no assessment or NOT_ASSESSED)
 are never overrides. Post-interview decisions are not compared with the AI.
 """
+
 from __future__ import annotations
 
 from typing import Optional

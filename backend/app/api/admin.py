@@ -74,12 +74,20 @@ class LTRModelReviewRequest(BaseModel):
 
 def _lock_active_admin(db, user_id: str) -> None:
     """Keep account/role revocation from racing a configuration write."""
-    account = db.execute(text("SELECT account_status FROM app_private.user_profiles WHERE user_id=:user FOR SHARE"),
-                         {"user": user_id}).scalar_one_or_none()
-    roles = db.execute(text("""
+    account = db.execute(
+        text("SELECT account_status FROM app_private.user_profiles WHERE user_id=:user FOR SHARE"), {"user": user_id}
+    ).scalar_one_or_none()
+    roles = (
+        db.execute(
+            text("""
         SELECT role_code FROM app_private.user_role_assignments
         WHERE user_id=:user AND role_code='ADMIN' AND revoked_at IS NULL FOR SHARE
-    """), {"user": user_id}).scalars().all()
+    """),
+            {"user": user_id},
+        )
+        .scalars()
+        .all()
+    )
     if account != "ACTIVE" or not roles:
         raise HTTPException(status_code=403, detail="Admin role required for this endpoint")
 
@@ -96,11 +104,17 @@ def _validate_choice(runtime: dict, *, require_provider_name: bool = False) -> d
 
 def _stored_key_config_id_for_endpoint(db, runtime: dict) -> str | None:
     """Return the ACTIVE config whose stored key may be reused for this URL."""
-    active = db.execute(text("""
+    active = (
+        db.execute(
+            text("""
         SELECT config_id, api_base, api_key_ciphertext
         FROM app_private.ai_configuration_versions
         WHERE status = 'ACTIVE' LIMIT 1
-    """)).mappings().first()
+    """)
+        )
+        .mappings()
+        .first()
+    )
     if not active or not active["api_key_ciphertext"] or not active["api_base"]:
         return None
     try:
@@ -113,11 +127,14 @@ def _stored_key_config_id_for_endpoint(db, runtime: dict) -> str | None:
 @router.get("/ai/options")
 def get_ai_options(current_user: dict = Depends(require_admin_role)):
     try:
-        return {"models": allowed_models(), "endpoints": allowed_endpoints(),
-                "external_api_allowed": settings.ALLOW_EXTERNAL_API,
-                "custom_openai_compatible": {
-                    "api_key_encryption_configured": encryption_ready(),
-                }}
+        return {
+            "models": allowed_models(),
+            "endpoints": allowed_endpoints(),
+            "external_api_allowed": settings.ALLOW_EXTERNAL_API,
+            "custom_openai_compatible": {
+                "api_key_encryption_configured": encryption_ready(),
+            },
+        }
     except AIConfigError:
         raise HTTPException(status_code=503, detail="Danh sách endpoint của môi trường không hợp lệ") from None
 
@@ -126,12 +143,18 @@ def get_ai_options(current_user: dict = Depends(require_admin_role)):
 def list_ai_configs(current_user: dict = Depends(require_admin_role)):
     db = SessionLocal()
     try:
-        rows = db.execute(text("""
+        rows = (
+            db.execute(
+                text("""
             SELECT config_id, provider, provider_name, model_name, deployment_mode, api_base,
                    temperature_default, status, created_by, created_at, enabled_at, disabled_at,
                    (api_key_ciphertext IS NOT NULL) AS api_key_configured, api_key_hint
             FROM app_private.ai_configuration_versions ORDER BY created_at DESC, config_id DESC LIMIT 100
-        """)).mappings().all()
+        """)
+            )
+            .mappings()
+            .all()
+        )
         return [dict(row) for row in rows]
     finally:
         db.close()
@@ -170,11 +193,17 @@ def create_ai_config(request: AIConfigUpdateRequest, current_user: dict = Depend
             # Reuse is endpoint-bound: changing only the provider display name,
             # model or temperature at the same Base URL must not force the
             # Admin to retype a key, and the key is never copied to a new URL.
-            active = db.execute(text("""
+            active = (
+                db.execute(
+                    text("""
                 SELECT api_base, api_key_ciphertext, api_key_hint
                 FROM app_private.ai_configuration_versions
                 WHERE status = 'ACTIVE' LIMIT 1
-            """)).mappings().first()
+            """)
+                )
+                .mappings()
+                .first()
+            )
             if active and active["api_key_ciphertext"] and active["api_base"]:
                 try:
                     same_endpoint = canonical_endpoint(active["api_base"]) == runtime["api_base"]
@@ -183,7 +212,9 @@ def create_ai_config(request: AIConfigUpdateRequest, current_user: dict = Depend
                 if same_endpoint:
                     api_key_ciphertext = active["api_key_ciphertext"]
                     stored_hint = active["api_key_hint"]
-        row = db.execute(text("""
+        row = (
+            db.execute(
+                text("""
             INSERT INTO app_private.ai_configuration_versions
                 (provider, provider_name, model_name, deployment_mode, api_base,
                  temperature_default, api_key_ciphertext, api_key_hint, created_by, status)
@@ -192,11 +223,25 @@ def create_ai_config(request: AIConfigUpdateRequest, current_user: dict = Depend
             RETURNING config_id, provider, provider_name, model_name, api_base,
                       temperature_default, status, created_at,
                       (api_key_ciphertext IS NOT NULL) AS api_key_configured, api_key_hint
-        """), {**runtime, "api_key_ciphertext": api_key_ciphertext,
-               "api_key_hint": stored_hint,
-               "user_id": current_user["user_id"]}).mappings().one()
-        audit.record(db, "CREATE_AI_CONFIG", "AI_CONFIG", actor=current_user["user_id"], object_id=row["config_id"],
-                     outcome="DRAFT")
+        """),
+                {
+                    **runtime,
+                    "api_key_ciphertext": api_key_ciphertext,
+                    "api_key_hint": stored_hint,
+                    "user_id": current_user["user_id"],
+                },
+            )
+            .mappings()
+            .one()
+        )
+        audit.record(
+            db,
+            "CREATE_AI_CONFIG",
+            "AI_CONFIG",
+            actor=current_user["user_id"],
+            object_id=row["config_id"],
+            outcome="DRAFT",
+        )
         db.commit()
         return dict(row)
     except Exception:
@@ -253,11 +298,18 @@ def enable_ai_config(config_id: UUID, current_user: dict = Depends(require_admin
         # Serialize activations across all API instances and make the switch
         # atomic. Existing worker attempts keep their already-pinned snapshot.
         db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended('hra-ai-activation', 418630021))"))
-        row = db.execute(text("""
+        row = (
+            db.execute(
+                text("""
             SELECT config_id, provider, provider_name, model_name, api_base,
                    temperature_default, status, api_key_ciphertext
             FROM app_private.ai_configuration_versions WHERE config_id = :id FOR UPDATE
-        """), {"id": str(config_id)}).mappings().first()
+        """),
+                {"id": str(config_id)},
+            )
+            .mappings()
+            .first()
+        )
         if not row:
             raise HTTPException(status_code=404, detail="Không tìm thấy phiên bản cấu hình AI")
         _validate_choice(
@@ -269,16 +321,28 @@ def enable_ai_config(config_id: UUID, current_user: dict = Depends(require_admin
                 decrypt_api_key(row["api_key_ciphertext"])
             except AISecretError as exc:
                 raise HTTPException(status_code=503, detail=str(exc)) from None
-        db.execute(text("""
+        db.execute(
+            text("""
             UPDATE app_private.ai_configuration_versions SET status = 'DISABLED', disabled_at = NOW()
             WHERE status = 'ACTIVE' AND config_id != :id
-        """), {"id": str(config_id)})
-        db.execute(text("""
+        """),
+            {"id": str(config_id)},
+        )
+        db.execute(
+            text("""
             UPDATE app_private.ai_configuration_versions SET status = 'ACTIVE', enabled_at = NOW(), disabled_at = NULL
             WHERE config_id = :id
-        """), {"id": str(config_id)})
-        audit.record(db, "ENABLE_AI_CONFIG", "AI_CONFIG", actor=current_user["user_id"], object_id=str(config_id),
-                     outcome="ACTIVE")
+        """),
+            {"id": str(config_id)},
+        )
+        audit.record(
+            db,
+            "ENABLE_AI_CONFIG",
+            "AI_CONFIG",
+            actor=current_user["user_id"],
+            object_id=str(config_id),
+            outcome="ACTIVE",
+        )
         db.commit()
         return {"config_id": str(config_id), "status": "ACTIVE"}
     except Exception:
@@ -298,16 +362,18 @@ def get_active_ai_config(current_user: dict = Depends(require_admin_role)):
     try:
         validate_runtime(
             runtime,
-            require_provider_name=(
-                runtime.get("source") == "database" and runtime.get("provider") == "compatible"
-            ),
+            require_provider_name=(runtime.get("source") == "database" and runtime.get("provider") == "compatible"),
         )
         llm_client._check_endpoint_policy(runtime["api_base"])
         allowed = True
     except (AIConfigError, LLMError):
         allowed = False
-    return {"active": True, "source": runtime["source"], "allowed_by_this_process": allowed,
-            "config": {**public_runtime(runtime), "external_api_allowed": settings.ALLOW_EXTERNAL_API}}
+    return {
+        "active": True,
+        "source": runtime["source"],
+        "allowed_by_this_process": allowed,
+        "config": {**public_runtime(runtime), "external_api_allowed": settings.ALLOW_EXTERNAL_API},
+    }
 
 
 @router.get("/langfuse/health")
@@ -344,14 +410,20 @@ def list_ltr_models(current_user: dict = Depends(require_admin_role)):
     """List LTR registry metadata without returning model artifacts."""
     db = SessionLocal()
     try:
-        rows = db.execute(text("""
+        rows = (
+            db.execute(
+                text("""
             SELECT model_version, status, metrics, feature_names, training_examples,
                    training_groups, data_sha256, artifact_sha256, registered_by,
                    reviewed_by, reviewed_at, review_reason, created_at, approved_at
             FROM app_private.ltr_model_versions
             ORDER BY created_at DESC, model_version DESC
             LIMIT 100
-        """)).mappings().all()
+        """)
+            )
+            .mappings()
+            .all()
+        )
         return [dict(row) for row in rows]
     finally:
         db.close()
@@ -362,12 +434,19 @@ def _review_ltr_model(model_version: str, action: str, reason: str, current_user
     db = SessionLocal()
     try:
         _lock_active_admin(db, current_user["user_id"])
-        row = db.execute(text("""
+        row = (
+            db.execute(
+                text("""
             SELECT model_version, artifact, metrics, data_sha256, artifact_sha256, status
             FROM app_private.ltr_model_versions
             WHERE model_version = :model_version
             FOR UPDATE
-        """), {"model_version": model_version}).mappings().first()
+        """),
+                {"model_version": model_version},
+            )
+            .mappings()
+            .first()
+        )
         if not row:
             raise HTTPException(status_code=404, detail="Không tìm thấy LTR model version")
         if str(row["status"] or "").upper() != "DRAFT":
@@ -390,7 +469,8 @@ def _review_ltr_model(model_version: str, action: str, reason: str, current_user
         ):
             raise HTTPException(status_code=400, detail="Artifact chưa đạt quality gates để phê duyệt")
 
-        db.execute(text("""
+        db.execute(
+            text("""
             UPDATE app_private.ltr_model_versions
             SET status = :status,
                 artifact_sha256 = :artifact_sha256,
@@ -399,33 +479,56 @@ def _review_ltr_model(model_version: str, action: str, reason: str, current_user
                 review_reason = :reason,
                 approved_at = CASE WHEN :status = 'APPROVED' THEN NOW() ELSE NULL END
             WHERE model_version = :model_version
-        """), {
-            "status": target_status, "artifact_sha256": current_hash,
-            "user_id": current_user["user_id"], "reason": reason,
-            "model_version": model_version,
-        })
+        """),
+            {
+                "status": target_status,
+                "artifact_sha256": current_hash,
+                "user_id": current_user["user_id"],
+                "reason": reason,
+                "model_version": model_version,
+            },
+        )
         metrics = row["metrics"] if isinstance(row["metrics"], dict) else {}
-        db.execute(text("""
+        db.execute(
+            text("""
             INSERT INTO app_private.ltr_model_review_events
                 (model_version, artifact_sha256, actor_user_id, action, from_status,
                  to_status, reason, metrics, data_sha256)
             VALUES (:model_version, :artifact_sha256, :user_id, :action, 'DRAFT',
                     :status, :reason, CAST(:metrics AS jsonb), :data_sha256)
-        """), {
-            "model_version": model_version, "artifact_sha256": current_hash,
-            "user_id": current_user["user_id"], "action": action,
-            "status": target_status, "reason": reason,
-            "metrics": json.dumps(metrics, ensure_ascii=False),
-            "data_sha256": row["data_sha256"],
-        })
-        audit.record(db, f"LTR_MODEL_{action}", "LTR_MODEL", actor=current_user["user_id"], outcome=target_status,
-                     metadata={"model_version": model_version, "artifact_sha256": current_hash})
-        updated = db.execute(text("""
+        """),
+            {
+                "model_version": model_version,
+                "artifact_sha256": current_hash,
+                "user_id": current_user["user_id"],
+                "action": action,
+                "status": target_status,
+                "reason": reason,
+                "metrics": json.dumps(metrics, ensure_ascii=False),
+                "data_sha256": row["data_sha256"],
+            },
+        )
+        audit.record(
+            db,
+            f"LTR_MODEL_{action}",
+            "LTR_MODEL",
+            actor=current_user["user_id"],
+            outcome=target_status,
+            metadata={"model_version": model_version, "artifact_sha256": current_hash},
+        )
+        updated = (
+            db.execute(
+                text("""
             SELECT model_version, status, artifact_sha256, reviewed_by, reviewed_at,
                    review_reason, approved_at
             FROM app_private.ltr_model_versions
             WHERE model_version = :model_version
-        """), {"model_version": model_version}).mappings().one()
+        """),
+                {"model_version": model_version},
+            )
+            .mappings()
+            .one()
+        )
         db.commit()
         return dict(updated)
     except HTTPException:
@@ -461,7 +564,9 @@ def get_worker_health(current_user: dict = Depends(require_admin_role)):
     """Queue indicators, not a substitute for external alerting/liveness probes."""
     db = SessionLocal()
     try:
-        row = db.execute(text("""
+        row = (
+            db.execute(
+                text("""
             SELECT COUNT(*) FILTER (WHERE status = 'PENDING') AS pending,
                    COUNT(*) FILTER (WHERE status = 'PROCESSING') AS processing,
                    COUNT(*) FILTER (WHERE status = 'PROCESSING' AND
@@ -471,7 +576,11 @@ def get_worker_health(current_user: dict = Depends(require_admin_role)):
                    (SELECT COUNT(*) FROM app_private.operation_recovery_events WHERE recovered_at >= NOW() - INTERVAL '24 hours') AS recoveries_24h,
                    COALESCE(EXTRACT(EPOCH FROM (NOW() - MIN(created_at) FILTER (WHERE status = 'PENDING'))), 0)::integer AS oldest_pending_seconds
             FROM app_private.operations WHERE capability IN ('CV_PROCESSING', 'ASSESSMENT', 'RANKING')
-        """)).mappings().one()
+        """)
+            )
+            .mappings()
+            .one()
+        )
         return {**dict(row), "stale_after_seconds": 120, "long_running_after_seconds": 1800}
     finally:
         db.close()
@@ -500,6 +609,7 @@ def list_audit_events(
     if action_type is not None and (len(action_type) > 100 or not action_type.replace("_", "").isalnum()):
         raise HTTPException(status_code=400, detail="Loại thao tác không hợp lệ")
     from datetime import date as _date
+
     bounds = {}
     for key, value in (("date_from", date_from), ("date_to", date_to)):
         if value:
@@ -509,10 +619,15 @@ def list_audit_events(
                 raise HTTPException(status_code=400, detail="Ngày phải theo định dạng YYYY-MM-DD") from None
         else:
             bounds[key] = None
-    params = {"action": action_type, "actor": str(actor_user_id) if actor_user_id else None,
-              "position": str(position_id) if position_id else None,
-              "from": bounds["date_from"], "to": bounds["date_to"],
-              "limit": page_size, "offset": (page - 1) * page_size}
+    params = {
+        "action": action_type,
+        "actor": str(actor_user_id) if actor_user_id else None,
+        "position": str(position_id) if position_id else None,
+        "from": bounds["date_from"],
+        "to": bounds["date_to"],
+        "limit": page_size,
+        "offset": (page - 1) * page_size,
+    }
     where = """
         WHERE (CAST(:action AS text) IS NULL OR e.action_type = :action)
           AND (CAST(:actor AS uuid) IS NULL OR e.actor_user_id = CAST(:actor AS uuid))
@@ -523,16 +638,36 @@ def list_audit_events(
     db = SessionLocal()
     try:
         total = db.execute(text("SELECT COUNT(*) FROM app_private.audit_events e" + where), params).scalar_one()
-        rows = db.execute(text("""
+        rows = (
+            db.execute(
+                text(
+                    """
             SELECT e.event_id, e.created_at, e.action_type, e.object_type, e.object_id, e.outcome,
                    e.actor_user_id, actor.display_name AS actor_name,
                    e.position_id, p.title AS position_title, p.position_code
             FROM app_private.audit_events e
             LEFT JOIN app_private.user_profiles actor ON actor.user_id = e.actor_user_id
             LEFT JOIN app_private.positions p ON p.position_id = e.position_id
-        """ + where + " ORDER BY e.created_at DESC, e.event_id DESC LIMIT :limit OFFSET :offset"), params).mappings().all()
-        action_types = db.execute(text("SELECT DISTINCT action_type FROM app_private.audit_events ORDER BY action_type")).scalars().all()
-        return {"total": total, "page": page, "page_size": page_size,
-                "items": [dict(row) for row in rows], "action_types": list(action_types)}
+        """
+                    + where
+                    + " ORDER BY e.created_at DESC, e.event_id DESC LIMIT :limit OFFSET :offset"
+                ),
+                params,
+            )
+            .mappings()
+            .all()
+        )
+        action_types = (
+            db.execute(text("SELECT DISTINCT action_type FROM app_private.audit_events ORDER BY action_type"))
+            .scalars()
+            .all()
+        )
+        return {
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "items": [dict(row) for row in rows],
+            "action_types": list(action_types),
+        }
     finally:
         db.close()

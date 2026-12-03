@@ -6,6 +6,7 @@ contract and one work-queue contract.  They intentionally do not create an
 overall assessment "confidence" value: matching score, evidence coverage and
 per-criterion evidence strength remain separate concepts.
 """
+
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
@@ -15,9 +16,16 @@ COVERAGE_THRESHOLD = 0.7
 
 WORKFLOW_STEPS = ("JD", "CRITERIA", "CV_INTAKE", "HR_REVIEW", "SHORTLIST")
 # Application statuses that record an HR decision after reviewing the evidence.
-HR_DECIDED_STATUSES = frozenset({
-    "SHORTLIST", "REJECTED_SCREENING", "INTERVIEW", "REJECTED_INTERVIEW", "OFFERED", "ACCEPTED",
-})
+HR_DECIDED_STATUSES = frozenset(
+    {
+        "SHORTLIST",
+        "REJECTED_SCREENING",
+        "INTERVIEW",
+        "REJECTED_INTERVIEW",
+        "OFFERED",
+        "ACCEPTED",
+    }
+)
 _PRIORITY_RANK = {"HIGH": 0, "MEDIUM": 1, "LOW": 2}
 
 
@@ -97,10 +105,22 @@ def _applicants_target(position_id: str, queue: str | None = None) -> dict[str, 
 
 # Steps only HR can carry out. A Hiring Manager (or any non-HR viewer) must never be sent to them:
 # the target pages are HR-only and would just show permission errors.
-HR_ONLY_ACTIONS = frozenset({
-    "CREATE_JD", "GENERATE_CRITERIA", "REGENERATE_CRITERIA", "UPLOAD_CV", "VIEW_PROCESSING", "REVIEW_FILES",
-    "REVIEW_DUPLICATES", "REVIEW_EVIDENCE", "REVIEW_MISMATCH", "RUN_ASSESSMENT", "SHARE_SHORTLIST", "VIEW_RANKING",
-})
+HR_ONLY_ACTIONS = frozenset(
+    {
+        "CREATE_JD",
+        "GENERATE_CRITERIA",
+        "REGENERATE_CRITERIA",
+        "UPLOAD_CV",
+        "VIEW_PROCESSING",
+        "REVIEW_FILES",
+        "REVIEW_DUPLICATES",
+        "REVIEW_EVIDENCE",
+        "REVIEW_MISMATCH",
+        "RUN_ASSESSMENT",
+        "SHARE_SHORTLIST",
+        "VIEW_RANKING",
+    }
+)
 
 
 def _viewer_next_action(
@@ -349,14 +369,16 @@ def build_work_queue_items(
     def add(item_type: str, priority: str, count: int, target: Mapping[str, str]) -> None:
         if count <= 0:
             return
-        items.append({
-            **base,
-            "item_id": f"{item_type}:{position_id}",
-            "type": item_type,
-            "priority": priority,
-            "count": int(count),
-            "target": dict(target),
-        })
+        items.append(
+            {
+                **base,
+                "item_id": f"{item_type}:{position_id}",
+                "type": item_type,
+                "priority": priority,
+                "count": int(count),
+                "target": dict(target),
+            }
+        )
 
     if position.get("status") == "OPEN":
         if criteria_status in ("DRAFT", "PENDING_HR_REVIEW") and is_hr:
@@ -372,11 +394,31 @@ def build_work_queue_items(
     )
     if is_hr and can_review_applications:
         add("FILE_REVIEW", "HIGH", _as_int(counts.get("file_review")), _applicants_target(position_id, "file_review"))
-        add("NEEDS_VERIFICATION", "HIGH", _as_int(counts.get("needs_verification")), _applicants_target(position_id, "needs_verification"))
-        add("DUPLICATE_PENDING", "MEDIUM", _as_int(counts.get("duplicate_pending")), _applicants_target(position_id, "duplicate"))
-        add("POSSIBLE_MISMATCH", "MEDIUM", _as_int(counts.get("possible_mismatch")), _applicants_target(position_id, "possible_mismatch"))
+        add(
+            "NEEDS_VERIFICATION",
+            "HIGH",
+            _as_int(counts.get("needs_verification")),
+            _applicants_target(position_id, "needs_verification"),
+        )
+        add(
+            "DUPLICATE_PENDING",
+            "MEDIUM",
+            _as_int(counts.get("duplicate_pending")),
+            _applicants_target(position_id, "duplicate"),
+        )
+        add(
+            "POSSIBLE_MISMATCH",
+            "MEDIUM",
+            _as_int(counts.get("possible_mismatch")),
+            _applicants_target(position_id, "possible_mismatch"),
+        )
         add("PROCESSING", "MEDIUM", _as_int(counts.get("processing")), _position_target(position_id, "applications"))
-        add("NOT_ASSESSED", "MEDIUM", _as_int(counts.get("not_assessed")), _applicants_target(position_id, "not_assessed"))
+        add(
+            "NOT_ASSESSED",
+            "MEDIUM",
+            _as_int(counts.get("not_assessed")),
+            _applicants_target(position_id, "not_assessed"),
+        )
 
     if is_hr or is_hm:
         add("SHARE_WITHOUT_FEEDBACK", "LOW", share_without_feedback, _target(position_id, "/shortlist"))

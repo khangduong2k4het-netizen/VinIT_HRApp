@@ -1,4 +1,5 @@
 """Deleting a purged application's files (original CV, extracted text, page map) from storage."""
+
 from __future__ import annotations
 
 from pathlib import Path, PurePosixPath

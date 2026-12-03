@@ -131,9 +131,7 @@ def get_semantic_diagnostics() -> dict[str, Any]:
     with _LOCK:
         runtime = dict(_RUNTIME)
     cache_total = int(runtime["cache_hits"]) + int(runtime["cache_misses"])
-    runtime["cache_hit_rate"] = (
-        round(int(runtime["cache_hits"]) / cache_total, 6) if cache_total else None
-    )
+    runtime["cache_hit_rate"] = round(int(runtime["cache_hits"]) / cache_total, 6) if cache_total else None
     if config["configured_state"] in {"DISABLED", "MISCONFIGURED"}:
         state = config["configured_state"]
     elif runtime["runs"] == 0:
@@ -150,18 +148,20 @@ def get_semantic_diagnostics() -> dict[str, Any]:
 def reset_semantic_diagnostics() -> None:
     """Reset counters; intended for tests and controlled process restarts."""
     with _LOCK:
-        _RUNTIME.update({
-            "runs": 0,
-            "provider_successes": 0,
-            "provider_failures": 0,
-            "pgvector_successes": 0,
-            "pgvector_failures": 0,
-            "cache_hits": 0,
-            "cache_misses": 0,
-            "document_chunks_embedded": 0,
-            "query_texts_embedded": 0,
-            "last_outcome": None,
-            "last_pgvector_status": None,
-            "last_error_type": None,
-            "last_run_at": None,
-        })
+        _RUNTIME.update(
+            {
+                "runs": 0,
+                "provider_successes": 0,
+                "provider_failures": 0,
+                "pgvector_successes": 0,
+                "pgvector_failures": 0,
+                "cache_hits": 0,
+                "cache_misses": 0,
+                "document_chunks_embedded": 0,
+                "query_texts_embedded": 0,
+                "last_outcome": None,
+                "last_pgvector_status": None,
+                "last_error_type": None,
+                "last_run_at": None,
+            }
+        )

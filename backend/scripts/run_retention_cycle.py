@@ -12,6 +12,7 @@ Usage (from backend/, uses DATABASE_URL from the environment/.env):
 Example cron (every hour):
     0 * * * * cd /srv/hra/backend && .venv/bin/python scripts/run_retention_cycle.py
 """
+
 from __future__ import annotations
 
 import json

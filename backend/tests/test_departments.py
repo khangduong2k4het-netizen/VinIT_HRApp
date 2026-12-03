@@ -34,13 +34,16 @@ def test_department_name_and_code_format_are_normalized():
     assert render_position_code("REQ-HR-{SEQ}", 12) == "REQ-HR-12"
 
 
-@pytest.mark.parametrize("value", [
-    "REQ-IT-001",
-    "REQ-IT-{SEQ:000}-{SEQ}",
-    "REQ IT {SEQ:000}",
-    "REQ-IT-{SEQ:0000000}",
-    "REQ-IT-{SEQ:00A}",
-])
+@pytest.mark.parametrize(
+    "value",
+    [
+        "REQ-IT-001",
+        "REQ-IT-{SEQ:000}-{SEQ}",
+        "REQ IT {SEQ:000}",
+        "REQ-IT-{SEQ:0000000}",
+        "REQ-IT-{SEQ:00A}",
+    ],
+)
 def test_invalid_code_formats_are_rejected(value):
     with pytest.raises(DepartmentError):
         normalize_code_format(value)

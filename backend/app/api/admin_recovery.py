@@ -3,6 +3,7 @@
 Whoever holds ADMIN_RECOVERY_KEY (set once in the server configuration, kept like a system password) can list the
 Admin accounts and set a new password for one of them in the web page /admin-recovery. Wrong keys are rate limited
 per address and overall; every use is audited without the key or any password."""
+
 import hashlib
 import hmac
 import secrets
@@ -104,13 +105,19 @@ def list_admins(body: RecoveryKey, http_request: Request):
     _check_key(http_request, body.key)
     db = SessionLocal()
     try:
-        rows = db.execute(text("""
+        rows = (
+            db.execute(
+                text("""
             SELECT u.id AS user_id, u.email, p.display_name, p.account_status FROM auth.users u
             JOIN app_private.user_profiles p ON p.user_id = u.id
             WHERE EXISTS (SELECT 1 FROM app_private.user_role_assignments r
                           WHERE r.user_id = u.id AND r.role_code = 'ADMIN' AND r.revoked_at IS NULL)
             ORDER BY p.account_status, u.email
-        """)).mappings().all()
+        """)
+            )
+            .mappings()
+            .all()
+        )
         _audit(db, "ADMIN_RECOVERY_LIST_VIEWED", None, http_request, {"count": len(rows)})
         db.commit()
         return {"items": [{**dict(r), "user_id": str(r["user_id"])} for r in rows]}
@@ -125,21 +132,31 @@ def reset_admin(body: RecoveryReset, http_request: Request):
     target = str(body.user_id)
     db = SessionLocal()
     try:
-        row = db.execute(text("""
+        row = (
+            db.execute(
+                text("""
             SELECT p.account_status,
                    EXISTS (SELECT 1 FROM app_private.user_role_assignments r
                            WHERE r.user_id = p.user_id AND r.role_code = 'ADMIN' AND r.revoked_at IS NULL) AS is_admin
             FROM app_private.user_profiles p WHERE p.user_id = :id FOR UPDATE
-        """), {"id": target}).mappings().first()
+        """),
+                {"id": target},
+            )
+            .mappings()
+            .first()
+        )
         if not row or not row["is_admin"]:
             raise HTTPException(status_code=404, detail="Không tìm thấy tài khoản Admin này.")
         if row["account_status"] != "ACTIVE":
             raise HTTPException(status_code=409, detail="Chỉ đặt lại mật khẩu cho Admin đang hoạt động.")
         local_auth.set_password(db, target, body.new_password.get_secret_value())
-        db.execute(text("""
+        db.execute(
+            text("""
             UPDATE app_private.user_profiles SET must_change_password = FALSE,
                 tokens_valid_after = clock_timestamp(), updated_at = NOW() WHERE user_id = :id
-        """), {"id": target})
+        """),
+            {"id": target},
+        )
         _audit(db, "ADMIN_RECOVERY_RESET_PASSWORD", target, http_request)
         db.commit()
         return {"changed": True}
@@ -168,14 +185,16 @@ CODE_LENGTH = 12
 CODE_TTL_MINUTES = 15
 MAX_CODE_ATTEMPTS = 5
 MAX_CODES_PER_HOUR = 3
-GENERIC_EMAIL = ("Nếu email thuộc một tài khoản Admin đang hoạt động, hệ thống đã gửi mã tới email đó. "
-                 "Nhập mã vào ô đầu tiên bên dưới cùng mật khẩu mới.")
+GENERIC_EMAIL = (
+    "Nếu email thuộc một tài khoản Admin đang hoạt động, hệ thống đã gửi mã tới email đó. "
+    "Nhập mã vào ô đầu tiên bên dưới cùng mật khẩu mới."
+)
 GENERIC_CODE_ERROR = "Email hoặc mã không đúng, hoặc mã đã hết hạn. Hãy kiểm tra hoặc gửi lại mã."
 
 
 def generate_code() -> str:
     raw = "".join(secrets.choice(CODE_ALPHABET) for _ in range(CODE_LENGTH))
-    return "-".join(raw[i:i + 4] for i in range(0, CODE_LENGTH, 4))
+    return "-".join(raw[i : i + 4] for i in range(0, CODE_LENGTH, 4))
 
 
 def normalize_code(code: str) -> str:
@@ -187,12 +206,15 @@ def _hash_code(code: str) -> str:
 
 
 def _active_admin(db, email: str):
-    return db.execute(text("""
+    return db.execute(
+        text("""
         SELECT u.id FROM auth.users u JOIN app_private.user_profiles p ON p.user_id = u.id
         WHERE lower(u.email) = :email AND p.account_status = 'ACTIVE'
           AND EXISTS (SELECT 1 FROM app_private.user_role_assignments r
                       WHERE r.user_id = u.id AND r.role_code = 'ADMIN' AND r.revoked_at IS NULL)
-    """), {"email": email}).first()
+    """),
+        {"email": email},
+    ).first()
 
 
 @router.post("/email-code", status_code=202)
@@ -202,10 +224,13 @@ def send_email_code(body: RecoveryEmail, http_request: Request):
     if settings.AUTH_BACKEND != "local":
         raise HTTPException(status_code=404, detail="Không tìm thấy.")
     from app.api.auth import _limit_public_calls
+
     _limit_public_calls(http_request)
     if not email_enabled():
-        raise HTTPException(status_code=409, detail="Chưa cấu hình email. Hãy dùng mã khôi phục, hoặc nhờ Admin khác / "
-                            "người quản trị máy chủ.")
+        raise HTTPException(
+            status_code=409,
+            detail="Chưa cấu hình email. Hãy dùng mã khôi phục, hoặc nhờ Admin khác / người quản trị máy chủ.",
+        )
     email = str(body.email).strip().lower()
     db = SessionLocal()
     try:
@@ -213,27 +238,39 @@ def send_email_code(body: RecoveryEmail, http_request: Request):
         if not row:
             return {"message": GENERIC_EMAIL}
         user_id = str(row[0])
-        recent = db.execute(text("""
+        recent = db.execute(
+            text("""
             SELECT COUNT(*) FROM app_private.admin_recovery_codes WHERE user_id = :id AND created_at > NOW() - INTERVAL '1 hour'
-        """), {"id": user_id}).scalar_one()
+        """),
+            {"id": user_id},
+        ).scalar_one()
         if recent >= MAX_CODES_PER_HOUR:
             return {"message": GENERIC_EMAIL}
-        db.execute(text("""
+        db.execute(
+            text("""
             UPDATE app_private.admin_recovery_codes SET used_at = NOW(), cancelled = TRUE WHERE user_id = :id AND used_at IS NULL
-        """), {"id": user_id})
+        """),
+            {"id": user_id},
+        )
         code = generate_code()
-        db.execute(text("""
+        db.execute(
+            text("""
             INSERT INTO app_private.admin_recovery_codes (user_id, code_hash, expires_at)
             VALUES (:id, :hash, NOW() + make_interval(mins => :ttl))
-        """), {"id": user_id, "hash": _hash_code(code), "ttl": CODE_TTL_MINUTES})
+        """),
+            {"id": user_id, "hash": _hash_code(code), "ttl": CODE_TTL_MINUTES},
+        )
         _audit(db, "ADMIN_RECOVERY_EMAIL_CODE_SENT", user_id, http_request)
         db.commit()
         try:
-            send_email(email, "Mã khôi phục tài khoản Admin VinUni HRA",
-                       "Có yêu cầu khôi phục tài khoản Admin của bạn. Mã dưới đây đóng vai mật khẩu cũ: nhập nó vào ô đầu tiên "
-                       f"trên trang khôi phục cùng mật khẩu mới.\n\n    {code}\n\n"
-                       f"Mã hết hạn sau {CODE_TTL_MINUTES} phút, dùng được một lần và bị hủy nếu nhập sai {MAX_CODE_ATTEMPTS} lần. "
-                       "Không chuyển tiếp thư này. Nếu bạn không yêu cầu, hãy bỏ qua thư và báo cho người quản trị hệ thống.")
+            send_email(
+                email,
+                "Mã khôi phục tài khoản Admin VinUni HRA",
+                "Có yêu cầu khôi phục tài khoản Admin của bạn. Mã dưới đây đóng vai mật khẩu cũ: nhập nó vào ô đầu tiên "
+                f"trên trang khôi phục cùng mật khẩu mới.\n\n    {code}\n\n"
+                f"Mã hết hạn sau {CODE_TTL_MINUTES} phút, dùng được một lần và bị hủy nếu nhập sai {MAX_CODE_ATTEMPTS} lần. "
+                "Không chuyển tiếp thư này. Nếu bạn không yêu cầu, hãy bỏ qua thư và báo cho người quản trị hệ thống.",
+            )
         except MailError as exc:
             logger.warning("Admin recovery code email failed", error_type=str(exc))
         return {"message": GENERIC_EMAIL}
@@ -247,8 +284,10 @@ def reset_with_email_code(body: RecoveryCodeReset, http_request: Request):
     if settings.AUTH_BACKEND != "local":
         raise HTTPException(status_code=404, detail="Không tìm thấy.")
     if not email_enabled():
-        raise HTTPException(status_code=409, detail="Chưa cấu hình email. Hãy dùng mã khôi phục, hoặc nhờ Admin khác / "
-                            "người quản trị máy chủ.")
+        raise HTTPException(
+            status_code=409,
+            detail="Chưa cấu hình email. Hãy dùng mã khôi phục, hoặc nhờ Admin khác / người quản trị máy chủ.",
+        )
     ip, now = client_address(http_request), time.time()
     with _failures_lock:
         _prune_ip_map(now)
@@ -265,10 +304,17 @@ def reset_with_email_code(body: RecoveryCodeReset, http_request: Request):
         row = _active_admin(db, email)
         open_code = None
         if row:
-            open_code = db.execute(text("""
+            open_code = (
+                db.execute(
+                    text("""
                 SELECT code_id, user_id, code_hash, failed_attempts FROM app_private.admin_recovery_codes
                 WHERE user_id = :id AND used_at IS NULL AND expires_at > NOW() FOR UPDATE
-            """), {"id": str(row[0])}).mappings().first()
+            """),
+                    {"id": str(row[0])},
+                )
+                .mappings()
+                .first()
+            )
         stored = open_code["code_hash"] if open_code else hashlib.sha256(b"no-open-code").hexdigest()
         matches = hmac.compare_digest(given, stored)
         if not open_code or not matches:
@@ -276,22 +322,31 @@ def reset_with_email_code(body: RecoveryCodeReset, http_request: Request):
                 mine.append(now)
             if open_code:
                 attempts = open_code["failed_attempts"] + 1
-                db.execute(text("""
+                db.execute(
+                    text("""
                     UPDATE app_private.admin_recovery_codes SET failed_attempts = :n,
                         used_at = CASE WHEN :n >= :max THEN NOW() ELSE NULL END, cancelled = (:n >= :max)
                     WHERE code_id = :id
-                """), {"n": attempts, "max": MAX_CODE_ATTEMPTS, "id": str(open_code["code_id"])})
+                """),
+                    {"n": attempts, "max": MAX_CODE_ATTEMPTS, "id": str(open_code["code_id"])},
+                )
                 db.commit()
             else:
                 db.rollback()
             raise invalid
         user_id = str(open_code["user_id"])
-        db.execute(text("UPDATE app_private.admin_recovery_codes SET used_at = NOW() WHERE code_id = :id"), {"id": str(open_code["code_id"])})
+        db.execute(
+            text("UPDATE app_private.admin_recovery_codes SET used_at = NOW() WHERE code_id = :id"),
+            {"id": str(open_code["code_id"])},
+        )
         local_auth.set_password(db, user_id, body.new_password.get_secret_value())
-        db.execute(text("""
+        db.execute(
+            text("""
             UPDATE app_private.user_profiles SET must_change_password = FALSE,
                 tokens_valid_after = clock_timestamp(), updated_at = NOW() WHERE user_id = :id
-        """), {"id": user_id})
+        """),
+            {"id": user_id},
+        )
         _audit(db, "ADMIN_RECOVERY_EMAIL_CODE_USED", user_id, http_request)
         db.commit()
         with _failures_lock:

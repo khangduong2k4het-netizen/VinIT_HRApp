@@ -53,26 +53,32 @@ def test_openai_compatible_runtime_allows_custom_name_base_and_model(monkeypatch
     monkeypatch.setattr(settings, "LLM_ALLOWED_API_BASES", [])
     monkeypatch.setattr(settings, "LLM_API_BASE", "http://127.0.0.1:11434/v1")
 
-    runtime = validate_runtime({
-        "provider": "compatible",
-        "provider_name": " OpenRouter ",
-        "model_name": "vendor/custom-model",
-        "api_base": "https://openrouter.ai/api/v1/",
-        "temperature_default": 0.2,
-    }, require_provider_name=True)
+    runtime = validate_runtime(
+        {
+            "provider": "compatible",
+            "provider_name": " OpenRouter ",
+            "model_name": "vendor/custom-model",
+            "api_base": "https://openrouter.ai/api/v1/",
+            "temperature_default": 0.2,
+        },
+        require_provider_name=True,
+    )
 
     assert runtime["provider_name"] == "OpenRouter"
     assert runtime["model_name"] == "vendor/custom-model"
     assert runtime["api_base"] == "https://openrouter.ai/api/v1"
 
     with pytest.raises(AIConfigError):
-        validate_runtime({
-            "provider": "compatible",
-            "provider_name": " ",
-            "model_name": "vendor/custom-model",
-            "api_base": "https://openrouter.ai/api/v1",
-            "temperature_default": 0.2,
-        }, require_provider_name=True)
+        validate_runtime(
+            {
+                "provider": "compatible",
+                "provider_name": " ",
+                "model_name": "vendor/custom-model",
+                "api_base": "https://openrouter.ai/api/v1",
+                "temperature_default": 0.2,
+            },
+            require_provider_name=True,
+        )
 
 
 def test_non_compatible_runtime_still_uses_environment_allowlists(monkeypatch):
@@ -85,12 +91,14 @@ def test_non_compatible_runtime_still_uses_environment_allowlists(monkeypatch):
     monkeypatch.setattr(settings, "LLM_MODEL_NAME", "approved-only")
 
     with pytest.raises(AIConfigError):
-        validate_runtime({
-            "provider": "openai",
-            "model_name": "custom-model",
-            "api_base": "https://api.openai.com/v1",
-            "temperature_default": 0.1,
-        })
+        validate_runtime(
+            {
+                "provider": "openai",
+                "model_name": "custom-model",
+                "api_base": "https://api.openai.com/v1",
+                "temperature_default": 0.1,
+            }
+        )
 
 
 def test_public_runtime_and_snapshot_never_include_provider_secret():
@@ -296,16 +304,18 @@ async def test_provider_connection_test_reports_auth_failure_without_raising(mon
     monkeypatch.setattr(settings, "LLM_API_BASE", "http://127.0.0.1:11434/v1")
     monkeypatch.setattr(settings, "LLM_API_KEY", None)
 
-    result = await LLMClient().test_provider_connection({
-        "source": "connection_test",
-        "provider": "compatible",
-        "provider_name": "Local Compatible",
-        "model_name": "custom-model",
-        "api_base": "http://127.0.0.1:11435/v1",
-        "temperature_default": 0.1,
-        "api_key_configured": True,
-        "api_key": "provider-key-1234567890",
-    })
+    result = await LLMClient().test_provider_connection(
+        {
+            "source": "connection_test",
+            "provider": "compatible",
+            "provider_name": "Local Compatible",
+            "model_name": "custom-model",
+            "api_base": "http://127.0.0.1:11435/v1",
+            "temperature_default": 0.1,
+            "api_key_configured": True,
+            "api_key": "provider-key-1234567890",
+        }
+    )
 
     assert result["ok"] is False
     assert result["status_code"] == 401

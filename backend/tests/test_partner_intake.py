@@ -1,4 +1,5 @@
 """F3.03: server-to-server intake API for a separate candidate website, and the posting text."""
+
 import json
 import os
 import secrets
@@ -10,8 +11,10 @@ from app.core.config import settings
 
 PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF"
 
-pytestmark = pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"),
-                                reason="Set TEST_DATABASE_URL to a disposable local migrated *_test database")
+pytestmark = pytest.mark.skipif(
+    not os.environ.get("TEST_DATABASE_URL"),
+    reason="Set TEST_DATABASE_URL to a disposable local migrated *_test database",
+)
 
 if os.environ.get("TEST_DATABASE_URL"):
     from app.api.partner_intake import key_hash
@@ -26,11 +29,20 @@ def site(seed, monkeypatch, tmp_path):
     key = "hra_intake_" + secrets.token_urlsafe(32)
     with engine.begin() as conn:
         conn.execute(text("TRUNCATE app_private.public_intake_events, app_private.intake_clients"))
-        conn.execute(text("UPDATE app_private.criteria_versions SET status = 'APPROVED' WHERE criteria_version_id = :c"), {"c": seed["cv"]})
-        conn.execute(text("""UPDATE app_private.positions SET public_apply_enabled = TRUE, posting_content = 'Benefits: 13th month salary'
-            WHERE position_id = :p"""), {"p": seed["pos"]})
-        client_id = conn.execute(text("""INSERT INTO app_private.intake_clients(name, key_hash, key_prefix)
-            VALUES ('Test site', :h, 'hra_intake_test') RETURNING client_id"""), {"h": key_hash(key)}).scalar_one()
+        conn.execute(
+            text("UPDATE app_private.criteria_versions SET status = 'APPROVED' WHERE criteria_version_id = :c"),
+            {"c": seed["cv"]},
+        )
+        conn.execute(
+            text("""UPDATE app_private.positions SET public_apply_enabled = TRUE, posting_content = 'Benefits: 13th month salary'
+            WHERE position_id = :p"""),
+            {"p": seed["pos"]},
+        )
+        client_id = conn.execute(
+            text("""INSERT INTO app_private.intake_clients(name, key_hash, key_prefix)
+            VALUES ('Test site', :h, 'hra_intake_test') RETURNING client_id"""),
+            {"h": key_hash(key)},
+        ).scalar_one()
     monkeypatch.setattr(settings, "PUBLIC_INTAKE_ENABLED", False)
     monkeypatch.setattr(settings, "INTAKE_API_ENABLED", True)
     monkeypatch.setattr(settings, "STORAGE_BACKEND", "local")
@@ -41,11 +53,17 @@ def site(seed, monkeypatch, tmp_path):
 
 
 def _submit(client, s, *, consent=True, content=PDF, notice="site-v1", ref="site-123", key=None):
-    return client.post(f"/v1/intake/positions/{s['pos']}/applications",
-                       headers={"X-Intake-Key": key if key is not None else s["key"]},
-                       files={"file": ("cv.pdf", content, "application/pdf")},
-                       data={"consent_accepted": str(consent).lower(), "consent_notice_version": notice,
-                             "consented_at": "2026-11-19T08:00:00Z", "external_ref": ref})
+    return client.post(
+        f"/v1/intake/positions/{s['pos']}/applications",
+        headers={"X-Intake-Key": key if key is not None else s["key"]},
+        files={"file": ("cv.pdf", content, "application/pdf")},
+        data={
+            "consent_accepted": str(consent).lower(),
+            "consent_notice_version": notice,
+            "consented_at": "2026-11-19T08:00:00Z",
+            "external_ref": ref,
+        },
+    )
 
 
 def _one(sql, **p):
@@ -93,11 +111,18 @@ def test_submission_records_partner_consent_and_audit(client, site):
     body = res.json()
     assert res.status_code == 202 and body["status"] == "received" and len(body["withdrawal_token"]) == 64
     with engine.connect() as conn:
-        app_row = conn.execute(text("""SELECT application_id, source_code, application_status FROM app_private.applications
-            WHERE source_code = 'PARTNER_SITE'""")).one()
-        consents = conn.execute(text("""SELECT purpose, channel, notice_version, evidence FROM app_private.application_data_consents
-            WHERE application_id = :a ORDER BY purpose"""), {"a": app_row.application_id}).all()
-        audit = conn.execute(text("SELECT metadata FROM app_private.audit_events WHERE action_type = 'RECEIVE_PARTNER_CV'")).scalar_one()
+        app_row = conn.execute(
+            text("""SELECT application_id, source_code, application_status FROM app_private.applications
+            WHERE source_code = 'PARTNER_SITE'""")
+        ).one()
+        consents = conn.execute(
+            text("""SELECT purpose, channel, notice_version, evidence FROM app_private.application_data_consents
+            WHERE application_id = :a ORDER BY purpose"""),
+            {"a": app_row.application_id},
+        ).all()
+        audit = conn.execute(
+            text("SELECT metadata FROM app_private.audit_events WHERE action_type = 'RECEIVE_PARTNER_CV'")
+        ).scalar_one()
     assert body["receipt_id"] == str(app_row.application_id)
     assert app_row.source_code == "PARTNER_SITE" and app_row.application_status == "NEW"
     assert [c.purpose for c in consents] == ["TALENT_POOL", "THIS_POSITION"]
@@ -113,8 +138,11 @@ def test_submission_records_partner_consent_and_audit(client, site):
 
     # The candidate can withdraw reuse with the token through the public endpoint.
     assert client.post("/v1/public/talent-pool/withdraw", json={"token": body["withdrawal_token"]}).status_code == 200
-    assert _one("""SELECT COUNT(*) FROM app_private.application_data_consents
-        WHERE purpose = 'TALENT_POOL' AND withdrawn_at IS NOT NULL""") == 1
+    assert (
+        _one("""SELECT COUNT(*) FROM app_private.application_data_consents
+        WHERE purpose = 'TALENT_POOL' AND withdrawn_at IS NOT NULL""")
+        == 1
+    )
 
 
 def test_per_site_rate_limit(client, site, monkeypatch):
@@ -129,6 +157,7 @@ def test_partner_cv_is_processed_and_reaches_hr(client, site):
     s = site
     assert _submit(client, s).status_code == 202
     from app.workers.processor import ProcessingWorker
+
     ProcessingWorker()._process_pending_operations()
     assert _one("SELECT status FROM app_private.operations WHERE capability = 'CV_PROCESSING'") == "COMPLETED"
     listed = client.get("/v1/applications", headers=headers(s["hr"]), params={"position_id": s["pos"]}).json()
@@ -141,7 +170,10 @@ def test_hr_edits_posting_content_and_hiring_manager_cannot(client, seed):
     assert res.status_code == 200 and res.json()["posting_content"] == "Apply before 30/12"
     assert client.patch(route, headers=headers(seed["hm"]), json={"posting_content": "x"}).status_code == 403
     # An empty value clears it.
-    assert client.patch(route, headers=headers(seed["hr"]), json={"posting_content": "   "}).json()["posting_content"] is None
+    assert (
+        client.patch(route, headers=headers(seed["hr"]), json={"posting_content": "   "}).json()["posting_content"]
+        is None
+    )
     assert client.patch(route, headers=headers(seed["hr"]), json={"posting_content": "x" * 20001}).status_code == 422
 
 
@@ -152,7 +184,12 @@ def test_partner_cv_dedupe_is_per_position_and_content(client, site):
     # A different file is a new application; the same bytes on the public portal path are caught too.
     assert _submit(client, s, content=PDF + b"%different").status_code == 202
     assert _one("SELECT COUNT(*) FROM app_private.applications WHERE source_code = 'PARTNER_SITE'") == 2
-    assert _one("SELECT COUNT(*) FROM app_private.application_data_consents WHERE purpose = 'TALENT_POOL' AND channel = 'PARTNER_SITE'") == 2
+    assert (
+        _one(
+            "SELECT COUNT(*) FROM app_private.application_data_consents WHERE purpose = 'TALENT_POOL' AND channel = 'PARTNER_SITE'"
+        )
+        == 2
+    )
 
 
 def test_partner_rejects_a_file_that_is_not_a_cv(client, site):
@@ -164,6 +201,7 @@ def test_partner_rejects_a_file_that_is_not_a_cv(client, site):
 def test_worker_queues_held_partner_cvs_as_one_job(client, site):
     """Partner-site CVs arriving while a job runs on the position are held, then queued together."""
     from app.services.candidates.portal_dispatch import dispatch_held_portal_cvs
+
     s = site
     assert _submit(client, s, content=PDF + b"\n%first").status_code == 202
     assert _submit(client, s, content=PDF + b"\n%held-1").status_code == 202
@@ -173,8 +211,16 @@ def test_worker_queues_held_partner_cvs_as_one_job(client, site):
     assert _one(held_sql, p=s["pos"]) == 2
     assert dispatch_held_portal_cvs() == 0
     with engine.begin() as conn:
-        conn.execute(text("UPDATE app_private.operations SET status = 'COMPLETED' WHERE position_id = :p"), {"p": s["pos"]})
+        conn.execute(
+            text("UPDATE app_private.operations SET status = 'COMPLETED' WHERE position_id = :p"), {"p": s["pos"]}
+        )
     assert dispatch_held_portal_cvs() == 2
     assert _one(held_sql, p=s["pos"]) == 0
-    assert _one("""SELECT COUNT(*) FROM app_private.operations
-        WHERE position_id = :p AND capability = 'CV_PROCESSING' AND status = 'PENDING'""", p=s["pos"]) == 1
+    assert (
+        _one(
+            """SELECT COUNT(*) FROM app_private.operations
+        WHERE position_id = :p AND capability = 'CV_PROCESSING' AND status = 'PENDING'""",
+            p=s["pos"],
+        )
+        == 1
+    )

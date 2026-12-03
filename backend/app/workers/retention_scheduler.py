@@ -5,6 +5,7 @@ Several API replicas are safe: the cycle takes a PostgreSQL advisory lock.
 For hosts that prefer cron, ``scripts/run_retention_cycle.py`` runs one pass.
 The cycle never deletes candidate data.
 """
+
 from __future__ import annotations
 
 import threading

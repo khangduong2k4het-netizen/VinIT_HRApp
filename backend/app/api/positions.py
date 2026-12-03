@@ -5,11 +5,27 @@ from app.core.security import get_current_user
 from app.core.exceptions import NotFoundError
 from app.core.access import require_global
 from app.core.permissions import check_position_access, can_update_application_status
-from app.schemas.positions import (Position, PositionCreate, PositionUpdate, PositionWithStats, PositionStatus,
-                                   PositionStatusEvent, JDVersionCreate, PositionOwnerChange, JDChangeRequest)
+from app.schemas.positions import (
+    Position,
+    PositionCreate,
+    PositionUpdate,
+    PositionWithStats,
+    PositionStatus,
+    PositionStatusEvent,
+    JDVersionCreate,
+    PositionOwnerChange,
+    JDChangeRequest,
+)
 from app.services.positions import position_owner
 from app.services.positions import repository as repo
-from app.schemas.responses import JDFlagState, JDImportDraft, JDVersion, JDVersionCreated, OwnerChanged, PositionWorkspace
+from app.schemas.responses import (
+    JDFlagState,
+    JDImportDraft,
+    JDVersion,
+    JDVersionCreated,
+    OwnerChanged,
+    PositionWorkspace,
+)
 from app.db.database import SessionLocal
 from app.services.retention.retention_automation import cancel_cases_of_reopened_positions
 from app.services.positions.departments import DepartmentError, next_position_code
@@ -43,7 +59,7 @@ def list_positions(
     jd_flag: Optional[str] = Query(None, pattern="^(any|EDITED_BY_LEAD|CHANGE_REQUESTED)$"),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(get_current_user),
 ):
     """List only positions assigned to the user or shared with them."""
     search = (q or "").strip()
@@ -61,10 +77,17 @@ def list_positions(
             raise HTTPException(status_code=400, detail="owner_id không hợp lệ") from None
     db = SessionLocal()
     try:
-        return repo.list_visible(db, current_user["user_id"],
-                                 status=status_filter.value if status_filter else None, title_pattern=pattern,
-                                 owner_filter=owner_filter, owner_none=owner_none, jd_flag=jd_flag,
-                                 page_size=page_size, offset=(page - 1) * page_size)
+        return repo.list_visible(
+            db,
+            current_user["user_id"],
+            status=status_filter.value if status_filter else None,
+            title_pattern=pattern,
+            owner_filter=owner_filter,
+            owner_none=owner_none,
+            jd_flag=jd_flag,
+            page_size=page_size,
+            offset=(page - 1) * page_size,
+        )
     finally:
         db.close()
 
@@ -107,7 +130,9 @@ async def import_jd_from_url(request: JDImportRequest, current_user: dict = Depe
             draft = await llm_client.extract_jd_from_page(job.text, job.title, source_host=host)
             if not draft["is_job_posting"]:
                 outcome = "NOT_JOB_POSTING"
-                raise HTTPException(status_code=422, detail="Trang này không giống một tin tuyển dụng. Vui lòng kiểm tra lại đường dẫn")
+                raise HTTPException(
+                    status_code=422, detail="Trang này không giống một tin tuyển dụng. Vui lòng kiểm tra lại đường dẫn"
+                )
             if draft["jd_content"].strip():
                 jd_content, ai_used = draft["jd_content"].strip(), True
             title = draft["title"].strip() or title
@@ -122,18 +147,31 @@ async def import_jd_from_url(request: JDImportRequest, current_user: dict = Depe
             level = jd_import.guess_level_from_title(title)
             level_basis = "STATED" if level else ""
         outcome = "SUCCESS"
-        return {"source_url": request.url.strip(), "final_url": job.final_url, "extraction": job.source,
-                "ai_used": ai_used, "title": title[:200], "level": level, "level_basis": level_basis,
-                "jd_content": jd_content,
-                "language_code": language,
-                "posting_content": posting_content,
-                "metadata": job.metadata, "notes": notes}
+        return {
+            "source_url": request.url.strip(),
+            "final_url": job.final_url,
+            "extraction": job.source,
+            "ai_used": ai_used,
+            "title": title[:200],
+            "level": level,
+            "level_basis": level_basis,
+            "jd_content": jd_content,
+            "language_code": language,
+            "posting_content": posting_content,
+            "metadata": job.metadata,
+            "notes": notes,
+        }
     finally:
         audit_db = SessionLocal()
         try:
-            audit.record(audit_db, "IMPORT_JD_FROM_URL", "JD_IMPORT", actor=user_id, outcome=outcome,
-                         metadata={"host": host[:255], "extraction": source, "ai_used": ai_used,
-                                   "text_characters": chars})
+            audit.record(
+                audit_db,
+                "IMPORT_JD_FROM_URL",
+                "JD_IMPORT",
+                actor=user_id,
+                outcome=outcome,
+                metadata={"host": host[:255], "extraction": source, "ai_used": ai_used, "text_characters": chars},
+            )
             audit_db.commit()
         except Exception:
             audit_db.rollback()
@@ -143,10 +181,7 @@ async def import_jd_from_url(request: JDImportRequest, current_user: dict = Depe
 
 
 @router.post("", response_model=Position, status_code=status.HTTP_201_CREATED)
-def create_position(
-    position_data: PositionCreate,
-    current_user: dict = Depends(get_current_user)
-):
+def create_position(position_data: PositionCreate, current_user: dict = Depends(get_current_user)):
     """Create the position, JD and assignments atomically."""
     user_id = current_user["user_id"]
     for field in ("title", "jd_content"):
@@ -160,7 +195,7 @@ def create_position(
     db = SessionLocal()
     try:
         actor_status, actor_roles, position_roles = repo.creator_snapshot(db, user_id)
-        if actor_status != 'ACTIVE' or not (actor_roles or position_roles):
+        if actor_status != "ACTIVE" or not (actor_roles or position_roles):
             raise HTTPException(status_code=403, detail="Chỉ HR được phép tạo vị trí tuyển dụng")
         if hm_id == str(user_id):
             raise HTTPException(status_code=400, detail="HR và Hiring Manager phải là hai tài khoản khác nhau.")
@@ -176,12 +211,16 @@ def create_position(
             owner_id = requested_owner
         else:
             if requested_owner and requested_owner != str(user_id):
-                raise HTTPException(status_code=403, detail="Chỉ HR Lead hoặc Admin được giao vị trí cho Recruiter khác")
+                raise HTTPException(
+                    status_code=403, detail="Chỉ HR Lead hoặc Admin được giao vị trí cho Recruiter khác"
+                )
             owner_id = str(user_id)
         if hm_id == owner_id:
-            raise HTTPException(status_code=400, detail="Người phụ trách và Hiring Manager phải là hai tài khoản khác nhau.")
+            raise HTTPException(
+                status_code=400, detail="Người phụ trách và Hiring Manager phải là hai tài khoản khác nhau."
+            )
         hm_status, hm_roles = repo.hiring_manager_snapshot(db, hm_id)
-        if hm_status != 'ACTIVE' or not hm_roles:
+        if hm_status != "ACTIVE" or not hm_roles:
             raise HTTPException(status_code=400, detail="Hiring Manager phải có tài khoản hoạt động và vai trò HM.")
         department = repo.lock_department(db, position_data.department_id)
         if not department:
@@ -190,15 +229,17 @@ def create_position(
             raise HTTPException(status_code=400, detail="Đơn vị/phòng ban đã ngừng hoạt động")
         position_code, department_sequence = next_position_code(db, department)
         params = position_data.model_dump(exclude={"jd_content", "hiring_manager_user_id", "owner_user_id"})
-        params.update({
-            "position_code": position_code,
-            "org_unit": department["name"],
-            "department_id": str(position_data.department_id),
-            "department_sequence": department_sequence,
-            "created_by": user_id,
-            "posting_content": (position_data.posting_content or "").strip() or None,
-            "owner_user_id": owner_id,
-        })
+        params.update(
+            {
+                "position_code": position_code,
+                "org_unit": department["name"],
+                "department_id": str(position_data.department_id),
+                "department_sequence": department_sequence,
+                "created_by": user_id,
+                "posting_content": (position_data.posting_content or "").strip() or None,
+                "owner_user_id": owner_id,
+            }
+        )
         # F2.01: an ACTIVE job family drives rubric template suggestions; its
         # name is mirrored into the legacy job_family text column.
         if params.get("job_family_id"):
@@ -209,8 +250,9 @@ def create_position(
         new_position = repo.insert_position(db, params)
         position_id = new_position["position_id"]
         repo.set_department_next_sequence(db, position_data.department_id, department_sequence + 1)
-        repo.insert_jd_version(db, position_id, version_number=1, content=position_data.jd_content,
-                               language="en", user_id=user_id)
+        repo.insert_jd_version(
+            db, position_id, version_number=1, content=position_data.jd_content, language="en", user_id=user_id
+        )
         for assigned_user, role in ((owner_id, "HR_RECRUITER"), (hm_id, "HIRING_MANAGER")):
             repo.insert_assignment(db, position_id, assigned_user, role, user_id)
         db.commit()
@@ -232,10 +274,7 @@ def create_position(
 
 
 @router.get("/{position_id}", response_model=PositionWithStats)
-def get_position(
-    position_id: UUID,
-    current_user: dict = Depends(get_current_user)
-):
+def get_position(position_id: UUID, current_user: dict = Depends(get_current_user)):
     """Get details for a position visible to the current user."""
     check_position_access(position_id, current_user)
     db = SessionLocal()
@@ -249,10 +288,7 @@ def get_position(
 
 
 @router.get("/{position_id}/workspace", response_model=PositionWorkspace)
-def get_position_workspace(
-    position_id: UUID,
-    current_user: dict = Depends(get_current_user)
-):
+def get_position_workspace(position_id: UUID, current_user: dict = Depends(get_current_user)):
     """Workspace summary, workflow stepper and next action for one position."""
     check_position_access(position_id, current_user)
     from app.api.dashboard import load_position_application_counts
@@ -282,7 +318,9 @@ def get_position_workspace(
             "status": row.get("active_operation_status"),
             "stage": row.get("active_operation_stage"),
         }
-    shared_shortlisted = int(row.get("shared_shortlisted_any") or 0) if is_hr else int(row.get("shared_shortlisted_own") or 0)
+    shared_shortlisted = (
+        int(row.get("shared_shortlisted_any") or 0) if is_hr else int(row.get("shared_shortlisted_own") or 0)
+    )
     workflow = build_workflow(
         position_id=str(position_id),
         position_status=row.get("status"),
@@ -309,7 +347,9 @@ def get_position_workspace(
             "version_number": row.get("latest_jd_version"),
         },
         "criteria": {
-            "current_version_id": str(row["current_criteria_version_id"]) if row.get("current_criteria_version_id") else None,
+            "current_version_id": str(row["current_criteria_version_id"])
+            if row.get("current_criteria_version_id")
+            else None,
             "current_status": row.get("current_criteria_status"),
             "version_number": row.get("current_criteria_version"),
             "approved_for_latest_jd": bool(row.get("criteria_approved")),
@@ -337,7 +377,25 @@ def update_position(position_id: UUID, update: PositionUpdate, current_user: dic
     status_reason = (values.pop("status_reason", None) or "").strip() or None
     if "status" in values and values["status"] is not None:
         values["status"] = values["status"].value
-    allowed = {k: v for k, v in values.items() if k in {"title", "job_family", "job_family_id", "org_unit", "level", "work_location", "work_mode", "employment_type", "headcount", "status", "posting_content"} and v is not None}
+    allowed = {
+        k: v
+        for k, v in values.items()
+        if k
+        in {
+            "title",
+            "job_family",
+            "job_family_id",
+            "org_unit",
+            "level",
+            "work_location",
+            "work_mode",
+            "employment_type",
+            "headcount",
+            "status",
+            "posting_content",
+        }
+        and v is not None
+    }
     if not allowed:
         raise HTTPException(status_code=400, detail="Không có nội dung cần cập nhật")
     if "title" in allowed:
@@ -358,14 +416,22 @@ def update_position(position_id: UUID, update: PositionUpdate, current_user: dic
             allowed["posting_content"] = allowed["posting_content"].strip() or None
         updated = repo.update_position(db, position_id, allowed)
         if "status" in allowed and previous != allowed["status"]:
-            repo.insert_status_event(db, position_id, previous=previous, new_status=allowed["status"],
-                                     user_id=user_id, reason=status_reason)
+            repo.insert_status_event(
+                db, position_id, previous=previous, new_status=allowed["status"], user_id=user_id, reason=status_reason
+            )
             if previous == "CLOSED":
                 # F2.07: reopening restarts the retention period, so open
                 # retention cases of the previous closure must not proceed.
                 cancel_cases_of_reopened_positions(db, position_id=str(position_id), actor_user_id=user_id)
-        audit.record(db, "UPDATE_POSITION", "POSITION", actor=user_id, object_id=str(position_id),
-                     position_id=str(position_id), metadata={"fields": sorted(allowed)})
+        audit.record(
+            db,
+            "UPDATE_POSITION",
+            "POSITION",
+            actor=user_id,
+            object_id=str(position_id),
+            position_id=str(position_id),
+            metadata={"fields": sorted(allowed)},
+        )
         db.commit()
         return updated
     except Exception:
@@ -429,15 +495,35 @@ def create_jd_version(position_id: UUID, request: JDVersionCreate, current_user:
         if latest["content_text"] == content:
             raise HTTPException(status_code=400, detail="Nội dung JD không có thay đổi")
         if repo.has_active_processing(db, position):
-            raise HTTPException(status_code=409, detail="Vị trí đang xử lý hồ sơ. Vui lòng đợi tác vụ hoàn tất trước khi sửa JD.")
-        row = repo.insert_jd_version(db, position, version_number=latest["version_number"] + 1, content=content,
-                                     language=request.language_code, user_id=current_user["user_id"])
-        audit.record(db, "CREATE_JD_VERSION", "JD_VERSION", actor=current_user["user_id"],
-                     object_id=row["jd_version_id"], position_id=position)
+            raise HTTPException(
+                status_code=409, detail="Vị trí đang xử lý hồ sơ. Vui lòng đợi tác vụ hoàn tất trước khi sửa JD."
+            )
+        row = repo.insert_jd_version(
+            db,
+            position,
+            version_number=latest["version_number"] + 1,
+            content=content,
+            language=request.language_code,
+            user_id=current_user["user_id"],
+        )
+        audit.record(
+            db,
+            "CREATE_JD_VERSION",
+            "JD_VERSION",
+            actor=current_user["user_id"],
+            object_id=row["jd_version_id"],
+            position_id=position,
+        )
         # Someone other than the owner (usually HR Lead) edited the JD: flag it for the owner.
         # The owner saving a new version resolves a pending change request.
-        flag = position_owner.after_jd_version_saved(db, position, current_user["user_id"], str(row["jd_version_id"]),
-                                                     row["version_number"], request.note_to_owner)
+        flag = position_owner.after_jd_version_saved(
+            db,
+            position,
+            current_user["user_id"],
+            str(row["jd_version_id"]),
+            row["version_number"],
+            request.note_to_owner,
+        )
         db.commit()
         return {**row, "jd_flag": flag}
     except Exception:
@@ -459,8 +545,9 @@ def change_position_owner(position_id: UUID, body: PositionOwnerChange, current_
     try:
         require_global(db, current_user["user_id"])
         _position_exists(db, position_id)
-        result = position_owner.change_owner(db, str(position_id), str(body.owner_user_id), current_user["user_id"],
-                                             body.keep_previous)
+        result = position_owner.change_owner(
+            db, str(position_id), str(body.owner_user_id), current_user["user_id"], body.keep_previous
+        )
         db.commit()
         return result
     except Exception:

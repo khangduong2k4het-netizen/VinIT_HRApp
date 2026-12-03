@@ -19,24 +19,40 @@ def config_dir(tmp_path, monkeypatch):
 
 
 def initial_responses():
-    return [(200, {"access_token": "secret-token"}),
-            (200, {"system_roles": ["HR_LEAD"], "must_change_password": False}),
-            (200, [{"retention_case_id": helper.CASE, "application_id": helper.APPLICATION,
-                    "position_id": helper.POSITION, "status": "SCHEDULED_FOR_DELETION", "is_due": True}])]
+    return [
+        (200, {"access_token": "secret-token"}),
+        (200, {"system_roles": ["HR_LEAD"], "must_change_password": False}),
+        (
+            200,
+            [
+                {
+                    "retention_case_id": helper.CASE,
+                    "application_id": helper.APPLICATION,
+                    "position_id": helper.POSITION,
+                    "status": "SCHEDULED_FOR_DELETION",
+                    "is_due": True,
+                }
+            ],
+        ),
+    ]
 
 
 def run(responses, inputs):
-    with patch("builtins.input", side_effect=inputs), patch.object(
-        helper.getpass, "getpass", return_value="secret-password"
-    ), patch.object(helper, "request", side_effect=responses) as request:
+    with (
+        patch("builtins.input", side_effect=inputs),
+        patch.object(helper.getpass, "getpass", return_value="secret-password"),
+        patch.object(helper, "request", side_effect=responses) as request,
+    ):
         outcome = helper.main()
     return outcome, request.call_args_list
 
 
 def test_execute_requires_explicit_consent(config_dir, capsys):
-    outcome, calls = run(initial_responses() + [(200, {"challenge_id": "challenge-1", "channel": "EMAIL"}),
-                                                (200, {"status": "DELETED"})],
-                         ["x@example.com", "XOA VINH VIEN IT-0005", "123456"])
+    outcome, calls = run(
+        initial_responses()
+        + [(200, {"challenge_id": "challenge-1", "channel": "EMAIL"}), (200, {"status": "DELETED"})],
+        ["x@example.com", "XOA VINH VIEN IT-0005", "123456"],
+    )
     assert outcome == 0
     assert sum(call.args[1].endswith("/execute") for call in calls) == 1
     execute = [call for call in calls if call.args[1].endswith("/execute")][0]
@@ -45,8 +61,10 @@ def test_execute_requires_explicit_consent(config_dir, capsys):
 
 
 def test_no_otp_no_execute(config_dir):
-    outcome, calls = run(initial_responses() + [(200, {"challenge_id": "challenge-1", "channel": "EMAIL"})],
-                         ["x@example.com", "XOA VINH VIEN IT-0005", ""])
+    outcome, calls = run(
+        initial_responses() + [(200, {"challenge_id": "challenge-1", "channel": "EMAIL"})],
+        ["x@example.com", "XOA VINH VIEN IT-0005", ""],
+    )
     assert outcome == 0
     assert not any(call.args[1].endswith("/execute") for call in calls)
 
@@ -72,7 +90,9 @@ def test_password_change_required_never_executes(config_dir):
 
 
 def test_failure_warns_not_to_retry(config_dir, capsys):
-    outcome, calls = run(initial_responses() + [(200, {"challenge_id": "challenge-1", "channel": "EMAIL"}), (502, {})],
-                         ["x@example.com", "XOA VINH VIEN IT-0005", "123456"])
+    outcome, calls = run(
+        initial_responses() + [(200, {"challenge_id": "challenge-1", "channel": "EMAIL"}), (502, {})],
+        ["x@example.com", "XOA VINH VIEN IT-0005", "123456"],
+    )
     assert outcome == 1 and len(calls) == 5
     assert "Khong chay lai" in capsys.readouterr().out

@@ -19,18 +19,50 @@ def _counts(**overrides):
 
 
 def test_summarize_applications_separates_review_queues():
-    counts = summarize_applications([
-        {"application_status": "NEW", "processing": True, "needs_review": False, "duplicate": False,
-         "matching_status": None, "evidence_coverage": None},
-        {"application_status": "IN_REVIEW", "processing": False, "needs_review": True, "duplicate": True,
-         "matching_status": "MEETS_MANDATORY", "evidence_coverage": 0.5},
-        {"application_status": "IN_REVIEW", "processing": False, "needs_review": False, "duplicate": False,
-         "matching_status": "POSSIBLE_MISMATCH", "evidence_coverage": 0.9},
-        {"application_status": "IN_REVIEW", "processing": False, "needs_review": False, "duplicate": False,
-         "matching_status": "MEETS_MANDATORY", "evidence_coverage": 0.9},
-        {"application_status": "SHORTLIST", "processing": False, "needs_review": False, "duplicate": False,
-         "matching_status": "MEETS_MANDATORY", "evidence_coverage": 0.9},
-    ])
+    counts = summarize_applications(
+        [
+            {
+                "application_status": "NEW",
+                "processing": True,
+                "needs_review": False,
+                "duplicate": False,
+                "matching_status": None,
+                "evidence_coverage": None,
+            },
+            {
+                "application_status": "IN_REVIEW",
+                "processing": False,
+                "needs_review": True,
+                "duplicate": True,
+                "matching_status": "MEETS_MANDATORY",
+                "evidence_coverage": 0.5,
+            },
+            {
+                "application_status": "IN_REVIEW",
+                "processing": False,
+                "needs_review": False,
+                "duplicate": False,
+                "matching_status": "POSSIBLE_MISMATCH",
+                "evidence_coverage": 0.9,
+            },
+            {
+                "application_status": "IN_REVIEW",
+                "processing": False,
+                "needs_review": False,
+                "duplicate": False,
+                "matching_status": "MEETS_MANDATORY",
+                "evidence_coverage": 0.9,
+            },
+            {
+                "application_status": "SHORTLIST",
+                "processing": False,
+                "needs_review": False,
+                "duplicate": False,
+                "matching_status": "MEETS_MANDATORY",
+                "evidence_coverage": 0.9,
+            },
+        ]
+    )
 
     assert counts == {
         "total": 5,
@@ -168,8 +200,13 @@ def _hm_workflow(criteria_status="APPROVED", shared_shortlisted=0, **count_overr
 
 def test_hm_is_never_sent_to_hr_only_pages():
     """HM must not get 'open candidate list' / 'upload CV' etc.: those pages are HR-only and return 403."""
-    for counts in ({}, {"total": 3}, {"total": 3, "file_review": 1}, {"total": 3, "not_assessed": 2},
-                   {"total": 3, "shortlisted": 1}):
+    for counts in (
+        {},
+        {"total": 3},
+        {"total": 3, "file_review": 1},
+        {"total": 3, "not_assessed": 2},
+        {"total": 3, "shortlisted": 1},
+    ):
         action = _hm_workflow(**counts)["next_action"]
         assert action["code"] == "WAIT_HR_SHORTLIST", counts
         assert action["blocked_reason_code"] == "WAITING_FOR_HR"
@@ -193,14 +230,20 @@ def test_hm_keeps_own_approval_action():
 def test_hr_decided_applications_no_longer_keep_review_open():
     rows = [
         {"application_status": "SHORTLIST", "matching_status": "NEEDS_HR_VERIFICATION", "evidence_coverage": 0.82},
-        {"application_status": "REJECTED_SCREENING", "matching_status": "NEEDS_HR_VERIFICATION", "evidence_coverage": 0.0},
+        {
+            "application_status": "REJECTED_SCREENING",
+            "matching_status": "NEEDS_HR_VERIFICATION",
+            "evidence_coverage": 0.0,
+        },
         {"application_status": "REJECTED_SCREENING", "matching_status": "POSSIBLE_MISMATCH", "evidence_coverage": 0.9},
     ]
     counts = summarize_applications(rows)
     assert counts["needs_verification"] == 0
     assert counts["possible_mismatch"] == 0
     assert counts["shortlisted"] == 1
-    counts["needs_verification"] += summarize_applications([
-        {"application_status": "IN_REVIEW", "matching_status": "NEEDS_HR_VERIFICATION", "evidence_coverage": 0.5},
-    ])["needs_verification"]
+    counts["needs_verification"] += summarize_applications(
+        [
+            {"application_status": "IN_REVIEW", "matching_status": "NEEDS_HR_VERIFICATION", "evidence_coverage": 0.5},
+        ]
+    )["needs_verification"]
     assert counts["needs_verification"] == 1

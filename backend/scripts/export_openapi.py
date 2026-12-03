@@ -6,6 +6,7 @@
 The frontend turns the file into ``src/types/api.gen.ts`` with ``npm run gen:types``. Run both after
 changing a request or response model, and commit the two files with the change. CI runs ``--check``.
 """
+
 from __future__ import annotations
 
 import argparse

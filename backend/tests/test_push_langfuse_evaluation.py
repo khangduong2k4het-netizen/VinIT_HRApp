@@ -51,4 +51,6 @@ def test_push_langfuse_evaluation_builds_scores_from_snapshot_without_sending():
     assert "criterion_flip_rate" in names
     assert "fingerprint_reuse_rate" in names
     assert "repeatability_passed" in names
-    assert all(score["metadata"] == {"run_name": "unit", "evaluation_type": "matching_repeatability"} for score in scores)
+    assert all(
+        score["metadata"] == {"run_name": "unit", "evaluation_type": "matching_repeatability"} for score in scores
+    )

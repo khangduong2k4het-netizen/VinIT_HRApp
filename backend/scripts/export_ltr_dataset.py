@@ -41,7 +41,9 @@ def weak_label(application_status: str) -> int | None:
 
 
 def build_dataset(db, *, position_id: str | None = None) -> dict:
-    assessments = db.execute(text("""
+    assessments = (
+        db.execute(
+            text("""
         WITH latest AS (
             SELECT DISTINCT ON (ar.application_id)
                    ar.assessment_id, ar.application_id, ar.position_id,
@@ -60,18 +62,30 @@ def build_dataset(db, *, position_id: str | None = None) -> dict:
         FROM latest
         JOIN app_private.applications app ON app.application_id = latest.application_id
         ORDER BY latest.position_id, latest.application_id
-    """), {"position_id": position_id}).mappings().all()
+    """),
+            {"position_id": position_id},
+        )
+        .mappings()
+        .all()
+    )
     if not assessments:
         return {"examples": [], "label_source": "WEAK_OPERATIONAL_OUTCOME"}
 
     assessment_ids = [str(row["assessment_id"]) for row in assessments]
-    criterion_rows = db.execute(text("""
+    criterion_rows = (
+        db.execute(
+            text("""
         SELECT cr.assessment_id::text AS assessment_id, cr.outcome, cr.decision_source,
                cr.evidence_strength, ci.category
         FROM app_private.criterion_assessment_results cr
         JOIN app_private.criteria_items ci ON ci.criterion_id = cr.criterion_id
         WHERE cr.assessment_id = ANY(CAST(:assessment_ids AS uuid[]))
-    """), {"assessment_ids": assessment_ids}).mappings().all()
+    """),
+            {"assessment_ids": assessment_ids},
+        )
+        .mappings()
+        .all()
+    )
     results_by_assessment: dict[str, list[dict]] = {}
     for row in criterion_rows:
         results_by_assessment.setdefault(str(row["assessment_id"]), []).append(dict(row))
@@ -86,17 +100,20 @@ def build_dataset(db, *, position_id: str | None = None) -> dict:
             "evidence_coverage": float(row["evidence_coverage"] or 0),
             "matching_status": row["matching_status"],
         }
-        examples.append({
-            "group_id": str(row["position_id"]),
-            "position_id": str(row["position_id"]),
-            "application_id": str(row["application_id"]),
-            "assessment_id": str(row["assessment_id"]),
-            "label": label,
-            "label_source": "WEAK",
-            "application_status": row["application_status"],
-            "features": extract_ranking_features(
-                assessment, results_by_assessment.get(str(row["assessment_id"]), [])),
-        })
+        examples.append(
+            {
+                "group_id": str(row["position_id"]),
+                "position_id": str(row["position_id"]),
+                "application_id": str(row["application_id"]),
+                "assessment_id": str(row["assessment_id"]),
+                "label": label,
+                "label_source": "WEAK",
+                "application_status": row["application_status"],
+                "features": extract_ranking_features(
+                    assessment, results_by_assessment.get(str(row["assessment_id"]), [])
+                ),
+            }
+        )
     return {"examples": examples, "label_source": "WEAK_OPERATIONAL_OUTCOME"}
 
 
@@ -110,8 +127,7 @@ def main() -> int:
         dataset = build_dataset(db, position_id=args.position_id)
     finally:
         db.close()
-    Path(args.output).write_text(
-        json.dumps(dataset, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    Path(args.output).write_text(json.dumps(dataset, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"Wrote {len(dataset['examples'])} weak-label examples to {args.output}")
     return 0
 

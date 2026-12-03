@@ -32,9 +32,7 @@ def test_staging_manifest_is_synthetic_and_complete():
         "retention_due_candidate",
         "retention_not_due_candidate",
     }
-    assert all(
-        user["email"].endswith("@example.test") for user in manifest["users"]
-    )
+    assert all(user["email"].endswith("@example.test") for user in manifest["users"])
     java_only = next(candidate for candidate in manifest["candidates"] if candidate["key"] == "java_only")
     # Conservative policy: explicit negative evidence is not an automatic
     # NO_MATCH; HR must verify before any rejection.
@@ -51,14 +49,10 @@ def test_generate_staging_docx_fixtures(tmp_path):
     generator = _load_generator()
     manifest = generator.load_manifest(MANIFEST_PATH)
 
-    generated = generator.generate_docx_fixtures(
-        manifest, manifest_path=MANIFEST_PATH, output_dir=tmp_path
-    )
+    generated = generator.generate_docx_fixtures(manifest, manifest_path=MANIFEST_PATH, output_dir=tmp_path)
 
     assert len(generated) == len(manifest["candidates"])
     assert all(path.is_file() and path.suffix == ".docx" for path in generated)
-    strong_text = "\n".join(
-        paragraph.text for paragraph in Document(tmp_path / "strong_backend.docx").paragraphs
-    )
+    strong_text = "\n".join(paragraph.text for paragraph in Document(tmp_path / "strong_backend.docx").paragraphs)
     assert "candidate.strong@example.test" in strong_text
     assert "PostgreSQL" in strong_text

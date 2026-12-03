@@ -14,9 +14,15 @@ from app.core.config import settings
 from app.core.logging import get_logger
 from app.core.security import ensure_token_is_current, get_active_user
 from app.db.database import SessionLocal
-from app.schemas.accounts import (BootstrapRequest, ForgotPasswordRequest, PasswordChange, PasswordResetRequestInput,
-                                  RegisterRequest,
-                                  ResetPasswordRequest, VerifyEmailRequest)
+from app.schemas.accounts import (
+    BootstrapRequest,
+    ForgotPasswordRequest,
+    PasswordChange,
+    PasswordResetRequestInput,
+    RegisterRequest,
+    ResetPasswordRequest,
+    VerifyEmailRequest,
+)
 from app.services.accounts import auth_repository as repo
 from app.services.accounts import local_auth, password_reset
 from app.services.candidates.mailer import MailError, email_enabled, send_email
@@ -29,6 +35,7 @@ logger = get_logger(__name__)
 
 def _recovery_enabled() -> bool:
     from app.api.admin_recovery import recovery_enabled
+
     return recovery_enabled()
 
 
@@ -79,8 +86,15 @@ def bootstrap_admin(request: BootstrapRequest):
     try:
         if repo.lock_bootstrap_marker(db):
             raise HTTPException(status_code=409, detail="Hệ thống đã được khởi tạo Admin; không thể khởi tạo lại.")
-        user_id = provision_user(db, email=str(request.email), password=request.password.get_secret_value(),
-                                 display_name=request.display_name, roles=["ADMIN"], actor_id=None, bootstrap=True)
+        user_id = provision_user(
+            db,
+            email=str(request.email),
+            password=request.password.get_secret_value(),
+            display_name=request.display_name,
+            roles=["ADMIN"],
+            actor_id=None,
+            bootstrap=True,
+        )
         return {"user_id": user_id, "message": "Đã tạo Admin. Hãy đăng nhập bằng tài khoản vừa tạo."}
     finally:
         db.close()
@@ -93,28 +107,42 @@ def _local_login(credentials: LoginRequest) -> LoginResponse:
         try:
             identity = local_auth.authenticate(db, credentials.email, credentials.password.get_secret_value())
         except local_auth.LocalAuthLocked:
-            raise HTTPException(status_code=429, detail="Tài khoản tạm khóa do nhập sai mật khẩu nhiều lần. Vui lòng thử lại sau.") from None
+            raise HTTPException(
+                status_code=429, detail="Tài khoản tạm khóa do nhập sai mật khẩu nhiều lần. Vui lòng thử lại sau."
+            ) from None
         if not identity:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Email hoặc mật khẩu không đúng")
         profile = repo.login_profile(db, identity["user_id"])
         if not profile or profile["account_status"] != "ACTIVE":
-            raise HTTPException(status_code=403, detail="Tài khoản chưa được kích hoạt (đang chờ Admin duyệt) hoặc đã bị khóa")
+            raise HTTPException(
+                status_code=403, detail="Tài khoản chưa được kích hoạt (đang chờ Admin duyệt) hoặc đã bị khóa"
+            )
         token, expires_in = local_auth.issue_token(identity["user_id"], identity["email"])
         if profile["tokens_valid_after"] is not None:
             # A token issued in the same second as an approval / password reset is refused by design.
             # Wait out that second here instead of making the user retry by hand.
             for attempt in (0, 1):
                 try:
-                    ensure_token_is_current(jwt.decode(token, options={"verify_signature": False}), profile["tokens_valid_after"])
+                    ensure_token_is_current(
+                        jwt.decode(token, options={"verify_signature": False}), profile["tokens_valid_after"]
+                    )
                     break
                 except Exception:
                     if attempt:
-                        raise HTTPException(status_code=409, detail="Vui lòng chờ vài giây rồi đăng nhập lại.") from None
+                        raise HTTPException(
+                            status_code=409, detail="Vui lòng chờ vài giây rồi đăng nhập lại."
+                        ) from None
                     time.sleep(1.1)
                     token, expires_in = local_auth.issue_token(identity["user_id"], identity["email"])
-        return LoginResponse(access_token=token, expires_in=expires_in,
-                             user={"id": identity["user_id"], "email": identity["email"],
-                                   "must_change_password": bool(profile["must_change_password"])})
+        return LoginResponse(
+            access_token=token,
+            expires_in=expires_in,
+            user={
+                "id": identity["user_id"],
+                "email": identity["email"],
+                "must_change_password": bool(profile["must_change_password"]),
+            },
+        )
     finally:
         db.close()
 
@@ -130,23 +158,31 @@ def login(credentials: LoginRequest):
         # Never sign in on the cached service-role client: this could replace
         # its session and affect unrelated requests.
         supabase = create_client(settings.SUPABASE_URL, settings.SUPABASE_ANON_KEY)
-        response = supabase.auth.sign_in_with_password({
-            "email": credentials.email,
-            "password": credentials.password.get_secret_value(),
-        })
+        response = supabase.auth.sign_in_with_password(
+            {
+                "email": credentials.email,
+                "password": credentials.password.get_secret_value(),
+            }
+        )
         if not response.user or not response.session:
             raise RuntimeError("Auth returned an incomplete response")
     except Exception as exc:
         if getattr(exc, "status", None) in (400, 401, 403):
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Email hoặc mật khẩu không đúng") from None
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED, detail="Email hoặc mật khẩu không đúng"
+            ) from None
         logger.warning("Supabase login failed", error_type=type(exc).__name__)
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                            detail="Dịch vụ đăng nhập tạm thời không khả dụng. Vui lòng thử lại sau.") from None
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Dịch vụ đăng nhập tạm thời không khả dụng. Vui lòng thử lại sau.",
+        ) from None
     db = SessionLocal()
     try:
         profile = repo.login_profile(db, str(response.user.id))
         if not profile or profile["account_status"] != "ACTIVE":
-            raise HTTPException(status_code=403, detail="Tài khoản chưa được kích hoạt (đang chờ Admin duyệt) hoặc đã bị khóa")
+            raise HTTPException(
+                status_code=403, detail="Tài khoản chưa được kích hoạt (đang chờ Admin duyệt) hoặc đã bị khóa"
+            )
         if profile["tokens_valid_after"] is not None:
             try:
                 # The response came directly from Auth; full signature checking
@@ -156,9 +192,15 @@ def login(credentials: LoginRequest):
                 ensure_token_is_current(payload, profile["tokens_valid_after"])
             except Exception:
                 raise HTTPException(status_code=409, detail="Vui lòng chờ vài giây rồi đăng nhập lại.") from None
-        return LoginResponse(access_token=response.session.access_token, expires_in=response.session.expires_in,
-                             user={"id": str(response.user.id), "email": response.user.email,
-                                   "must_change_password": bool(profile["must_change_password"])})
+        return LoginResponse(
+            access_token=response.session.access_token,
+            expires_in=response.session.expires_in,
+            user={
+                "id": str(response.user.id),
+                "email": response.user.email,
+                "must_change_password": bool(profile["must_change_password"]),
+            },
+        )
     finally:
         db.close()
 
@@ -175,9 +217,15 @@ def get_current_user_info(current_user: dict = Depends(get_active_user)):
         profile = row
         roles = repo.active_system_roles(db, user_id)
         assignments = repo.active_position_assignments(db, user_id)
-        return {"user_id": user_id, "email": current_user.get("email"), "profile": profile,
-                "display_name": profile["display_name"], "must_change_password": profile["must_change_password"],
-                "system_roles": roles, "position_assignments": assignments}
+        return {
+            "user_id": user_id,
+            "email": current_user.get("email"),
+            "profile": profile,
+            "display_name": profile["display_name"],
+            "must_change_password": profile["must_change_password"],
+            "system_roles": roles,
+            "position_assignments": assignments,
+        }
     finally:
         db.close()
 
@@ -213,8 +261,13 @@ def change_own_password(request: PasswordChange, current_user: dict = Depends(ge
         else:
             _change_supabase_password(current_user, old_password, new_password)
         repo.password_changed(db, current_user["user_id"])
-        audit.record(db, "CHANGE_TEMPORARY_PASSWORD" if was_forced_change else "CHANGE_OWN_PASSWORD", "USER",
-                     actor=current_user["user_id"], object_id=current_user["user_id"])
+        audit.record(
+            db,
+            "CHANGE_TEMPORARY_PASSWORD" if was_forced_change else "CHANGE_OWN_PASSWORD",
+            "USER",
+            actor=current_user["user_id"],
+            object_id=current_user["user_id"],
+        )
         db.commit()
         return {"changed": True}
     except HTTPException:
@@ -222,8 +275,13 @@ def change_own_password(request: PasswordChange, current_user: dict = Depends(ge
         raise
     except Exception as exc:
         db.rollback()
-        logger.error("Unable to finalize password change", error_type=type(exc).__name__, user_id=current_user["user_id"])
-        raise HTTPException(status_code=503, detail="Không xác nhận được việc đổi mật khẩu. Hãy kiểm tra mật khẩu mới trước khi thử lại.") from None
+        logger.error(
+            "Unable to finalize password change", error_type=type(exc).__name__, user_id=current_user["user_id"]
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="Không xác nhận được việc đổi mật khẩu. Hãy kiểm tra mật khẩu mới trước khi thử lại.",
+        ) from None
     finally:
         db.close()
 
@@ -245,9 +303,18 @@ def _change_supabase_password(current_user: dict, old_password: str, new_passwor
         client.auth.update_user({"password": new_password})
     except Exception as exc:
         if getattr(exc, "code", None) == "weak_password":
-            raise HTTPException(status_code=400, detail="Mật khẩu mới không đáp ứng chính sách của dịch vụ xác thực.") from None
-        logger.warning("Password update failed or has an unknown outcome", error_type=type(exc).__name__, user_id=current_user["user_id"])
-        raise HTTPException(status_code=503, detail="Không xác nhận được việc đổi mật khẩu. Hãy kiểm tra mật khẩu mới trước khi thử lại.") from None
+            raise HTTPException(
+                status_code=400, detail="Mật khẩu mới không đáp ứng chính sách của dịch vụ xác thực."
+            ) from None
+        logger.warning(
+            "Password update failed or has an unknown outcome",
+            error_type=type(exc).__name__,
+            user_id=current_user["user_id"],
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="Không xác nhận được việc đổi mật khẩu. Hãy kiểm tra mật khẩu mới trước khi thử lại.",
+        ) from None
 
 
 GENERIC_REGISTER = "Đã gửi đăng ký. Hãy mở liên kết xác minh trong email, sau đó chờ Admin duyệt."
@@ -262,6 +329,7 @@ def _limit_public_calls(request: Request) -> None:
     if cap <= 0:
         return
     from app.api.public_intake import client_address
+
     now = time.time()
     global _last_public_prune
     with _public_hits_lock:
@@ -277,18 +345,22 @@ def _limit_public_calls(request: Request) -> None:
             raise HTTPException(status_code=429, detail="Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau.")
         hits.append(now)
 
+
 GENERIC_FORGOT = "Nếu email thuộc một tài khoản đang hoạt động, hướng dẫn đặt lại mật khẩu đã được gửi."
 
 
 @router.get("/public-config")
 def public_config():
     """What the login page may offer. No secrets."""
-    return {"self_registration": bool(settings.SELF_REGISTRATION_ENABLED),
-            # Self-service reset needs a way to deliver the link: SMTP, or the development echo.
-            "password_reset": settings.PASSWORD_RESET_SELF_SERVICE and (email_enabled() or bool(settings.PASSWORD_RESET_DEV_ECHO)),
-            "reset_request": True,
-            "admin_recovery": _recovery_enabled() or (settings.AUTH_BACKEND == "local" and email_enabled()),
-            "registration_domains": [d.strip() for d in settings.SELF_REGISTRATION_ALLOWED_DOMAINS.split(",") if d.strip()]}
+    return {
+        "self_registration": bool(settings.SELF_REGISTRATION_ENABLED),
+        # Self-service reset needs a way to deliver the link: SMTP, or the development echo.
+        "password_reset": settings.PASSWORD_RESET_SELF_SERVICE
+        and (email_enabled() or bool(settings.PASSWORD_RESET_DEV_ECHO)),
+        "reset_request": True,
+        "admin_recovery": _recovery_enabled() or (settings.AUTH_BACKEND == "local" and email_enabled()),
+        "registration_domains": [d.strip() for d in settings.SELF_REGISTRATION_ALLOWED_DOMAINS.split(",") if d.strip()],
+    }
 
 
 @router.post("/register", status_code=201)
@@ -308,9 +380,17 @@ def register(request: RegisterRequest, http_request: Request):
     result: dict = {"message": GENERIC_REGISTER}
     db = SessionLocal()
     try:
-        user_id = provision_user(db, email=email, password=request.password.get_secret_value(),
-                                 display_name=request.display_name, roles=[], actor_id=None, bootstrap=False,
-                                 account_status="PENDING", self_registered=True)
+        user_id = provision_user(
+            db,
+            email=email,
+            password=request.password.get_secret_value(),
+            display_name=request.display_name,
+            roles=[],
+            actor_id=None,
+            bootstrap=False,
+            account_status="PENDING",
+            self_registered=True,
+        )
         token = password_reset.issue_token(db, user_id, "VERIFY_EMAIL")
         db.commit()
         if token:
@@ -318,9 +398,12 @@ def register(request: RegisterRequest, http_request: Request):
             sent = False
             if email_enabled():
                 try:
-                    send_email(email, "Xác minh email đăng ký VinUni HRA",
-                               f"Mở liên kết sau để xác minh email (hết hạn sau 24 giờ, dùng một lần):\n\n{link}\n\n"
-                               "Sau khi xác minh, Admin sẽ duyệt tài khoản. Nếu bạn không đăng ký, hãy bỏ qua email này.")
+                    send_email(
+                        email,
+                        "Xác minh email đăng ký VinUni HRA",
+                        f"Mở liên kết sau để xác minh email (hết hạn sau 24 giờ, dùng một lần):\n\n{link}\n\n"
+                        "Sau khi xác minh, Admin sẽ duyệt tài khoản. Nếu bạn không đăng ký, hãy bỏ qua email này.",
+                    )
                     sent = True
                 except MailError as exc:
                     logger.warning("Verification email failed", error_type=str(exc))
@@ -352,9 +435,11 @@ def verify_email(request: VerifyEmailRequest):
         db.close()
 
 
-GENERIC_REQUEST = ("Yêu cầu đã được gửi tới Admin. Khi Admin duyệt và email thuộc một tài khoản đang hoạt động, "
-                   "link đặt lại mật khẩu sẽ được gửi tới email đó. Hãy kiểm tra đúng email công việc; nếu không chắc, "
-                   "ghi rõ họ tên và đơn vị để Admin xác định.")
+GENERIC_REQUEST = (
+    "Yêu cầu đã được gửi tới Admin. Khi Admin duyệt và email thuộc một tài khoản đang hoạt động, "
+    "link đặt lại mật khẩu sẽ được gửi tới email đó. Hãy kiểm tra đúng email công việc; nếu không chắc, "
+    "ghi rõ họ tên và đơn vị để Admin xác định."
+)
 MAX_REQUESTS_PER_DAY = 3
 # Requests that match no account are kept for the Admin, but bounded so they cannot be used to flood the queue.
 MAX_UNMATCHED_PER_IP_PER_DAY = 5
@@ -368,26 +453,47 @@ def request_password_reset(body: PasswordResetRequestInput, http_request: Reques
     account is stored as UNMATCHED so the Admin can recognise the person by name and unit."""
     _limit_public_calls(http_request)
     from app.api.public_intake import _ip_hash
+
     email = str(body.email).strip().lower()
     ip_hash = _ip_hash(http_request)
     db = SessionLocal()
     try:
         from app.api.reset_requests import expire_old_requests
+
         expire_old_requests(db)
         user_id = repo.active_user_id_by_email(db, email)
         values = {"email": email, "reason": body.reason, "ip": ip_hash, "name": body.full_name, "unit": body.unit}
         if user_id:
-            if not repo.has_pending_reset_request(db, user_id) and repo.reset_requests_today(db, user_id) < MAX_REQUESTS_PER_DAY:
+            if (
+                not repo.has_pending_reset_request(db, user_id)
+                and repo.reset_requests_today(db, user_id) < MAX_REQUESTS_PER_DAY
+            ):
                 request_id = repo.insert_reset_request(db, user_id, values)
-                audit.record(db, "REQUEST_PASSWORD_RESET_APPROVAL", "USER", actor=user_id, object_id=user_id,
-                             outcome="PENDING", metadata={"request_id": str(request_id)})
+                audit.record(
+                    db,
+                    "REQUEST_PASSWORD_RESET_APPROVAL",
+                    "USER",
+                    actor=user_id,
+                    object_id=user_id,
+                    outcome="PENDING",
+                    metadata={"request_id": str(request_id)},
+                )
         else:
             same_email = repo.has_pending_unmatched_today(db, email)
             counts = repo.unmatched_counts(db, ip_hash)
-            if not same_email and counts.from_ip < MAX_UNMATCHED_PER_IP_PER_DAY and counts.open_count < MAX_UNMATCHED_OPEN:
+            if (
+                not same_email
+                and counts.from_ip < MAX_UNMATCHED_PER_IP_PER_DAY
+                and counts.open_count < MAX_UNMATCHED_OPEN
+            ):
                 request_id = repo.insert_unmatched_request(db, values)
-                audit.record(db, "REQUEST_PASSWORD_RESET_UNMATCHED", "PASSWORD_RESET_REQUEST", object_id=request_id,
-                             outcome="PENDING")
+                audit.record(
+                    db,
+                    "REQUEST_PASSWORD_RESET_UNMATCHED",
+                    "PASSWORD_RESET_REQUEST",
+                    object_id=request_id,
+                    outcome="PENDING",
+                )
         db.commit()
     except Exception:
         db.rollback()
@@ -422,9 +528,12 @@ def forgot_password(request: ForgotPasswordRequest, http_request: Request):
         sent = False
         if email_enabled():
             try:
-                send_email(email, "Đặt lại mật khẩu VinUni HRA",
-                           f"Mở liên kết sau để đặt lại mật khẩu (hết hạn sau {settings.PASSWORD_RESET_TTL_MINUTES} phút, "
-                           f"dùng một lần):\n\n{link}\n\nNếu bạn không yêu cầu, hãy bỏ qua email này.")
+                send_email(
+                    email,
+                    "Đặt lại mật khẩu VinUni HRA",
+                    f"Mở liên kết sau để đặt lại mật khẩu (hết hạn sau {settings.PASSWORD_RESET_TTL_MINUTES} phút, "
+                    f"dùng một lần):\n\n{link}\n\nNếu bạn không yêu cầu, hãy bỏ qua email này.",
+                )
                 sent = True
             except MailError as exc:
                 logger.warning("Password reset email failed", error_type=str(exc))
@@ -453,6 +562,7 @@ def reset_password(request: ResetPasswordRequest):
             local_auth.set_password(db, user_id, new_password)
         else:
             from app.db.supabase import get_supabase_client
+
             client = get_supabase_client()
             if client is None:
                 db.rollback()
@@ -461,7 +571,9 @@ def reset_password(request: ResetPasswordRequest):
                 client.auth.admin.update_user_by_id(user_id, {"password": new_password})
             except Exception:
                 db.rollback()
-                raise HTTPException(status_code=400, detail="Mật khẩu mới không đáp ứng chính sách của dịch vụ xác thực.") from None
+                raise HTTPException(
+                    status_code=400, detail="Mật khẩu mới không đáp ứng chính sách của dịch vụ xác thực."
+                ) from None
         repo.password_changed(db, user_id)
         audit.record(db, "RESET_PASSWORD_BY_TOKEN", "USER", actor=user_id, object_id=user_id)
         db.commit()

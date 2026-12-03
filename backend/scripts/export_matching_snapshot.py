@@ -25,7 +25,9 @@ from app.db.database import SessionLocal
 
 def build_snapshot(db, *, position_id: str | None = None, limit: int = 1000) -> dict[str, Any]:
     """Return evaluator-shaped runs ordered by explicit creation time."""
-    runs = db.execute(text("""
+    runs = (
+        db.execute(
+            text("""
         SELECT ar.assessment_id, ar.application_id, ar.position_id,
                ar.assessment_fingerprint, ar.matching_score, ar.evidence_coverage,
                ar.matching_status, ar.created_at,
@@ -47,9 +49,16 @@ def build_snapshot(db, *, position_id: str | None = None, limit: int = 1000) -> 
         GROUP BY ar.assessment_id
         ORDER BY ar.created_at, ar.assessment_id
         LIMIT :limit
-    """), {"position_id": position_id, "limit": limit}).mappings().all()
+    """),
+            {"position_id": position_id, "limit": limit},
+        )
+        .mappings()
+        .all()
+    )
 
-    ranking_rows = db.execute(text("""
+    ranking_rows = (
+        db.execute(
+            text("""
         SELECT ri.application_id, ri.rank_number
         FROM app_private.ranking_items ri
         JOIN app_private.ranking_runs rr ON rr.ranking_run_id = ri.ranking_run_id
@@ -61,7 +70,12 @@ def build_snapshot(db, *, position_id: str | None = None, limit: int = 1000) -> 
                 AND (CAST(:position_id AS uuid) IS NULL OR rr2.position_id = CAST(:position_id AS uuid))
           )
         ORDER BY ri.rank_number, ri.application_id
-    """), {"position_id": position_id}).mappings().all()
+    """),
+            {"position_id": position_id},
+        )
+        .mappings()
+        .all()
+    )
 
     return {
         "runs": [

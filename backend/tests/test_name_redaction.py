@@ -5,6 +5,7 @@ before it is stored and sent to the model. A leak here sends a person's name to
 the AI provider. The other way round, professional content (skills, companies,
 schools, projects) must stay readable or the CV cannot be scored.
 """
+
 import unicodedata
 
 import pytest
@@ -12,12 +13,28 @@ import pytest
 from app.services.intake.candidate_name import fold, guess_candidate_name
 from app.services.intake.redaction import REDACTED, redact_text
 
-NAMES = ["Trần Văn Hùng", "Nguyễn Thị Lan", "Hồ Ngọc Sơn", "Hồ Thanh Phong", "Đỗ Đức Anh", "Lý Quốc Huy",
-         "Dương Khánh Linh", "Huỳnh Văn Tài", "Mai Anh Tuấn", "Hà Thu Trang", "Tạ Minh Nhật", "Đinh Thảo Vy",
-         "Nguyễn Thị Bích Ngọc", "Tôn Nữ Thị Minh Châu", "Lê Na"]
-BODY = ("Backend Developer\n0912 345 678 | an.example@example.test\nSummary\n"
-        "Python developer with 4 years of experience.\nExperience\nPython Developer, ABC Tech (2021 - nay)\n"
-        "- Built REST APIs with FastAPI and PostgreSQL\nEducation\nKỹ sư CNTT, Đại học Bách Khoa Hà Nội, 2020\n")
+NAMES = [
+    "Trần Văn Hùng",
+    "Nguyễn Thị Lan",
+    "Hồ Ngọc Sơn",
+    "Hồ Thanh Phong",
+    "Đỗ Đức Anh",
+    "Lý Quốc Huy",
+    "Dương Khánh Linh",
+    "Huỳnh Văn Tài",
+    "Mai Anh Tuấn",
+    "Hà Thu Trang",
+    "Tạ Minh Nhật",
+    "Đinh Thảo Vy",
+    "Nguyễn Thị Bích Ngọc",
+    "Tôn Nữ Thị Minh Châu",
+    "Lê Na",
+]
+BODY = (
+    "Backend Developer\n0912 345 678 | an.example@example.test\nSummary\n"
+    "Python developer with 4 years of experience.\nExperience\nPython Developer, ABC Tech (2021 - nay)\n"
+    "- Built REST APIs with FastAPI and PostgreSQL\nEducation\nKỹ sư CNTT, Đại học Bách Khoa Hà Nội, 2020\n"
+)
 LAYOUTS = {
     "alone on the first line": lambda n: f"{n}\n{BODY}",
     "upper case first line": lambda n: f"{n.upper()}\n{BODY}",
@@ -57,32 +74,47 @@ def test_name_is_masked_wherever_the_cv_puts_it(layout, name):
     assert REDACTED in redacted
 
 
-@pytest.mark.parametrize("text,name", [
-    ("John Michael Smith\nSoftware Engineer\n", "John Michael Smith"),
-    ("CURRICULUM VITAE\nMaria Garcia\nData Analyst\n", "Maria Garcia"),
-    ("Data Analyst\nMaria Garcia\nSkills\nSQL\n", "Maria Garcia"),
-    ("Hung Tran Van\nBackend Developer\n", "Hung Tran Van"),
-    ("Full Name: Pham Gia Bao\nBackend Developer\n", "Pham Gia Bao"),
-    ("Backend Developer\nExperience\nABC Tech\nSincerely,\nTran Van Hung\n", "Tran Van Hung"),
-])
+@pytest.mark.parametrize(
+    "text,name",
+    [
+        ("John Michael Smith\nSoftware Engineer\n", "John Michael Smith"),
+        ("CURRICULUM VITAE\nMaria Garcia\nData Analyst\n", "Maria Garcia"),
+        ("Data Analyst\nMaria Garcia\nSkills\nSQL\n", "Maria Garcia"),
+        ("Hung Tran Van\nBackend Developer\n", "Hung Tran Van"),
+        ("Full Name: Pham Gia Bao\nBackend Developer\n", "Pham Gia Bao"),
+        ("Backend Developer\nExperience\nABC Tech\nSincerely,\nTran Van Hung\n", "Tran Van Hung"),
+    ],
+)
 def test_foreign_and_western_order_names_are_masked(text, name):
     redacted = redact_text(text, detect_first_line_name=True)
     assert not _leaks(name, redacted), redacted
 
 
-@pytest.mark.parametrize("text,kept", [
-    ("Trần Văn Hùng\nKỹ năng\nLý Thuyết Đồ Thị\nPython\n", ["Lý Thuyết Đồ Thị"]),
-    ("Trần Văn Hùng\nCông ty ABC, 12 Lê Lợi\nPython\n", ["Lê Lợi"]),
-    ("Trần Văn Hùng\nKinh nghiệm\nMai Linh Group\nVũ Hoàng Logistics\n", ["Mai Linh Group", "Vũ Hoàng Logistics"]),
-    ("Trần Văn Hùng\nHọc vấn\nĐại Học Bách Khoa Hà Nội\nĐại học Tôn Đức Thắng\n",
-     ["Đại Học Bách Khoa Hà Nội", "Tôn Đức Thắng"]),
-    ("Trần Văn Hùng\nPython, Java, SQL\nReact Native\nMachine Learning\n",
-     ["Python, Java, SQL", "React Native", "Machine Learning"]),
-    ("Trần Văn Hùng\nDự án\nLê Lab Platform\nHồ Sơ Bệnh Án Điện Tử\n", ["Lê Lab Platform", "Hồ Sơ Bệnh Án Điện Tử"]),
-    ("Trần Văn Hùng\nHồ Chí Minh City\nTP. Hồ Chí Minh\n", ["Hồ Chí Minh City", "TP. Hồ Chí Minh"]),
-    ("Trần Văn Hùng\nKinh nghiệm\nXác nhận yêu cầu khách hàng\nMachine Learning\nDeep Learning\n",
-     ["Machine Learning", "Deep Learning"]),
-])
+@pytest.mark.parametrize(
+    "text,kept",
+    [
+        ("Trần Văn Hùng\nKỹ năng\nLý Thuyết Đồ Thị\nPython\n", ["Lý Thuyết Đồ Thị"]),
+        ("Trần Văn Hùng\nCông ty ABC, 12 Lê Lợi\nPython\n", ["Lê Lợi"]),
+        ("Trần Văn Hùng\nKinh nghiệm\nMai Linh Group\nVũ Hoàng Logistics\n", ["Mai Linh Group", "Vũ Hoàng Logistics"]),
+        (
+            "Trần Văn Hùng\nHọc vấn\nĐại Học Bách Khoa Hà Nội\nĐại học Tôn Đức Thắng\n",
+            ["Đại Học Bách Khoa Hà Nội", "Tôn Đức Thắng"],
+        ),
+        (
+            "Trần Văn Hùng\nPython, Java, SQL\nReact Native\nMachine Learning\n",
+            ["Python, Java, SQL", "React Native", "Machine Learning"],
+        ),
+        (
+            "Trần Văn Hùng\nDự án\nLê Lab Platform\nHồ Sơ Bệnh Án Điện Tử\n",
+            ["Lê Lab Platform", "Hồ Sơ Bệnh Án Điện Tử"],
+        ),
+        ("Trần Văn Hùng\nHồ Chí Minh City\nTP. Hồ Chí Minh\n", ["Hồ Chí Minh City", "TP. Hồ Chí Minh"]),
+        (
+            "Trần Văn Hùng\nKinh nghiệm\nXác nhận yêu cầu khách hàng\nMachine Learning\nDeep Learning\n",
+            ["Machine Learning", "Deep Learning"],
+        ),
+    ],
+)
 def test_professional_content_is_not_masked(text, kept):
     redacted = redact_text(text, detect_first_line_name=True)
     for phrase in kept:
@@ -91,8 +123,15 @@ def test_professional_content_is_not_masked(text, kept):
 
 def test_professional_content_survives_next_to_the_name():
     redacted = redact_text(LAYOUTS["on the job title line"]("Hồ Ngọc Sơn"), detect_first_line_name=True)
-    for kept in ("Backend Developer", "Python developer with 4 years", "FastAPI and PostgreSQL",
-                 "Đại học Bách Khoa Hà Nội", "2021 - nay", "Summary", "Education"):
+    for kept in (
+        "Backend Developer",
+        "Python developer with 4 years",
+        "FastAPI and PostgreSQL",
+        "Đại học Bách Khoa Hà Nội",
+        "2021 - nay",
+        "Summary",
+        "Education",
+    ):
         assert kept in redacted
 
 
@@ -106,9 +145,18 @@ def test_redaction_is_idempotent():
     assert redact_text(once, detect_first_line_name=True) == once
 
 
-@pytest.mark.parametrize("layout", ["with a 'Tên:' label", "with a 'Họ tên ứng viên:' label", "next to an email",
-                                    "with a nickname in parentheses", "with OCR noise around it",
-                                    "on line 3 after title and city", "only under 'Trân trọng,'"])
+@pytest.mark.parametrize(
+    "layout",
+    [
+        "with a 'Tên:' label",
+        "with a 'Họ tên ứng viên:' label",
+        "next to an email",
+        "with a nickname in parentheses",
+        "with OCR noise around it",
+        "on line 3 after title and city",
+        "only under 'Trân trọng,'",
+    ],
+)
 def test_the_displayed_name_is_the_person(layout):
     assert guess_candidate_name(LAYOUTS[layout]("Hồ Thanh Phong")) == "Hồ Thanh Phong"
 

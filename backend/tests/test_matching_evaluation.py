@@ -17,8 +17,7 @@ def run(application_id, score, outcomes, fingerprint="fp-1"):
         "matching_score": score,
         "assessment_fingerprint": fingerprint,
         "criterion_results": [
-            {"criterion_id": criterion_id, "outcome": outcome}
-            for criterion_id, outcome in outcomes.items()
+            {"criterion_id": criterion_id, "outcome": outcome} for criterion_id, outcome in outcomes.items()
         ],
     }
 
@@ -88,7 +87,8 @@ def test_golden_fixture_is_deterministic_across_three_runs():
     for case in cases:
         results = [
             deterministic_matcher.evaluate_criteria(
-                case["cv_text"], [case["criterion"]], case.get("candidate_profile") or {})
+                case["cv_text"], [case["criterion"]], case.get("candidate_profile") or {}
+            )
             for _ in range(3)
         ]
         assert results[0] == results[1] == results[2], case["id"]

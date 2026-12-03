@@ -1,4 +1,5 @@
 """Admin recovery by the server-held recovery key (/auth/recovery). Disposable local *_test database only."""
+
 import os
 from uuid import uuid4
 
@@ -13,8 +14,9 @@ from app.main import app
 from app.services.accounts import local_auth
 from app.services.accounts.accounts import provision_user
 
-pytestmark = pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"),
-                                reason="Requires a disposable local migrated *_test database")
+pytestmark = pytest.mark.skipif(
+    not os.environ.get("TEST_DATABASE_URL"), reason="Requires a disposable local migrated *_test database"
+)
 KEY = "k" * 8 + "-recovery-key-for-tests-" + "0123456789abcdef"
 PASSWORD = "first-password-for-tests-123"
 NEW_PASSWORD = "chosen-after-recovery-456"
@@ -36,8 +38,16 @@ def _member(roles, status="ACTIVE"):
     email = f"user{uuid4().hex[:10]}@vinuni.edu.vn"
     db = SessionLocal()
     try:
-        user_id = provision_user(db, email=email, password=PASSWORD, display_name="Quản Trị Thử", roles=roles,
-                                 actor_id=None, bootstrap=True, account_status=status)
+        user_id = provision_user(
+            db,
+            email=email,
+            password=PASSWORD,
+            display_name="Quản Trị Thử",
+            roles=roles,
+            actor_id=None,
+            bootstrap=True,
+            account_status=status,
+        )
     finally:
         db.close()
     return email, user_id
@@ -72,21 +82,35 @@ def test_reset_sets_a_new_password_revokes_sessions_unlocks_and_audits_without_s
     email, user_id = _member(["ADMIN"])
     old_session = _bearer(user_id, email)
     with engine.begin() as conn:
-        conn.execute(text("UPDATE app_private.local_credentials SET failed_attempts = 4, locked_until = NOW() + INTERVAL '10 minutes' "
-                          "WHERE user_id = :u"), {"u": user_id})
-        conn.execute(text("UPDATE app_private.user_profiles SET tokens_valid_after = NOW() - INTERVAL '1 hour' WHERE user_id = :u"), {"u": user_id})
+        conn.execute(
+            text(
+                "UPDATE app_private.local_credentials SET failed_attempts = 4, locked_until = NOW() + INTERVAL '10 minutes' "
+                "WHERE user_id = :u"
+            ),
+            {"u": user_id},
+        )
+        conn.execute(
+            text(
+                "UPDATE app_private.user_profiles SET tokens_valid_after = NOW() - INTERVAL '1 hour' WHERE user_id = :u"
+            ),
+            {"u": user_id},
+        )
     assert client.get("/v1/auth/me", headers=old_session).status_code == 200
     done = client.post("/v1/auth/recovery/reset", json={"key": KEY, "user_id": user_id, "new_password": NEW_PASSWORD})
     assert done.status_code == 200
     assert client.get("/v1/auth/me", headers=old_session).status_code == 401
     import time
+
     time.sleep(1.2)
     login = client.post("/v1/auth/login", json={"email": email, "password": NEW_PASSWORD})
     assert login.status_code == 200 and login.json()["user"]["must_change_password"] is False
     assert client.post("/v1/auth/login", json={"email": email, "password": PASSWORD}).status_code == 401
     with engine.connect() as conn:
-        audit = conn.execute(text("""SELECT metadata::text, actor_user_id FROM app_private.audit_events
-            WHERE object_id = :u AND action_type = 'ADMIN_RECOVERY_RESET_PASSWORD'"""), {"u": user_id}).one()
+        audit = conn.execute(
+            text("""SELECT metadata::text, actor_user_id FROM app_private.audit_events
+            WHERE object_id = :u AND action_type = 'ADMIN_RECOVERY_RESET_PASSWORD'"""),
+            {"u": user_id},
+        ).one()
     assert audit[1] is None and "recovery_page" in audit[0]
     assert KEY not in audit[0] and NEW_PASSWORD not in audit[0]
 
@@ -98,8 +122,13 @@ def test_reset_refuses_non_admins_inactive_admins_weak_passwords_and_wrong_keys(
     body = {"key": KEY, "new_password": NEW_PASSWORD}
     assert client.post("/v1/auth/recovery/reset", json={**body, "user_id": hr_id}).status_code == 404
     assert client.post("/v1/auth/recovery/reset", json={**body, "user_id": off_id}).status_code == 409
-    assert client.post("/v1/auth/recovery/reset", json={**body, "user_id": admin_id, "new_password": "short"}).status_code == 422
-    assert client.post("/v1/auth/recovery/reset", json={**body, "user_id": admin_id, "key": "x" * 40}).status_code == 401
+    assert (
+        client.post("/v1/auth/recovery/reset", json={**body, "user_id": admin_id, "new_password": "short"}).status_code
+        == 422
+    )
+    assert (
+        client.post("/v1/auth/recovery/reset", json={**body, "user_id": admin_id, "key": "x" * 40}).status_code == 401
+    )
     assert client.post("/v1/auth/login", json={"email": hr_email, "password": PASSWORD}).status_code == 200  # untouched
 
 
@@ -126,6 +155,7 @@ def test_admin_count_summary_is_for_admins_only(client):
 def mailbox(monkeypatch):
     from app.api import admin_recovery as module
     from app.api import auth as auth_api
+
     sent = []
     monkeypatch.setattr(settings, "SMTP_HOST", "127.0.0.1")
     monkeypatch.setattr(settings, "SMTP_FROM", "tuyendung@vinuni.test")
@@ -137,6 +167,7 @@ def mailbox(monkeypatch):
 
 def _code_from(mail):
     import re
+
     return re.search(r"\b([A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4})\b", mail[2]).group(1)
 
 
@@ -145,7 +176,9 @@ def _ask(client, email):
 
 
 def _reset(client, email, code, password=NEW_PASSWORD):
-    return client.post("/v1/auth/recovery/email-code/reset", json={"email": email, "code": code, "new_password": password})
+    return client.post(
+        "/v1/auth/recovery/email-code/reset", json={"email": email, "code": code, "new_password": password}
+    )
 
 
 def test_step_one_is_generic_and_only_an_active_admin_gets_a_code(client, mailbox):
@@ -161,11 +194,22 @@ def test_step_one_is_generic_and_only_an_active_admin_gets_a_code(client, mailbo
 
 def test_the_code_plays_the_old_password_once_then_revokes_sessions_and_audits_without_secrets(client, mailbox):
     import time
+
     email, user_id = _member(["ADMIN"])
     old_session = _bearer(user_id, email)
     with engine.begin() as conn:
-        conn.execute(text("UPDATE app_private.user_profiles SET tokens_valid_after = NOW() - INTERVAL '1 hour' WHERE user_id = :u"), {"u": user_id})
-        conn.execute(text("UPDATE app_private.local_credentials SET failed_attempts = 3, locked_until = NOW() + INTERVAL '10 minutes' WHERE user_id = :u"), {"u": user_id})
+        conn.execute(
+            text(
+                "UPDATE app_private.user_profiles SET tokens_valid_after = NOW() - INTERVAL '1 hour' WHERE user_id = :u"
+            ),
+            {"u": user_id},
+        )
+        conn.execute(
+            text(
+                "UPDATE app_private.local_credentials SET failed_attempts = 3, locked_until = NOW() + INTERVAL '10 minutes' WHERE user_id = :u"
+            ),
+            {"u": user_id},
+        )
     _ask(client, email)
     code = _code_from(mailbox[0])
     assert _reset(client, email, code.lower().replace("-", " ")).status_code == 200  # case / spacing do not matter
@@ -174,9 +218,21 @@ def test_the_code_plays_the_old_password_once_then_revokes_sessions_and_audits_w
     time.sleep(1.2)
     assert client.post("/v1/auth/login", json={"email": email, "password": NEW_PASSWORD}).status_code == 200
     with engine.connect() as conn:
-        audits = {r[0]: r[1] for r in conn.execute(text("""SELECT action_type, COALESCE(metadata::text, '') FROM app_private.audit_events
-            WHERE object_id = :u AND action_type IN ('ADMIN_RECOVERY_EMAIL_CODE_SENT', 'ADMIN_RECOVERY_EMAIL_CODE_USED')"""), {"u": user_id})}
-        stored = conn.execute(text("SELECT code_hash FROM app_private.admin_recovery_codes WHERE user_id = :u"), {"u": user_id}).scalars().all()
+        audits = {
+            r[0]: r[1]
+            for r in conn.execute(
+                text("""SELECT action_type, COALESCE(metadata::text, '') FROM app_private.audit_events
+            WHERE object_id = :u AND action_type IN ('ADMIN_RECOVERY_EMAIL_CODE_SENT', 'ADMIN_RECOVERY_EMAIL_CODE_USED')"""),
+                {"u": user_id},
+            )
+        }
+        stored = (
+            conn.execute(
+                text("SELECT code_hash FROM app_private.admin_recovery_codes WHERE user_id = :u"), {"u": user_id}
+            )
+            .scalars()
+            .all()
+        )
     assert set(audits) == {"ADMIN_RECOVERY_EMAIL_CODE_SENT", "ADMIN_RECOVERY_EMAIL_CODE_USED"}
     assert not any(code in v or NEW_PASSWORD in v for v in audits.values())
     assert stored and all(code not in h and len(h) == 64 for h in stored)
@@ -204,7 +260,12 @@ def test_expired_code_and_a_new_request_replaces_the_old_code(client, mailbox):
     _ask(client, email)
     first = _code_from(mailbox[0])
     with engine.begin() as conn:
-        conn.execute(text("UPDATE app_private.admin_recovery_codes SET expires_at = NOW() - INTERVAL '1 minute' WHERE user_id = :u"), {"u": user_id})
+        conn.execute(
+            text(
+                "UPDATE app_private.admin_recovery_codes SET expires_at = NOW() - INTERVAL '1 minute' WHERE user_id = :u"
+            ),
+            {"u": user_id},
+        )
     assert _reset(client, email, first).status_code == 400
     _ask(client, email)
     _ask(client, email)
@@ -221,6 +282,7 @@ def test_new_password_rules_and_the_per_account_and_per_address_limits(client, m
     code = _code_from(mailbox[-1])
     assert _reset(client, email, code, "short").status_code == 422
     from app.api import auth as auth_api
+
     auth_api._public_hits.clear()
     monkeypatch.setattr(settings, "AUTH_PUBLIC_MAX_PER_IP_HOUR", 2)
     codes = [_ask(client, f"x{i}@vinuni.edu.vn").status_code for i in range(4)]
@@ -246,4 +308,10 @@ def test_admin_recovery_is_offered_when_either_the_key_or_email_exists(client, m
     monkeypatch.setattr(settings, "AUTH_BACKEND", "supabase")
     assert client.get("/v1/auth/public-config").json()["admin_recovery"] is False
     assert client.post("/v1/auth/recovery/email-code", json={"email": "admin@vinuni.edu.vn"}).status_code == 404
-    assert client.post("/v1/auth/recovery/email-code/reset", json={"email": "admin@vinuni.edu.vn", "code": "AAAA-BBBB-CCCC", "new_password": NEW_PASSWORD}).status_code == 404
+    assert (
+        client.post(
+            "/v1/auth/recovery/email-code/reset",
+            json={"email": "admin@vinuni.edu.vn", "code": "AAAA-BBBB-CCCC", "new_password": NEW_PASSWORD},
+        ).status_code
+        == 404
+    )

@@ -14,8 +14,14 @@ from app.services.positions.workspace import build_work_queue_items, build_workf
 router = APIRouter()
 
 APPLICATION_STATUSES = (
-    "NEW", "IN_REVIEW", "SHORTLIST", "REJECTED_SCREENING",
-    "INTERVIEW", "REJECTED_INTERVIEW", "OFFERED", "ACCEPTED",
+    "NEW",
+    "IN_REVIEW",
+    "SHORTLIST",
+    "REJECTED_SCREENING",
+    "INTERVIEW",
+    "REJECTED_INTERVIEW",
+    "OFFERED",
+    "ACCEPTED",
 )
 MATCHING_STATUSES = ("NOT_ASSESSED", "NEEDS_HR_VERIFICATION", "POSSIBLE_MISMATCH", "MEETS_MANDATORY")
 
@@ -40,7 +46,9 @@ _SCOPE_CTE = """
     )
 """
 
-_APPLICATIONS_QUERY = _SCOPE_CTE + """
+_APPLICATIONS_QUERY = (
+    _SCOPE_CTE
+    + """
     SELECT a.application_id, a.position_id, a.application_status,
         EXISTS (SELECT 1 FROM app_private.application_documents d
                 WHERE d.application_id = a.application_id
@@ -83,6 +91,7 @@ _APPLICATIONS_QUERY = _SCOPE_CTE + """
                         AND hm.position_role = 'HIRING_MANAGER' AND hm.revoked_at IS NULL)
     )
 """
+)
 
 
 def build_dashboard(positions: list[Mapping[str, Any]], applications: list[Mapping[str, Any]]) -> dict:
@@ -143,7 +152,9 @@ def _load_dashboard(user_id: str, position_id: UUID | None = None) -> dict:
         db.close()
 
 
-_WORK_QUEUE_POSITIONS_QUERY = _SCOPE_CTE + """
+_WORK_QUEUE_POSITIONS_QUERY = (
+    _SCOPE_CTE
+    + """
     SELECT p.position_id, p.position_code, p.title, p.status, d.name AS department_name,
         p.owner_user_id, p.jd_flag,
         jd.jd_version_id AS latest_jd_version_id, jd.version_number AS latest_jd_version,
@@ -193,6 +204,7 @@ _WORK_QUEUE_POSITIONS_QUERY = _SCOPE_CTE + """
     ) op ON TRUE
     ORDER BY p.created_at DESC, p.position_id DESC
 """
+)
 
 
 def _viewer_flags(row: Mapping[str, Any]) -> tuple[bool, bool]:
@@ -252,7 +264,9 @@ def _load_work_queue(user_id: str) -> dict:
                 "status": row.get("active_operation_status"),
                 "stage": row.get("active_operation_stage"),
             }
-        shared_shortlisted = int(row.get("shared_shortlisted_any") or 0) if is_hr else int(row.get("shared_shortlisted_own") or 0)
+        shared_shortlisted = (
+            int(row.get("shared_shortlisted_any") or 0) if is_hr else int(row.get("shared_shortlisted_own") or 0)
+        )
         workflow = build_workflow(
             position_id=position_id,
             position_status=row.get("status"),
@@ -281,7 +295,9 @@ def _load_work_queue(user_id: str) -> dict:
             jd_flag=row.get("jd_flag"),
         )
         items.extend(position_items)
-        criteria_pending_positions += any(item["type"] in ("CRITERIA_PENDING_HR", "CRITERIA_PENDING_HM", "POSITION_SETUP") for item in position_items)
+        criteria_pending_positions += any(
+            item["type"] in ("CRITERIA_PENDING_HR", "CRITERIA_PENDING_HM", "POSITION_SETUP") for item in position_items
+        )
         shares_without_feedback += int(row.get("shares_without_feedback") or 0)
 
     priority_rank = {"HIGH": 0, "MEDIUM": 1, "LOW": 2}
@@ -291,7 +307,9 @@ def _load_work_queue(user_id: str) -> dict:
         "summary": {
             "positions_needing_attention": len({item["position_id"] for item in items}),
             "files_needing_review": sum(counts["file_review"] for counts in counts_by_position.values()),
-            "applications_needing_verification": sum(counts["needs_verification"] for counts in counts_by_position.values()),
+            "applications_needing_verification": sum(
+                counts["needs_verification"] for counts in counts_by_position.values()
+            ),
             "duplicate_alerts": sum(counts["duplicate_pending"] for counts in counts_by_position.values()),
             "criteria_pending_action": criteria_pending_positions,
             "shares_without_feedback": shares_without_feedback,

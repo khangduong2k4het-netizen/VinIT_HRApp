@@ -8,6 +8,7 @@ directly above it (or at the end of its line) in config.py. Section titles and t
 kept here. Run it after adding or changing a setting and commit config.py and docs/CONFIG.md together.
 CI runs ``--check``. The file is read as text (ast), so no .env or database is needed.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -63,7 +64,7 @@ STARTUP_RULES = [
 # Explanations for settings that have no comment in config.py. A comment in config.py takes precedence.
 NOTES = {
     "APP_ENV": "`development`, `testing` hoặc `production`. `testing` không chạy worker và các thread nền; "
-               "các lối tắt cho dev chỉ được dùng ở development/testing. `production` chặn ghi nội dung lên Langfuse.",
+    "các lối tắt cho dev chỉ được dùng ở development/testing. `production` chặn ghi nội dung lên Langfuse.",
     "DEBUG": "Bật Swagger tại `/docs` và `/redoc`.",
     "DATABASE_URL": "Chuỗi kết nối PostgreSQL trực tiếp.",
     "DATABASE_POOL_SIZE": "Số kết nối trong pool SQLAlchemy của backend.",
@@ -159,12 +160,14 @@ def settings_rows() -> list[dict]:
             notes.append(inline)
         if not notes and name in NOTES:
             notes.append(NOTES[name])
-        rows.append({
-            "name": name,
-            "type": ast.get_source_segment(source, node.annotation),
-            "default": default,
-            "notes": " ".join(notes),
-        })
+        rows.append(
+            {
+                "name": name,
+                "type": ast.get_source_segment(source, node.annotation),
+                "default": default,
+                "notes": " ".join(notes),
+            }
+        )
     return rows
 
 
@@ -182,7 +185,7 @@ def render() -> str:
         "<!-- Sinh tự động bởi backend/scripts/generate_config_doc.py từ backend/app/core/config.py. Không sửa tay. -->",
         "",
         f"Backend đọc {len(rows)} biến từ môi trường hoặc `backend/.env` (`app/core/config.py`, lớp `Settings`; phân biệt hoa thường).",
-        "Biến kiểu `list[...]` ghi dạng JSON, ví dụ `CORS_ORIGINS=[\"https://hra.example.vn\"]`.",
+        'Biến kiểu `list[...]` ghi dạng JSON, ví dụ `CORS_ORIGINS=["https://hra.example.vn"]`.',
         "Cột **Production** ghi việc cần làm khi triển khai thật; để trống là giữ mặc định được.",
         "Biến đánh dấu 🔒 là **bí mật**: không commit, không ghi log, không gửi qua chat.",
         "",
@@ -203,12 +206,19 @@ def render() -> str:
     table_open = False
     for row in rows:
         if row["name"] in starts or not table_open:
-            out += ["", f"## {starts.get(row['name'], 'Khác')}", "",
-                    "| Biến | Kiểu | Mặc định | Ý nghĩa | Production |", "|---|---|---|---|---|"]
+            out += [
+                "",
+                f"## {starts.get(row['name'], 'Khác')}",
+                "",
+                "| Biến | Kiểu | Mặc định | Ý nghĩa | Production |",
+                "|---|---|---|---|---|",
+            ]
             table_open = True
         default = f"`{_cell(row['default'])}`" if row["default"] not in ("", '""', "''") else "(trống)"
         name = f"`{row['name']}`" + (" 🔒" if is_secret(row["name"]) else "")
-        out.append(f"| {name} | `{_cell(row['type'])}` | {default} | {_cell(row['notes'])} | {_cell(PRODUCTION.get(row['name'], ''))} |")
+        out.append(
+            f"| {name} | `{_cell(row['type'])}` | {default} | {_cell(row['notes'])} | {_cell(PRODUCTION.get(row['name'], ''))} |"
+        )
     out += ["", "🔒 = bí mật.", ""]
     return "\n".join(out)
 

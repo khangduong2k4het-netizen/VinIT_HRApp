@@ -19,14 +19,24 @@ router = APIRouter()
 
 def _require_admin_write(db, user_id: str) -> None:
     """Recheck an active ADMIN account/role inside the write transaction."""
-    account = db.execute(text("""
+    account = db.execute(
+        text("""
         SELECT account_status FROM app_private.user_profiles
         WHERE user_id = :user_id FOR SHARE
-    """), {"user_id": user_id}).scalar_one_or_none()
-    roles = db.execute(text("""
+    """),
+        {"user_id": user_id},
+    ).scalar_one_or_none()
+    roles = (
+        db.execute(
+            text("""
         SELECT role_code FROM app_private.user_role_assignments
         WHERE user_id = :user_id AND role_code = 'ADMIN' AND revoked_at IS NULL FOR SHARE
-    """), {"user_id": user_id}).scalars().all()
+    """),
+            {"user_id": user_id},
+        )
+        .scalars()
+        .all()
+    )
     if account != "ACTIVE" or not roles:
         raise HTTPException(status_code=403, detail="Admin role required for this endpoint")
 
@@ -53,14 +63,21 @@ def list_departments(
     try:
         if include_inactive:
             _require_admin_write(db, current_user["user_id"])
-        rows = db.execute(text("""
+        rows = (
+            db.execute(
+                text("""
             SELECT d.*, COUNT(p.position_id)::int AS position_count
             FROM app_private.departments d
             LEFT JOIN app_private.positions p ON p.department_id = d.department_id
             WHERE (:include_inactive OR d.is_active)
             GROUP BY d.department_id
             ORDER BY d.name, d.department_id
-        """), {"include_inactive": include_inactive}).mappings().all()
+        """),
+                {"include_inactive": include_inactive},
+            )
+            .mappings()
+            .all()
+        )
         return [dict(row) for row in rows]
     finally:
         db.close()
@@ -75,13 +92,21 @@ def create_department(
     db = SessionLocal()
     try:
         _require_admin_write(db, current_user["user_id"])
-        row = db.execute(text("""
+        row = (
+            db.execute(
+                text("""
             INSERT INTO app_private.departments (name, code_format, is_active, created_by)
             VALUES (:name, :code_format, :is_active, :created_by)
             RETURNING *
-        """), {**values, "created_by": current_user["user_id"]}).mappings().one()
-        audit.record(db, "CREATE_DEPARTMENT", "DEPARTMENT", actor=current_user["user_id"],
-                     object_id=row["department_id"])
+        """),
+                {**values, "created_by": current_user["user_id"]},
+            )
+            .mappings()
+            .one()
+        )
+        audit.record(
+            db, "CREATE_DEPARTMENT", "DEPARTMENT", actor=current_user["user_id"], object_id=row["department_id"]
+        )
         db.commit()
         return dict(row)
     except IntegrityError:
@@ -107,19 +132,29 @@ def update_department(
     db = SessionLocal()
     try:
         _require_admin_write(db, current_user["user_id"])
-        existing = db.execute(text("""
+        existing = db.execute(
+            text("""
             SELECT department_id FROM app_private.departments
             WHERE department_id = :id FOR UPDATE
-        """), {"id": str(department_id)}).first()
+        """),
+            {"id": str(department_id)},
+        ).first()
         if not existing:
             raise HTTPException(status_code=404, detail="Không tìm thấy phòng ban")
         sets = ", ".join(f"{key} = :{key}" for key in values)
-        row = db.execute(text(f"""
+        row = (
+            db.execute(
+                text(f"""
             UPDATE app_private.departments
             SET {sets}, updated_at = NOW()
             WHERE department_id = :id
             RETURNING *
-        """), {**values, "id": str(department_id)}).mappings().one()
+        """),
+                {**values, "id": str(department_id)},
+            )
+            .mappings()
+            .one()
+        )
         audit.record(db, "UPDATE_DEPARTMENT", "DEPARTMENT", actor=current_user["user_id"], object_id=str(department_id))
         db.commit()
         return dict(row)
@@ -141,22 +176,27 @@ def delete_department(
     db = SessionLocal()
     try:
         _require_admin_write(db, current_user["user_id"])
-        existing = db.execute(text("""
+        existing = db.execute(
+            text("""
             SELECT department_id FROM app_private.departments
             WHERE department_id = :id FOR UPDATE
-        """), {"id": str(department_id)}).first()
+        """),
+            {"id": str(department_id)},
+        ).first()
         if not existing:
             raise HTTPException(status_code=404, detail="Không tìm thấy phòng ban")
-        position_count = db.execute(text("""
+        position_count = db.execute(
+            text("""
             SELECT COUNT(*) FROM app_private.positions WHERE department_id = :id
-        """), {"id": str(department_id)}).scalar_one()
+        """),
+            {"id": str(department_id)},
+        ).scalar_one()
         if position_count:
             raise HTTPException(
                 status_code=409,
                 detail="Không thể xóa phòng ban đã có vị trí tuyển dụng; hãy tắt trạng thái hoạt động thay vì xóa.",
             )
-        db.execute(text("DELETE FROM app_private.departments WHERE department_id = :id"),
-                   {"id": str(department_id)})
+        db.execute(text("DELETE FROM app_private.departments WHERE department_id = :id"), {"id": str(department_id)})
         audit.record(db, "DELETE_DEPARTMENT", "DEPARTMENT", actor=current_user["user_id"], object_id=str(department_id))
         db.commit()
         return {"department_id": str(department_id), "deleted": True}

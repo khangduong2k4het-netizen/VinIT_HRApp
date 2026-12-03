@@ -7,6 +7,7 @@ an authorised user and then executed explicitly with a one-time code.
 F2.07 adds the exception hold, reminders, the purge one-time code and a
 manual trigger of the scheduled cycle (which never deletes data).
 """
+
 from datetime import date
 from typing import Literal
 from uuid import UUID
@@ -66,8 +67,7 @@ class HoldRequest(BaseModel):
     reason_code: Literal["COMPLAINT", "INSPECTION", "LEGAL_REQUEST", "OTHER_LEGAL_BASIS"]
     # Number/code of the Legal & Privacy approval document. A strict pattern
     # keeps free text (and candidate identifiers) out of this field.
-    legal_approval_reference: str = Field(min_length=2, max_length=80,
-                                          pattern=r"^[A-Za-z0-9][A-Za-z0-9 ./_:-]{1,79}$")
+    legal_approval_reference: str = Field(min_length=2, max_length=80, pattern=r"^[A-Za-z0-9][A-Za-z0-9 ./_:-]{1,79}$")
     hold_until: date | None = None
 
 
@@ -117,7 +117,9 @@ def retention_queue(status: str | None = None, current_user: dict = Depends(get_
              OR EXISTS (SELECT 1 FROM app_private.position_assignments pa WHERE pa.position_id = p.position_id
                         AND pa.user_id = :user_id AND pa.revoked_at IS NULL AND pa.position_role IN ('HR_RECRUITER', 'HR_LEAD')))
         """
-        rows = db.execute(text(f"""
+        rows = (
+            db.execute(
+                text(f"""
             SELECT {CASE_COLUMNS},
                    p.title AS position_title, p.position_code
             FROM app_private.application_retention_cases c
@@ -126,26 +128,49 @@ def retention_queue(status: str | None = None, current_user: dict = Depends(get_
             WHERE {visible} AND (CAST(:status AS text) IS NULL OR c.status = :status)
             ORDER BY c.due_date, c.created_at, c.retention_case_id
             LIMIT 500
-        """), {"user_id": user_id, "status": status}).mappings().all()
+        """),
+                {"user_id": user_id, "status": status},
+            )
+            .mappings()
+            .all()
+        )
         confirm_cache: dict[str, bool] = {}
         cases = []
         for row in rows:
             position_id = str(row["position_id"])
             if position_id not in confirm_cache:
                 confirm_cache[position_id] = can_confirm_retention(db, user_id, position_id)
-            cases.append({**public_case(dict(row)), "position_title": row["position_title"],
-                          "position_code": row["position_code"], "can_confirm": confirm_cache[position_id]})
-        positions = db.execute(text(f"""
+            cases.append(
+                {
+                    **public_case(dict(row)),
+                    "position_title": row["position_title"],
+                    "position_code": row["position_code"],
+                    "can_confirm": confirm_cache[position_id],
+                }
+            )
+        positions = (
+            db.execute(
+                text(f"""
             SELECT p.position_id, p.title, p.position_code, p.closed_at
             FROM app_private.positions p
             WHERE p.status = 'CLOSED' AND {visible}
             ORDER BY p.closed_at NULLS LAST, p.title
-        """), {"user_id": user_id}).mappings().all()
-        return {"cases": cases, "closed_positions": [dict(row) for row in positions],
-                "settings": {"notice_days": sorted(settings.RETENTION_NOTICE_DAYS, reverse=True),
-                             "notice_window_days": notice_window_days(),
-                             "purge_requires_otp": settings.RETENTION_PURGE_REQUIRE_OTP,
-                             "scheduler_enabled": settings.RETENTION_SCHEDULER_ENABLED}}
+        """),
+                {"user_id": user_id},
+            )
+            .mappings()
+            .all()
+        )
+        return {
+            "cases": cases,
+            "closed_positions": [dict(row) for row in positions],
+            "settings": {
+                "notice_days": sorted(settings.RETENTION_NOTICE_DAYS, reverse=True),
+                "notice_window_days": notice_window_days(),
+                "purge_requires_otp": settings.RETENTION_PURGE_REQUIRE_OTP,
+                "scheduler_enabled": settings.RETENTION_SCHEDULER_ENABLED,
+            },
+        }
     finally:
         db.close()
 
@@ -155,13 +180,20 @@ def list_retention_cases(position_id: UUID, current_user: dict = Depends(get_cur
     db = SessionLocal()
     try:
         _require_view(db, current_user, str(position_id))
-        rows = db.execute(text(f"""
+        rows = (
+            db.execute(
+                text(f"""
             SELECT {CASE_COLUMNS}
             FROM app_private.application_retention_cases c
             {CASE_JOINS}
             WHERE c.position_id = :position_id
             ORDER BY c.due_date, c.created_at, c.retention_case_id
-        """), {"position_id": str(position_id)}).mappings().all()
+        """),
+                {"position_id": str(position_id)},
+            )
+            .mappings()
+            .all()
+        )
         return [public_case(dict(row)) for row in rows]
     finally:
         db.close()
@@ -172,9 +204,7 @@ def generate_cases(position_id: UUID, current_user: dict = Depends(get_current_u
     db = SessionLocal()
     try:
         _require_view(db, current_user, str(position_id))
-        result = generate_retention_cases(
-            db, position_id=str(position_id), actor_user_id=current_user["user_id"]
-        )
+        result = generate_retention_cases(db, position_id=str(position_id), actor_user_id=current_user["user_id"])
         db.commit()
         return result
     except RetentionError as exc:
@@ -254,8 +284,7 @@ def request_purge_otp(case_id: UUID, current_user: dict = Depends(get_current_us
 
 
 @router.post("/cases/{case_id}/execute")
-def execute_case(case_id: UUID, request: ExecuteRequest | None = None,
-                 current_user: dict = Depends(get_current_user)):
+def execute_case(case_id: UUID, request: ExecuteRequest | None = None, current_user: dict = Depends(get_current_user)):
     db = SessionLocal()
     try:
         case = _get_case_or_404(db, case_id)
@@ -264,8 +293,13 @@ def execute_case(case_id: UUID, request: ExecuteRequest | None = None,
             if not request or not request.challenge_id or not request.otp:
                 raise HTTPException(status_code=428, detail="Cần nhập mã OTP để thực hiện xóa vật lý")
             try:
-                verify_purge_challenge(db, case_id=str(case_id), user_id=current_user["user_id"],
-                                       challenge_id=str(request.challenge_id), code=request.otp)
+                verify_purge_challenge(
+                    db,
+                    case_id=str(case_id),
+                    user_id=current_user["user_id"],
+                    challenge_id=str(request.challenge_id),
+                    code=request.otp,
+                )
             except RetentionError as exc:
                 db.commit()  # persist the failed-attempt counter
                 _raise(exc)
@@ -285,10 +319,14 @@ def hold_case(case_id: UUID, request: HoldRequest, current_user: dict = Depends(
     try:
         case = _get_case_or_404(db, case_id)
         _require_confirm(db, current_user, case.get("position_id"))
-        result = place_hold(db, case_id=str(case_id), actor_user_id=current_user["user_id"],
-                            reason_code=request.reason_code,
-                            legal_approval_reference=request.legal_approval_reference.strip(),
-                            hold_until=request.hold_until)
+        result = place_hold(
+            db,
+            case_id=str(case_id),
+            actor_user_id=current_user["user_id"],
+            reason_code=request.reason_code,
+            legal_approval_reference=request.legal_approval_reference.strip(),
+            hold_until=request.hold_until,
+        )
         db.commit()
         return result
     except RetentionError as exc:
@@ -334,11 +372,14 @@ def list_notifications(unread_only: bool = False, current_user: dict = Depends(g
 def mark_notification_read(notification_id: UUID, current_user: dict = Depends(get_current_user)):
     db = SessionLocal()
     try:
-        updated = db.execute(text("""
+        updated = db.execute(
+            text("""
             UPDATE app_private.retention_notifications SET read_at = COALESCE(read_at, NOW())
             WHERE notification_id = :id AND recipient_user_id = :user_id AND channel = 'IN_APP'
             RETURNING notification_id
-        """), {"id": str(notification_id), "user_id": current_user["user_id"]}).scalar_one_or_none()
+        """),
+            {"id": str(notification_id), "user_id": current_user["user_id"]},
+        ).scalar_one_or_none()
         if not updated:
             raise HTTPException(status_code=404, detail="Không tìm thấy thông báo")
         db.commit()

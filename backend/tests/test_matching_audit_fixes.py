@@ -71,10 +71,18 @@ def test_kendall_uses_tau_b_tie_correction():
 
 def test_repeatability_uses_explicit_run_order_not_file_order():
     runs = [
-        {"application_id": "a", "matching_score": 80, "run_index": 2,
-         "criterion_results": [{"criterion_id": "c1", "outcome": "MATCH"}]},
-        {"application_id": "a", "matching_score": 90, "run_index": 1,
-         "criterion_results": [{"criterion_id": "c1", "outcome": "MATCH"}]},
+        {
+            "application_id": "a",
+            "matching_score": 80,
+            "run_index": 2,
+            "criterion_results": [{"criterion_id": "c1", "outcome": "MATCH"}],
+        },
+        {
+            "application_id": "a",
+            "matching_score": 90,
+            "run_index": 1,
+            "criterion_results": [{"criterion_id": "c1", "outcome": "MATCH"}],
+        },
     ]
 
     report = build_repeatability_report([{"fingerprint": "fp", "runs": runs}])
@@ -95,15 +103,28 @@ async def test_llm_fallback_uses_chunks_and_isolates_invalid_findings(monkeypatc
             "candidate_identifier": "candidate",
             "rubric_version": "rubric",
             "findings": [
-                {"criterion_id": "valid", "outcome": "MATCH", "confidence": 0.9,
-                 "confidence_band": "HIGH", "reasoning": "Evidence supplied",
-                 "evidence": {"verbatim_quote": "Built Python services for five years.",
-                              "page_number": 1, "chunk_id": "chunk-0001"},
-                 "requires_verification": False},
-                {"criterion_id": "invalid", "outcome": "PERFECT", "confidence": 0.9,
-                 "confidence_band": "HIGH", "reasoning": "Bad enum",
-                 "evidence": {"verbatim_quote": "Invented", "page_number": 1},
-                 "requires_verification": False},
+                {
+                    "criterion_id": "valid",
+                    "outcome": "MATCH",
+                    "confidence": 0.9,
+                    "confidence_band": "HIGH",
+                    "reasoning": "Evidence supplied",
+                    "evidence": {
+                        "verbatim_quote": "Built Python services for five years.",
+                        "page_number": 1,
+                        "chunk_id": "chunk-0001",
+                    },
+                    "requires_verification": False,
+                },
+                {
+                    "criterion_id": "invalid",
+                    "outcome": "PERFECT",
+                    "confidence": 0.9,
+                    "confidence_band": "HIGH",
+                    "reasoning": "Bad enum",
+                    "evidence": {"verbatim_quote": "Invented", "page_number": 1},
+                    "requires_verification": False,
+                },
             ],
         }
 
@@ -113,10 +134,22 @@ async def test_llm_fallback_uses_chunks_and_isolates_invalid_findings(monkeypatc
         {"criterion_id": "invalid", "name": "Rust", "description": "Rust"},
     ]
     chunks = {
-        "valid": [{"chunk_id": "chunk-0001", "page_number": 1, "section": "WORK",
-                   "text": "Built Python services for five years."}],
-        "invalid": [{"chunk_id": "chunk-0002", "page_number": 1, "section": "WORK",
-                     "text": "Built Python services for five years."}],
+        "valid": [
+            {
+                "chunk_id": "chunk-0001",
+                "page_number": 1,
+                "section": "WORK",
+                "text": "Built Python services for five years.",
+            }
+        ],
+        "invalid": [
+            {
+                "chunk_id": "chunk-0002",
+                "page_number": 1,
+                "section": "WORK",
+                "text": "Built Python services for five years.",
+            }
+        ],
     }
 
     result = await LLMClient().match_criterion_evidence(
@@ -171,13 +204,17 @@ async def test_strict_json_schema_is_opt_in(monkeypatch):
     monkeypatch.setattr(settings, "ALLOW_EXTERNAL_API", False)
     monkeypatch.setattr(settings, "LLM_API_BASE", "http://127.0.0.1:11434/v1")
     monkeypatch.setattr(settings, "LLM_STRICT_JSON_SCHEMA", True)
-    monkeypatch.setattr("app.services.ai.llm_client.get_active_runtime", lambda db: {
-        "provider": "local", "model_name": settings.LLM_MODEL_NAME,
-        "api_base": settings.LLM_API_BASE, "temperature_default": 0.1,
-    })
+    monkeypatch.setattr(
+        "app.services.ai.llm_client.get_active_runtime",
+        lambda db: {
+            "provider": "local",
+            "model_name": settings.LLM_MODEL_NAME,
+            "api_base": settings.LLM_API_BASE,
+            "temperature_default": 0.1,
+        },
+    )
 
-    result = await LLMClient()._call_llm(
-        "system", "user", json_schema={"type": "object"})
+    result = await LLMClient()._call_llm("system", "user", json_schema={"type": "object"})
 
     assert result == {"ok": True}
     assert captured["response_format"]["type"] == "json_schema"

@@ -170,19 +170,30 @@ def get_active_user(user_payload: Dict[str, Any] = Depends(verify_supabase_jwt))
     user_id = user_payload.get("sub")
     from app.db.database import SessionLocal
     from sqlalchemy import text
+
     db = SessionLocal()
     try:
-        profile = db.execute(text("""
+        profile = (
+            db.execute(
+                text("""
             SELECT account_status, must_change_password, tokens_valid_after
             FROM app_private.user_profiles WHERE user_id = :id
-        """), {"id": user_id}).mappings().first()
+        """),
+                {"id": user_id},
+            )
+            .mappings()
+            .first()
+        )
         if not profile or profile["account_status"] != "ACTIVE":
             raise HTTPException(status_code=403, detail="Tài khoản chưa được kích hoạt hoặc đã bị khóa")
         ensure_token_is_current(user_payload, profile["tokens_valid_after"])
-        return {"user_id": user_id, "email": user_payload.get("email"),
-                "role": user_payload.get("role", "authenticated"),
-                "must_change_password": bool(profile["must_change_password"]),
-                "token_payload": user_payload}
+        return {
+            "user_id": user_id,
+            "email": user_payload.get("email"),
+            "role": user_payload.get("role", "authenticated"),
+            "must_change_password": bool(profile["must_change_password"]),
+            "token_payload": user_payload,
+        }
     finally:
         db.close()
 
@@ -196,9 +207,11 @@ async def get_current_user(user: Dict[str, Any] = Depends(get_active_user)) -> D
 
 def require_role(allowed_roles: list[str]):
     """Dependency factory to require specific user roles"""
+
     def role_checker(user: Dict[str, Any] = Depends(get_current_user)) -> Dict[str, Any]:
         from app.core.access import has_role
         from app.db.database import SessionLocal
+
         db = SessionLocal()
         try:
             if not has_role(db, user["user_id"], allowed_roles):
@@ -206,4 +219,5 @@ def require_role(allowed_roles: list[str]):
             return user
         finally:
             db.close()
+
     return role_checker

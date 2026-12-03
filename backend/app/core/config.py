@@ -228,7 +228,9 @@ class Settings(BaseSettings):
     CANDIDATE_ACCOUNTS_ENABLED: bool = False
     CANDIDATE_GOOGLE_CLIENT_ID: Optional[str] = None
     CANDIDATE_GOOGLE_CLIENT_SECRET: Optional[str] = None
-    CANDIDATE_GOOGLE_REDIRECT_URI: str = ""  # empty = APP_PUBLIC_URL + /v1/public/candidate/google/callback (through the web proxy)
+    CANDIDATE_GOOGLE_REDIRECT_URI: str = (
+        ""  # empty = APP_PUBLIC_URL + /v1/public/candidate/google/callback (through the web proxy)
+    )
     CANDIDATE_SESSION_HOURS: int = 24 * 7
 
     # Outbound email (retention reminders and purge OTP). Disabled when empty.
@@ -252,8 +254,8 @@ class Settings(BaseSettings):
     GMAIL_CLIENT_ID: Optional[str] = None
     GMAIL_CLIENT_SECRET: Optional[str] = None
     GMAIL_REDIRECT_URI: str = "http://localhost:8000/v1/mailbox/gmail/callback"
-    GMAIL_PUBSUB_TOPIC: Optional[str] = None          # projects/<project>/topics/<topic>
-    GMAIL_PUBSUB_SUBSCRIPTION: Optional[str] = None   # projects/<project>/subscriptions/<sub>
+    GMAIL_PUBSUB_TOPIC: Optional[str] = None  # projects/<project>/topics/<topic>
+    GMAIL_PUBSUB_SUBSCRIPTION: Optional[str] = None  # projects/<project>/subscriptions/<sub>
     GMAIL_FALLBACK_SYNC_MINUTES: int = 10
     # Where the browser returns after Google sign-in.
     FRONTEND_BASE_URL: str = "http://localhost:3000"
@@ -311,10 +313,14 @@ class Settings(BaseSettings):
             if self.MALWARE_SCAN_MODE != "clamav":
                 raise ValueError("PUBLIC_INTAKE_ENABLED requires MALWARE_SCAN_MODE=clamav outside development/testing")
             if len(self.PUBLIC_INTAKE_IP_SALT) < 16:
-                raise ValueError("PUBLIC_INTAKE_ENABLED requires PUBLIC_INTAKE_IP_SALT of at least 16 random characters")
+                raise ValueError(
+                    "PUBLIC_INTAKE_ENABLED requires PUBLIC_INTAKE_IP_SALT of at least 16 random characters"
+                )
             if self.PUBLIC_INTAKE_TRUSTED_PROXY_HOPS < 1:
-                raise ValueError("PUBLIC_INTAKE_ENABLED requires PUBLIC_INTAKE_TRUSTED_PROXY_HOPS >= 1 (nginx in front of "
-                                 "the Next.js proxy); with 0 every candidate shares the proxy's rate-limit bucket")
+                raise ValueError(
+                    "PUBLIC_INTAKE_ENABLED requires PUBLIC_INTAKE_TRUSTED_PROXY_HOPS >= 1 (nginx in front of "
+                    "the Next.js proxy); with 0 every candidate shares the proxy's rate-limit bucket"
+                )
         if self.INTAKE_API_ENABLED and self.APP_ENV not in ("development", "testing"):
             if self.MALWARE_SCAN_MODE != "clamav":
                 raise ValueError("INTAKE_API_ENABLED requires MALWARE_SCAN_MODE=clamav outside development/testing")
@@ -322,7 +328,9 @@ class Settings(BaseSettings):
             if self.MALWARE_SCAN_MODE != "clamav":
                 raise ValueError("GMAIL_INTAKE_ENABLED requires MALWARE_SCAN_MODE=clamav outside development/testing")
             if not (self.MAILBOX_ENCRYPTION_KEY or self.AI_CONFIG_ENCRYPTION_KEY or "").strip():
-                raise ValueError("GMAIL_INTAKE_ENABLED requires MAILBOX_ENCRYPTION_KEY or AI_CONFIG_ENCRYPTION_KEY outside development/testing")
+                raise ValueError(
+                    "GMAIL_INTAKE_ENABLED requires MAILBOX_ENCRYPTION_KEY or AI_CONFIG_ENCRYPTION_KEY outside development/testing"
+                )
         return self
 
 

@@ -5,6 +5,7 @@ position is open and published by HR, required consent, size and file type,
 malware scan (fail-closed), duplicate content. Nothing here returns candidate
 data, and the audit record holds counts only.
 """
+
 import hashlib
 import os
 from uuid import UUID
@@ -59,10 +60,22 @@ def list_public_positions():
     db = SessionLocal()
     try:
         rows = repo.open_positions(db)
-        return {"positions": [{"code": r.position_code, "title": r.title, "unit": r.org_unit,
-                               "location": r.work_location, "employment_type": r.employment_type,
-                               "level": r.level, "work_mode": r.work_mode, "opened_at": r.opened_at,
-                               "headcount": r.headcount} for r in rows]}
+        return {
+            "positions": [
+                {
+                    "code": r.position_code,
+                    "title": r.title,
+                    "unit": r.org_unit,
+                    "location": r.work_location,
+                    "employment_type": r.employment_type,
+                    "level": r.level,
+                    "work_mode": r.work_mode,
+                    "opened_at": r.opened_at,
+                    "headcount": r.headcount,
+                }
+                for r in rows
+            ]
+        }
     finally:
         db.close()
 
@@ -77,10 +90,18 @@ def get_public_position(position_code: str):
         if not row:
             raise HTTPException(status_code=404, detail="Vị trí không còn nhận hồ sơ.")
         return {
-            "code": row["position_code"], "title": row["title"], "unit": row["org_unit"],
-            "location": row["work_location"], "employment_type": row["employment_type"],
-            "level": row["level"], "work_mode": row["work_mode"], "opened_at": row["opened_at"], "headcount": row["headcount"],
-            "posting_content": row["posting_content"], "jd": row["jd_content"], "jd_language": row["jd_language"],
+            "code": row["position_code"],
+            "title": row["title"],
+            "unit": row["org_unit"],
+            "location": row["work_location"],
+            "employment_type": row["employment_type"],
+            "level": row["level"],
+            "work_mode": row["work_mode"],
+            "opened_at": row["opened_at"],
+            "headcount": row["headcount"],
+            "posting_content": row["posting_content"],
+            "jd": row["jd_content"],
+            "jd_language": row["jd_language"],
         }
     finally:
         db.close()
@@ -107,14 +128,22 @@ async def read_checked_upload(file: UploadFile) -> tuple[str, bytes, str, int]:
         raise HTTPException(status_code=400, detail=REFUSED) from None
     except ScanUnavailable as exc:
         logger.error("Malware scan unavailable; refusing upload", reason=str(exc))
-        raise HTTPException(status_code=503, detail="Hệ thống tạm thời chưa nhận hồ sơ. Vui lòng thử lại sau.") from None
+        raise HTTPException(
+            status_code=503, detail="Hệ thống tạm thời chưa nhận hồ sơ. Vui lòng thử lại sau."
+        ) from None
     return filename, content, mime, size
 
 
 @router.post("/positions/{position_code}/apply", status_code=status.HTTP_202_ACCEPTED)
-async def apply(position_code: str, request: Request, response: Response, file: UploadFile = File(...),
-                consent_processing: bool = Form(False),
-                website: str = Form(""), notice_version: str = Form("", max_length=100)):
+async def apply(
+    position_code: str,
+    request: Request,
+    response: Response,
+    file: UploadFile = File(...),
+    consent_processing: bool = Form(False),
+    website: str = Form(""),
+    notice_version: str = Form("", max_length=100),
+):
     _require_enabled()
     response.headers["Cache-Control"] = "no-store"
     ip_hash = _ip_hash(request)
@@ -131,7 +160,9 @@ async def apply(position_code: str, request: Request, response: Response, file: 
     # silently grant a new version of consent after a backend deployment.
     if notice_version != settings.PUBLIC_INTAKE_NOTICE_VERSION:
         await run_in_threadpool(submission.forgive_last_attempt, ip_hash)
-        raise HTTPException(status_code=409, detail="Nội dung đồng ý đã thay đổi. Vui lòng tải lại trang trước khi nộp hồ sơ.")
+        raise HTTPException(
+            status_code=409, detail="Nội dung đồng ý đã thay đổi. Vui lòng tải lại trang trước khi nộp hồ sơ."
+        )
     # Notice v4 is one explicit consent covering both this position and reuse.
     # A v3 page cannot grant it: its notice version was rejected above.
     consent_talent_pool = True
@@ -139,12 +170,22 @@ async def apply(position_code: str, request: Request, response: Response, file: 
     filename, content, mime, size = await read_checked_upload(file)
     # A signed-in candidate (verified email) links the application to their account; anonymous stays allowed.
     from app.api.candidate_accounts import get_candidate_account
+
     candidate = await run_in_threadpool(get_candidate_account, request)
 
     return await run_in_threadpool(
-        submission.commit_application, pos, filename=filename, content=content, mime=mime, declared_type=file.content_type,
-        size=size, sha=hashlib.sha256(content).hexdigest(), consent_talent_pool=consent_talent_pool, ip_hash=ip_hash,
-        candidate=candidate)
+        submission.commit_application,
+        pos,
+        filename=filename,
+        content=content,
+        mime=mime,
+        declared_type=file.content_type,
+        size=size,
+        sha=hashlib.sha256(content).hexdigest(),
+        consent_talent_pool=consent_talent_pool,
+        ip_hash=ip_hash,
+        candidate=candidate,
+    )
 
 
 class WithdrawInput(BaseModel):
@@ -169,8 +210,13 @@ def withdraw_talent_pool(body: WithdrawInput, request: Request):
         if application_id:
             position_id = repo.application_position(db, application_id)
             repo.remove_talent_pool_marks(db, application_id)
-            audit.record(db, "WITHDRAW_TALENT_POOL_CONSENT_BY_CANDIDATE", "APPLICATION", object_id=application_id,
-                         position_id=position_id)
+            audit.record(
+                db,
+                "WITHDRAW_TALENT_POOL_CONSENT_BY_CANDIDATE",
+                "APPLICATION",
+                object_id=application_id,
+                position_id=position_id,
+            )
         db.commit()
         return {"status": "ok"}
     except Exception:
@@ -198,8 +244,15 @@ def set_public_apply(position_id: UUID, body: PublicApplyInput, current_user: di
         done = repo.set_public_apply(db, str(position_id), body.enabled)
         if not done:
             raise HTTPException(status_code=404, detail="Không tìm thấy vị trí")
-        audit.record(db, "SET_PUBLIC_APPLY", "POSITION", actor=current_user["user_id"], object_id=str(position_id),
-                     position_id=str(position_id), metadata={"enabled": body.enabled})
+        audit.record(
+            db,
+            "SET_PUBLIC_APPLY",
+            "POSITION",
+            actor=current_user["user_id"],
+            object_id=str(position_id),
+            position_id=str(position_id),
+            metadata={"enabled": body.enabled},
+        )
         db.commit()
         return {"public_apply_enabled": body.enabled}
     finally:

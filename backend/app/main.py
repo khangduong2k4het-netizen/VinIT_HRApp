@@ -23,7 +23,12 @@ class _HideOAuthQuery(logging.Filter):
 
     def filter(self, record: logging.LogRecord) -> bool:
         args = record.args
-        if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str) and "/mailbox/gmail/callback" in args[2]:
+        if (
+            isinstance(args, tuple)
+            and len(args) >= 3
+            and isinstance(args[2], str)
+            and "/mailbox/gmail/callback" in args[2]
+        ):
             record.args = args[:2] + (args[2].split("?", 1)[0] + "?[hidden]",) + args[3:]
         return True
 
@@ -52,10 +57,16 @@ def create_app() -> FastAPI:
 
     # Public endpoints take uploads from the Internet: refuse oversized bodies up front.
     # The allowance is one CV plus a little room for the multipart envelope and form fields.
-    app.add_middleware(PublicBodyLimit, prefix=f"{settings.API_V1_PREFIX}/intake/",
-                       max_bytes=lambda: settings.MAX_FILE_SIZE_BYTES + 100_000)
-    app.add_middleware(PublicBodyLimit, prefix=f"{settings.API_V1_PREFIX}/public/",
-                       max_bytes=lambda: settings.MAX_FILE_SIZE_BYTES + 100_000)
+    app.add_middleware(
+        PublicBodyLimit,
+        prefix=f"{settings.API_V1_PREFIX}/intake/",
+        max_bytes=lambda: settings.MAX_FILE_SIZE_BYTES + 100_000,
+    )
+    app.add_middleware(
+        PublicBodyLimit,
+        prefix=f"{settings.API_V1_PREFIX}/public/",
+        max_bytes=lambda: settings.MAX_FILE_SIZE_BYTES + 100_000,
+    )
 
     @app.exception_handler(HRAException)
     async def handle_hra_error(request: Request, exc: HRAException):
@@ -73,17 +84,14 @@ def create_app() -> FastAPI:
     @app.get("/health", tags=["Health Check"])
     async def health_check():
         """Liveness probe - returns immediately without checking downstream dependencies."""
-        return {
-            "status": "healthy",
-            "app": settings.APP_NAME,
-            "environment": settings.APP_ENV
-        }
+        return {"status": "healthy", "app": settings.APP_NAME, "environment": settings.APP_ENV}
 
     @app.get("/health/ready", tags=["Health Check"])
     def readiness_check():
         """Readiness probe - verifies database connectivity."""
         from sqlalchemy import text
         from app.db.database import SessionLocal
+
         db = SessionLocal()
         try:
             db.execute(text("SELECT 1"))
@@ -102,11 +110,7 @@ def create_app() -> FastAPI:
 
     @app.on_event("startup")
     async def startup_event():
-        logger.info(
-            "Starting VinUni HRA Backend",
-            environment=settings.APP_ENV,
-            debug=settings.DEBUG
-        )
+        logger.info("Starting VinUni HRA Backend", environment=settings.APP_ENV, debug=settings.DEBUG)
         # Start background processing worker
         if settings.APP_ENV != "testing":
             worker.start()

@@ -1,4 +1,5 @@
 """Unit tests for BGE/pgvector plumbing and offline LTR safety gates."""
+
 from __future__ import annotations
 
 import asyncio
@@ -70,17 +71,17 @@ def test_hash_embedding_is_deterministic_and_query_document_differ():
     assert len(first) == 16
 
 
-
-
 class _FakeResponse:
     def raise_for_status(self):
         return None
 
     def json(self):
-        return {"data": [
-            {"index": 1, "embedding": [0.0, 1.0]},
-            {"index": 0, "embedding": [1.0, 0.0]},
-        ]}
+        return {
+            "data": [
+                {"index": 1, "embedding": [0.0, 1.0]},
+                {"index": 0, "embedding": [1.0, 0.0]},
+            ]
+        }
 
 
 class _FakeAsyncClient:
@@ -106,13 +107,15 @@ def test_bge_provider_reorders_response_rows_and_validates_dimension(monkeypatch
 
     monkeypatch.setattr(embedding_module.httpx, "AsyncClient", _FakeAsyncClient)
     provider = BGEHttpEmbeddingProvider(
-        api_base="https://embeddings.internal.example", model="BAAI/bge-m3", dimension=2)
+        api_base="https://embeddings.internal.example", model="BAAI/bge-m3", dimension=2
+    )
     monkeypatch.setattr(provider, "_check_endpoint_policy", lambda: None)
     vectors = asyncio.run(provider.embed(["first", "second"], kind="document"))
     assert vectors == [[1.0, 0.0], [0.0, 1.0]]
 
     bad_provider = BGEHttpEmbeddingProvider(
-        api_base="https://embeddings.internal.example", model="BAAI/bge-m3", dimension=3)
+        api_base="https://embeddings.internal.example", model="BAAI/bge-m3", dimension=3
+    )
     monkeypatch.setattr(bad_provider, "_check_endpoint_policy", lambda: None)
     with pytest.raises(EmbeddingError, match="dimension"):
         asyncio.run(bad_provider.embed(["first", "second"], kind="document"))
@@ -156,12 +159,14 @@ def test_semantic_diagnostics_distinguish_configuration_and_fallback(monkeypatch
 
 
 def test_requirement_query_text_from_structured_spec():
-    query = requirement_query_text({
-        "name": "Backend experience",
-        "kind": "experience",
-        "terms": [{"label": "Python"}, "PostgreSQL"],
-        "min_years": 3,
-    })
+    query = requirement_query_text(
+        {
+            "name": "Backend experience",
+            "kind": "experience",
+            "terms": [{"label": "Python"}, "PostgreSQL"],
+            "min_years": 3,
+        }
+    )
     assert "Python" in query and "PostgreSQL" in query and "3" in query
 
 
@@ -170,15 +175,11 @@ def test_semantic_retrieval_and_merge_prefer_dual_source_chunks():
         {"chunk_id": "c1", "text": "Python", "page_number": 1, "char_start": 0, "char_end": 6},
         {"chunk_id": "c2", "text": "Cooking", "page_number": 1, "char_start": 7, "char_end": 14},
     ]
-    semantic = retrieve_semantic_candidates(
-        [1.0, 0.0], chunks, [[1.0, 0.0], [0.0, 1.0]], min_similarity=0.5)
+    semantic = retrieve_semantic_candidates([1.0, 0.0], chunks, [[1.0, 0.0], [0.0, 1.0]], min_similarity=0.5)
     assert [chunk["chunk_id"] for chunk in semantic] == ["c1"]
-    merged = merge_candidate_chunks(
-        [{"chunk_id": "c1", "retrieval_source": "LEXICAL"}], semantic, limit=2)
+    merged = merge_candidate_chunks([{"chunk_id": "c1", "retrieval_source": "LEXICAL"}], semantic, limit=2)
     assert merged[0]["retrieval_source"] == "LEXICAL+SEMANTIC"
     assert merged[0]["semantic_similarity"] == 1.0
-
-
 
 
 class _FakeDb:
@@ -203,26 +204,35 @@ def test_worker_semantic_fallback_uses_in_memory_when_pgvector_fails(monkeypatch
     monkeypatch.setattr(settings, "SEMANTIC_RETRIEVAL_ENABLED", True)
     monkeypatch.setattr(settings, "SEMANTIC_MIN_SIMILARITY", 0.1)
     monkeypatch.setattr(settings, "SEMANTIC_TOP_K", 5)
-    monkeypatch.setattr(
-        processor_module, "get_embedding_provider",
-        lambda: HashEmbeddingProvider(dimension=32))
+    monkeypatch.setattr(processor_module, "get_embedding_provider", lambda: HashEmbeddingProvider(dimension=32))
     worker = ProcessingWorker.__new__(ProcessingWorker)
     loop = asyncio.new_event_loop()
     try:
         result = worker._semantic_fallback_chunks(
-            _FakeDb(), loop,
-            application_id="app-1", document_id="doc-1",
+            _FakeDb(),
+            loop,
+            application_id="app-1",
+            document_id="doc-1",
             deterministic_result={
                 "chunks": [
-                    {"chunk_id": "c1", "text": "Python SQL backend APIs",
-                     "page_number": 1, "char_start": 0, "char_end": 25},
-                    {"chunk_id": "c2", "text": "Cooking gardening travel",
-                     "page_number": 1, "char_start": 26, "char_end": 50},
+                    {
+                        "chunk_id": "c1",
+                        "text": "Python SQL backend APIs",
+                        "page_number": 1,
+                        "char_start": 0,
+                        "char_end": 25,
+                    },
+                    {
+                        "chunk_id": "c2",
+                        "text": "Cooking gardening travel",
+                        "page_number": 1,
+                        "char_start": 26,
+                        "char_end": 50,
+                    },
                 ],
                 "fallback_chunks": {"crit-1": []},
                 "requirement_specs": {
-                    "crit-1": {"name": "Backend", "kind": "skill",
-                               "terms": [{"label": "Python"}, {"label": "SQL"}]},
+                    "crit-1": {"name": "Backend", "kind": "skill", "terms": [{"label": "Python"}, {"label": "SQL"}]},
                 },
             },
             unresolved_criteria=[{"criterion_id": "crit-1"}],
@@ -263,25 +273,24 @@ class _FakeEmbeddingCacheDb:
         sql = str(statement)
         if "embedding::text AS embedding_text" in sql:
             hashes = set(params["chunk_hashes"])
-            return _CacheResult([
-                {"chunk_id": chunk_id, "chunk_text_sha256": chunk_hash,
-                 "embedding_text": vector_literal(vector)}
-                for (chunk_id, chunk_hash), vector in self.store.items()
-                if chunk_hash in hashes
-            ])
+            return _CacheResult(
+                [
+                    {"chunk_id": chunk_id, "chunk_text_sha256": chunk_hash, "embedding_text": vector_literal(vector)}
+                    for (chunk_id, chunk_hash), vector in self.store.items()
+                    if chunk_hash in hashes
+                ]
+            )
         if "INSERT INTO app_private.cv_chunk_embeddings" in sql:
-            self.store[(params["chunk_id"], params["chunk_hash"])] = parse_vector_literal(
-                params["embedding"])
+            self.store[(params["chunk_id"], params["chunk_hash"])] = parse_vector_literal(params["embedding"])
             return _CacheResult([])
         if "1 - (embedding <=>" in sql:
             query_vector = parse_vector_literal(params["query_vector"])
             rows = [
-                {"chunk_id": chunk_id,
-                 "similarity": sum(a * b for a, b in zip(query_vector, vector))}
+                {"chunk_id": chunk_id, "similarity": sum(a * b for a, b in zip(query_vector, vector))}
                 for (chunk_id, _), vector in self.store.items()
             ]
             rows.sort(key=lambda row: -row["similarity"])
-            return _CacheResult(rows[:params["top_k"]])
+            return _CacheResult(rows[: params["top_k"]])
         raise AssertionError(f"Unexpected SQL in cache test: {sql}")
 
 
@@ -310,22 +319,22 @@ def test_worker_semantic_embedding_cache_avoids_repeat_document_calls(monkeypatc
     db = _FakeEmbeddingCacheDb()
     deterministic_result = {
         "chunks": [
-            {"chunk_id": "c1", "text": "Python SQL backend APIs",
-             "page_number": 1, "char_start": 0, "char_end": 25},
-            {"chunk_id": "c2", "text": "Cooking gardening travel",
-             "page_number": 1, "char_start": 26, "char_end": 50},
+            {"chunk_id": "c1", "text": "Python SQL backend APIs", "page_number": 1, "char_start": 0, "char_end": 25},
+            {"chunk_id": "c2", "text": "Cooking gardening travel", "page_number": 1, "char_start": 26, "char_end": 50},
         ],
         "fallback_chunks": {"crit-1": []},
         "requirement_specs": {
-            "crit-1": {"name": "Backend", "kind": "skill",
-                       "terms": [{"label": "Python"}, {"label": "SQL"}]},
+            "crit-1": {"name": "Backend", "kind": "skill", "terms": [{"label": "Python"}, {"label": "SQL"}]},
         },
     }
     loop = asyncio.new_event_loop()
     try:
         for _ in range(2):
             result = worker._semantic_fallback_chunks(
-                db, loop, application_id="app-1", document_id="doc-1",
+                db,
+                loop,
+                application_id="app-1",
+                document_id="doc-1",
                 deterministic_result=deterministic_result,
                 unresolved_criteria=[{"criterion_id": "crit-1"}],
             )
@@ -346,24 +355,24 @@ def _ltr_examples(group_count: int = 6, per_group: int = 8):
         for rank in range(per_group):
             score = (per_group - rank) / per_group
             label = 3 if rank < 2 else 2 if rank < 4 else 1 if rank < 6 else 0
-            examples.append({
-                "group_id": f"position-{group}",
-                "application_id": f"app-{group}-{rank}",
-                "label": label,
-                "features": {
-                    "matching_score": score,
-                    "evidence_coverage": score,
-                    "mandatory_match_ratio": score,
-                    "mandatory_verified_ratio": score,
-                    "nice_to_have_match_ratio": score,
-                    "llm_fallback_ratio": 0.0,
-                    "verified_evidence_count": float(per_group - rank),
-                    "strong_evidence_ratio": score,
-                },
-            })
+            examples.append(
+                {
+                    "group_id": f"position-{group}",
+                    "application_id": f"app-{group}-{rank}",
+                    "label": label,
+                    "features": {
+                        "matching_score": score,
+                        "evidence_coverage": score,
+                        "mandatory_match_ratio": score,
+                        "mandatory_verified_ratio": score,
+                        "nice_to_have_match_ratio": score,
+                        "llm_fallback_ratio": 0.0,
+                        "verified_evidence_count": float(per_group - rank),
+                        "strong_evidence_ratio": score,
+                    },
+                }
+            )
     return examples
-
-
 
 
 class _FakeMappingsResult:
@@ -388,8 +397,7 @@ class _FakeRegistryDb:
 def test_worker_ltr_registry_requires_approval_for_active(monkeypatch):
     from app.core.config import settings
 
-    artifact = train_ltr_model(
-        _ltr_examples(group_count=20), min_examples=30, min_groups=5, epochs=80)
+    artifact = train_ltr_model(_ltr_examples(group_count=20), min_examples=30, min_groups=5, epochs=80)
     monkeypatch.setattr(settings, "LTR_MODE", "ACTIVE")
     monkeypatch.setattr(settings, "LTR_MODEL_VERSION", artifact["model_version"])
     monkeypatch.setattr(settings, "LTR_MODEL_PATH", None)
@@ -397,11 +405,15 @@ def test_worker_ltr_registry_requires_approval_for_active(monkeypatch):
 
     draft = worker._load_ltr_model(_FakeRegistryDb({"artifact": artifact, "status": "DRAFT"}))
     assert draft is None
-    approved = worker._load_ltr_model(_FakeRegistryDb({
-        "artifact": artifact,
-        "status": "APPROVED",
-        "artifact_sha256": artifact_sha256(artifact),
-    }))
+    approved = worker._load_ltr_model(
+        _FakeRegistryDb(
+            {
+                "artifact": artifact,
+                "status": "APPROVED",
+                "artifact_sha256": artifact_sha256(artifact),
+            }
+        )
+    )
     assert approved is not None
     assert approved.model_version == artifact["model_version"]
 
@@ -409,8 +421,7 @@ def test_worker_ltr_registry_requires_approval_for_active(monkeypatch):
 def test_ltr_artifact_hash_is_stable_and_worker_rejects_tampered_registry_artifact(monkeypatch):
     from app.core.config import settings
 
-    artifact = train_ltr_model(
-        _ltr_examples(group_count=20), min_examples=30, min_groups=5, epochs=80)
+    artifact = train_ltr_model(_ltr_examples(group_count=20), min_examples=30, min_groups=5, epochs=80)
     reordered = dict(reversed(list(artifact.items())))
     assert artifact_sha256(artifact) == artifact_sha256(reordered)
     tampered = {**artifact, "weights": [0.0] * len(artifact["weights"])}
@@ -421,17 +432,25 @@ def test_ltr_artifact_hash_is_stable_and_worker_rejects_tampered_registry_artifa
     monkeypatch.setattr(settings, "LTR_MODEL_PATH", None)
     worker = ProcessingWorker.__new__(ProcessingWorker)
     for missing_hash in (None, "", "   "):
-        loaded = worker._load_ltr_model(_FakeRegistryDb({
-            "artifact": artifact,
-            "status": "APPROVED",
-            "artifact_sha256": missing_hash,
-        }))
+        loaded = worker._load_ltr_model(
+            _FakeRegistryDb(
+                {
+                    "artifact": artifact,
+                    "status": "APPROVED",
+                    "artifact_sha256": missing_hash,
+                }
+            )
+        )
         assert loaded is None
-    loaded = worker._load_ltr_model(_FakeRegistryDb({
-        "artifact": artifact,
-        "status": "APPROVED",
-        "artifact_sha256": "0" * 64,
-    }))
+    loaded = worker._load_ltr_model(
+        _FakeRegistryDb(
+            {
+                "artifact": artifact,
+                "status": "APPROVED",
+                "artifact_sha256": "0" * 64,
+            }
+        )
+    )
     assert loaded is None
 
 
@@ -440,8 +459,7 @@ def test_worker_ltr_file_artifact_is_blocked_for_active_in_production(monkeypatc
 
     from app.core.config import settings
 
-    artifact = train_ltr_model(
-        _ltr_examples(group_count=20), min_examples=30, min_groups=5, epochs=80)
+    artifact = train_ltr_model(_ltr_examples(group_count=20), min_examples=30, min_groups=5, epochs=80)
     artifact_path = tmp_path / "ltr.json"
     artifact_path.write_text(json.dumps(artifact), encoding="utf-8")
     monkeypatch.setattr(settings, "LTR_MODE", "ACTIVE")
@@ -482,15 +500,17 @@ class _FakeAdminDb:
         if "FOR UPDATE" in sql:
             return _FakeAdminResult(self.row)
         if sql.strip().startswith("SELECT model_version, status, artifact_sha256"):
-            return _FakeAdminResult({
-                "model_version": self.row["model_version"],
-                "status": "APPROVED",
-                "artifact_sha256": artifact_sha256(self.row["artifact"]),
-                "reviewed_by": "admin-1",
-                "reviewed_at": "2026-11-07T00:00:00Z",
-                "review_reason": "Đạt gate holdout",
-                "approved_at": "2026-11-07T00:00:00Z",
-            })
+            return _FakeAdminResult(
+                {
+                    "model_version": self.row["model_version"],
+                    "status": "APPROVED",
+                    "artifact_sha256": artifact_sha256(self.row["artifact"]),
+                    "reviewed_by": "admin-1",
+                    "reviewed_at": "2026-11-07T00:00:00Z",
+                    "review_reason": "Đạt gate holdout",
+                    "approved_at": "2026-11-07T00:00:00Z",
+                }
+            )
         return _FakeAdminResult()
 
     def commit(self):
@@ -506,8 +526,7 @@ class _FakeAdminDb:
 def test_admin_ltr_review_records_approval_and_rejects_non_draft(monkeypatch):
     import app.api.admin as admin_module
 
-    artifact = train_ltr_model(
-        _ltr_examples(group_count=20), min_examples=30, min_groups=5, epochs=80)
+    artifact = train_ltr_model(_ltr_examples(group_count=20), min_examples=30, min_groups=5, epochs=80)
     row = {
         "model_version": artifact["model_version"],
         "artifact": artifact,
@@ -521,7 +540,8 @@ def test_admin_ltr_review_records_approval_and_rejects_non_draft(monkeypatch):
     monkeypatch.setattr(admin_module, "_lock_active_admin", lambda db, user_id: None)
 
     result = admin_module._review_ltr_model(
-        artifact["model_version"], "APPROVED", "Đạt gate holdout", {"user_id": "admin-1"})
+        artifact["model_version"], "APPROVED", "Đạt gate holdout", {"user_id": "admin-1"}
+    )
     assert result["status"] == "APPROVED"
     assert fake_db.committed is True
     assert any("ltr_model_review_events" in sql for sql in fake_db.sql)
@@ -529,8 +549,7 @@ def test_admin_ltr_review_records_approval_and_rejects_non_draft(monkeypatch):
 
     row["status"] = "APPROVED"
     with pytest.raises(admin_module.HTTPException) as exc_info:
-        admin_module._review_ltr_model(
-            artifact["model_version"], "REJECTED", "Thử reject", {"user_id": "admin-1"})
+        admin_module._review_ltr_model(artifact["model_version"], "REJECTED", "Thử reject", {"user_id": "admin-1"})
     assert exc_info.value.status_code == 409
 
 
@@ -561,12 +580,9 @@ def test_ltr_features_from_criterion_aggregates():
     features = extract_ranking_features(
         {"matching_score": 80, "evidence_coverage": 0.75, "matching_status": "MEETS_MANDATORY"},
         [
-            {"outcome": "MATCH", "decision_source": "RULE",
-             "evidence_strength": 0.9, "category": "MUST_HAVE"},
-            {"outcome": "NO_MATCH", "decision_source": "LLM",
-             "evidence_strength": 0.0, "category": "MUST_HAVE"},
-            {"outcome": "MATCH", "decision_source": "RULE",
-             "evidence_strength": 0.3, "category": "NICE_TO_HAVE"},
+            {"outcome": "MATCH", "decision_source": "RULE", "evidence_strength": 0.9, "category": "MUST_HAVE"},
+            {"outcome": "NO_MATCH", "decision_source": "LLM", "evidence_strength": 0.0, "category": "MUST_HAVE"},
+            {"outcome": "MATCH", "decision_source": "RULE", "evidence_strength": 0.3, "category": "NICE_TO_HAVE"},
         ],
     )
     assert features["matching_score"] == pytest.approx(0.8)
@@ -583,15 +599,22 @@ def test_ltr_shadow_does_not_change_ranking_and_active_stays_inside_gate():
     engine = MatchingEngine()
     criteria = []
     applications = [
-        {"application_id": "b", "latest_assessment": {
-            "matching_status": "MEETS_MANDATORY", "matching_score": 80,
-            "evidence_coverage": 0.9}},
-        {"application_id": "a", "latest_assessment": {
-            "matching_status": "MEETS_MANDATORY", "matching_score": 85,
-            "evidence_coverage": 0.9}},
-        {"application_id": "blocked", "latest_assessment": {
-            "matching_status": "POSSIBLE_MISMATCH", "matching_score": 99,
-            "evidence_coverage": 1.0}},
+        {
+            "application_id": "b",
+            "latest_assessment": {"matching_status": "MEETS_MANDATORY", "matching_score": 80, "evidence_coverage": 0.9},
+        },
+        {
+            "application_id": "a",
+            "latest_assessment": {"matching_status": "MEETS_MANDATORY", "matching_score": 85, "evidence_coverage": 0.9},
+        },
+        {
+            "application_id": "blocked",
+            "latest_assessment": {
+                "matching_status": "POSSIBLE_MISMATCH",
+                "matching_score": 99,
+                "evidence_coverage": 1.0,
+            },
+        },
     ]
     scores = {"a": 0.1, "b": 0.9, "blocked": 1.0}
     shadow = engine.rank_applications(applications, criteria, ltr_scores=scores, ltr_mode="SHADOW")

@@ -4,6 +4,7 @@ Requires TEST_DATABASE_URL, HRA_TEST_PUBLIC_BROWSER=1, frontend/node_modules,
 and a Playwright-compatible Chromium (HRA_E2E_CHROMIUM_EXECUTABLE if needed).
 HRA_TEST_CLAMD_PORT optionally enables a real local scanner as well.
 """
+
 import io
 import json
 import os
@@ -44,7 +45,7 @@ def _wait(url, process=None):
                 return
         except httpx.HTTPError:
             pass
-        time.sleep(.2)
+        time.sleep(0.2)
     raise RuntimeError(f"Test service did not start: {url}")
 
 
@@ -69,7 +70,9 @@ def test_public_browser_submission_reaches_worker_and_hr(client, portal, monkeyp
     frontend = root / "frontend"
     # A separate Next build directory prevents collisions with a developer's server.
     next_root = tmp_path / "frontend"
-    shutil.copytree(frontend, next_root, ignore=shutil.ignore_patterns("node_modules", ".next", ".env*", "tsconfig.tsbuildinfo"))
+    shutil.copytree(
+        frontend, next_root, ignore=shutil.ignore_patterns("node_modules", ".next", ".env*", "tsconfig.tsbuildinfo")
+    )
     (next_root / "node_modules").symlink_to(frontend / "node_modules", target_is_directory=True)
     fixture = {}
     for key in ("first_cv", "second_cv"):
@@ -92,34 +95,81 @@ def test_public_browser_submission_reaches_worker_and_hr(client, portal, monkeyp
         _wait(f"http://127.0.0.1:{api_port}/health")
         env = {**os.environ, "API_INTERNAL_URL": f"http://127.0.0.1:{api_port}", "NEXT_TELEMETRY_DISABLED": "1"}
         with (tmp_path / "next.log").open("w+") as log:
-            process = subprocess.Popen(["node", str(frontend / "node_modules/next/dist/bin/next"), "dev",
-                                        "--hostname", "127.0.0.1", "--port", str(next_port)],
-                                       cwd=next_root, env=env, stdout=log, stderr=subprocess.STDOUT)
+            process = subprocess.Popen(
+                [
+                    "node",
+                    str(frontend / "node_modules/next/dist/bin/next"),
+                    "dev",
+                    "--hostname",
+                    "127.0.0.1",
+                    "--port",
+                    str(next_port),
+                ],
+                cwd=next_root,
+                env=env,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+            )
             _wait(f"http://127.0.0.1:{next_port}/apply", process)
-            result = subprocess.run(["node", str(frontend / "tests/public-apply.e2e.cjs")], cwd=frontend,
-                                    env={**env, "HRA_E2E_BASE_URL": f"http://127.0.0.1:{next_port}",
-                                         "HRA_E2E_FIXTURE": str(fixture_path)},
-                                    capture_output=True, text=True, timeout=120)
+            result = subprocess.run(
+                ["node", str(frontend / "tests/public-apply.e2e.cjs")],
+                cwd=frontend,
+                env={**env, "HRA_E2E_BASE_URL": f"http://127.0.0.1:{next_port}", "HRA_E2E_FIXTURE": str(fixture_path)},
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
             assert result.returncode == 0, result.stdout + result.stderr
 
         with engine.connect() as conn:
-            assert conn.execute(text("SELECT COUNT(*) FROM app_private.applications WHERE source_code = 'PORTAL'")).scalar_one() == 2
-            assert conn.execute(text("SELECT COUNT(*) FROM app_private.application_data_consents WHERE purpose = 'THIS_POSITION'")).scalar_one() == 2
-            assert conn.execute(text("SELECT COUNT(*) FROM app_private.application_data_consents WHERE purpose = 'TALENT_POOL' AND notice_version = 'v4'")).scalar_one() == 2
-            assert conn.execute(text("SELECT COUNT(*) FROM app_private.application_data_consents WHERE purpose = 'TALENT_POOL' AND withdrawn_at IS NOT NULL")).scalar_one() == 1
+            assert (
+                conn.execute(
+                    text("SELECT COUNT(*) FROM app_private.applications WHERE source_code = 'PORTAL'")
+                ).scalar_one()
+                == 2
+            )
+            assert (
+                conn.execute(
+                    text("SELECT COUNT(*) FROM app_private.application_data_consents WHERE purpose = 'THIS_POSITION'")
+                ).scalar_one()
+                == 2
+            )
+            assert (
+                conn.execute(
+                    text(
+                        "SELECT COUNT(*) FROM app_private.application_data_consents WHERE purpose = 'TALENT_POOL' AND notice_version = 'v4'"
+                    )
+                ).scalar_one()
+                == 2
+            )
+            assert (
+                conn.execute(
+                    text(
+                        "SELECT COUNT(*) FROM app_private.application_data_consents WHERE purpose = 'TALENT_POOL' AND withdrawn_at IS NOT NULL"
+                    )
+                ).scalar_one()
+                == 1
+            )
         worker._process_pending_operations()
         # The second submission arrived while the first was queued. Verify HR
         # can reprocess that parked CV after the first job finishes.
         with engine.connect() as conn:
-            parked = conn.execute(text("""SELECT a.application_id FROM app_private.applications a
+            parked = conn.execute(
+                text("""SELECT a.application_id FROM app_private.applications a
                 JOIN app_private.application_documents d USING (application_id)
-                WHERE a.source_code = 'PORTAL' AND d.file_processing_status = 'NEEDS_HR_REVIEW'""")).scalar_one()
+                WHERE a.source_code = 'PORTAL' AND d.file_processing_status = 'NEEDS_HR_REVIEW'""")
+            ).scalar_one()
         assert client.post(f"/v1/applications/{parked}/reprocess", headers=headers(portal["hr"])).status_code == 202
         worker._process_pending_operations()
         with engine.connect() as conn:
-            assert conn.execute(text("""SELECT COUNT(*) FROM app_private.assessment_runs r
+            assert (
+                conn.execute(
+                    text("""SELECT COUNT(*) FROM app_private.assessment_runs r
                 JOIN app_private.applications a USING (application_id)
-                WHERE a.source_code = 'PORTAL' AND r.status = 'COMPLETED'""")).scalar_one() == 2
+                WHERE a.source_code = 'PORTAL' AND r.status = 'COMPLETED'""")
+                ).scalar_one()
+                == 2
+            )
         listed = client.get("/v1/applications", headers=headers(portal["hr"]), params={"position_id": portal["pos"]})
         assert listed.status_code == 200
         assert len([a for a in listed.json() if a["source_code"] == "PORTAL"]) == 2

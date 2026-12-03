@@ -1,12 +1,12 @@
 """PII masking gaps, hidden PDF text and resource limits found in the OCR security review."""
+
 import asyncio
 
 import pytest
 from fpdf import FPDF
 
 from app.core.exceptions import FileValidationError
-from app.services.intake.document_processor import (DocumentQualityError, document_processor,
-                                             document_quality_summary)
+from app.services.intake.document_processor import DocumentQualityError, document_processor, document_quality_summary
 from app.services.ai.mock_ai import _keywords
 from app.services.intake.redaction import REDACTED, redact_text
 
@@ -14,10 +14,10 @@ MASKED = [
     "SĐT: 0901 234 567",
     "Liên hệ 0901 234 567 nhé",
     "+84 (0) 901 234 567",
-    "O9O1 234 567",               # OCR read 0 as O
+    "O9O1 234 567",  # OCR read 0 as O
     "09O1234567",
-    "Zalo O9l2 345 678",          # 1 read as l
-    "an.nguyen @ gmail . com",    # email split by OCR
+    "Zalo O9l2 345 678",  # 1 read as l
+    "an.nguyen @ gmail . com",  # email split by OCR
     "an.nguyen(at)gmail(dot)com",
     "an.nguyen [at] gmail.com",
     "Sinh 01/01/1998 tại Hà Nội",
@@ -75,9 +75,14 @@ def _pdf(mode: str = "none", pages: int = 1) -> bytes:
     pdf.set_font("helvetica", size=12)
     for index in range(pages):
         pdf.add_page()
-        pdf.multi_cell(0, 8, f"Junior Accountant at ABC Company, page {index + 1}.\n"
-                             "Skills: Excel, bookkeeping, invoicing, reconciliation, payroll.",
-                       new_x="LMARGIN", new_y="NEXT")
+        pdf.multi_cell(
+            0,
+            8,
+            f"Junior Accountant at ABC Company, page {index + 1}.\n"
+            "Skills: Excel, bookkeeping, invoicing, reconciliation, payroll.",
+            new_x="LMARGIN",
+            new_y="NEXT",
+        )
     if mode == "invisible":
         pdf.text_mode = 3
         pdf.multi_cell(0, 8, SECRET, new_x="LMARGIN", new_y="NEXT")
@@ -117,6 +122,7 @@ def test_ordinary_pdf_has_no_hidden_text_report():
 
 def test_pdf_page_limit_sends_long_documents_to_hr(monkeypatch):
     from app.core.config import settings
+
     monkeypatch.setattr(settings, "MAX_DOCUMENT_PAGES", 3)
     with pytest.raises(DocumentQualityError) as error:
         _process(_pdf("none", pages=4))
@@ -127,11 +133,14 @@ def test_pdf_page_limit_sends_long_documents_to_hr(monkeypatch):
 def test_docx_expanding_past_the_limit_is_rejected():
     import io
     import zipfile
+
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("[Content_Types].xml", "<Types/>")
         archive.writestr("word/document.xml", "a" * 101_000_000)  # compresses to ~100 KB
     with pytest.raises(FileValidationError):
-        asyncio.run(document_processor.validate_file(
-            buffer.getvalue(), "cv.docx",
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"))
+        asyncio.run(
+            document_processor.validate_file(
+                buffer.getvalue(), "cv.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            )
+        )

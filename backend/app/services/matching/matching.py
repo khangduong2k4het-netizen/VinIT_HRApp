@@ -15,7 +15,7 @@ class MatchingEngine:
         CriterionRating.STRONG_MATCH: settings.STRONG_MATCH_SCORE,
         CriterionRating.MATCH: settings.MATCH_SCORE,
         CriterionRating.NO_MATCH: settings.NO_MATCH_SCORE,
-        CriterionRating.UNCLEAR: None  # Does not count towards score or coverage
+        CriterionRating.UNCLEAR: None,  # Does not count towards score or coverage
     }
     POLICY_VERSION = settings.MATCHING_POLICY_VERSION
     MIN_EVIDENCE_STRENGTH = 0.35
@@ -43,19 +43,21 @@ class MatchingEngine:
             if outcome not in valid_outcomes:
                 outcome = CriterionRating.UNCLEAR.value
             evidence = finding.get("evidence") if isinstance(finding.get("evidence"), dict) else {}
-            canonical.append({
-                **finding,
-                "criterion_id": criterion_id,
-                "outcome": outcome,
-                "reasoning": str(finding.get("reasoning") or ""),
-                "evidence": {
-                    **evidence,
-                    "verbatim_quote": str(evidence.get("verbatim_quote") or ""),
-                    "page_number": evidence.get("page_number"),
-                    "chunk_id": evidence.get("chunk_id") or evidence.get("evidence_chunk_id"),
-                },
-                "requires_verification": bool(finding.get("requires_verification")),
-            })
+            canonical.append(
+                {
+                    **finding,
+                    "criterion_id": criterion_id,
+                    "outcome": outcome,
+                    "reasoning": str(finding.get("reasoning") or ""),
+                    "evidence": {
+                        **evidence,
+                        "verbatim_quote": str(evidence.get("verbatim_quote") or ""),
+                        "page_number": evidence.get("page_number"),
+                        "chunk_id": evidence.get("chunk_id") or evidence.get("evidence_chunk_id"),
+                    },
+                    "requires_verification": bool(finding.get("requires_verification")),
+                }
+            )
         return canonical
 
     @classmethod
@@ -87,11 +89,15 @@ class MatchingEngine:
         group_weights: Optional[Dict[str, float]] = None,
     ) -> float:
         """Calculate effective weight for a criterion: group_total_weight * relative_weight_in_group"""
-        group_weight = (group_weights.get(criterion["category"], 0.0) if group_weights is not None else (
-            settings.MANDATORY_CRITERIA_WEIGHT_DEFAULT
-            if criterion["category"] == CriteriaCategory.MUST_HAVE.value
-            else settings.NICE_TO_HAVE_WEIGHT_DEFAULT
-        ))
+        group_weight = (
+            group_weights.get(criterion["category"], 0.0)
+            if group_weights is not None
+            else (
+                settings.MANDATORY_CRITERIA_WEIGHT_DEFAULT
+                if criterion["category"] == CriteriaCategory.MUST_HAVE.value
+                else settings.NICE_TO_HAVE_WEIGHT_DEFAULT
+            )
+        )
         # Sum of weight_in_group in this category
         group_total = sum(float(c["weight_in_group"]) for c in all_criteria if c["category"] == criterion["category"])
         if group_total == 0:
@@ -159,17 +165,25 @@ class MatchingEngine:
                         point_value = 0.0
                     weighted_score_sum += (point_value / 100) * effective_weight
                     total_scored_weight += effective_weight
-                    if outcome == CriterionRating.NO_MATCH.value and crit["category"] == CriteriaCategory.MUST_HAVE.value:
+                    if (
+                        outcome == CriterionRating.NO_MATCH.value
+                        and crit["category"] == CriteriaCategory.MUST_HAVE.value
+                    ):
                         has_mandatory_mismatch = True
             elif crit["category"] == CriteriaCategory.MUST_HAVE.value:
                 needs_verification = True
 
-            aug_finding = {**finding, "criterion_id": crit_id, "outcome": outcome,
-                           "confidence": confidence, "confidence_band": confidence_band,
-                           "evidence_strength": evidence_strength,
-                           "score": point_value if is_scored else None,
-                           "requires_verification": bool(finding.get("requires_verification")) or not is_scored,
-                           "effective_weight": effective_weight}
+            aug_finding = {
+                **finding,
+                "criterion_id": crit_id,
+                "outcome": outcome,
+                "confidence": confidence,
+                "confidence_band": confidence_band,
+                "evidence_strength": evidence_strength,
+                "score": point_value if is_scored else None,
+                "requires_verification": bool(finding.get("requires_verification")) or not is_scored,
+                "effective_weight": effective_weight,
+            }
             augmented_findings.append(aug_finding)
 
         # Calculate final scores. UNCLEAR means "not enough evidence to
@@ -185,8 +199,11 @@ class MatchingEngine:
 
         # The DB stores two decimal places. Round down conservatively before
         # applying the threshold so 69.9% cannot be stored as 70% and ranked.
-        evidence_coverage = (min(1.0, math.floor((total_scored_weight / total_applicable_weight + 1e-12) * 100) / 100)
-                             if total_applicable_weight > 0 else 0)
+        evidence_coverage = (
+            min(1.0, math.floor((total_scored_weight / total_applicable_weight + 1e-12) * 100) / 100)
+            if total_applicable_weight > 0
+            else 0
+        )
 
         # Check coverage threshold
         if evidence_coverage < settings.MIN_EVIDENCE_COVERAGE:
@@ -314,12 +331,7 @@ class MatchingEngine:
         eligibility gate) in ACTIVE mode.  SHADOW records scores without
         changing the published order.
         """
-        status_order = {
-            "MEETS_MANDATORY": 0,
-            "NEEDS_HR_VERIFICATION": 1,
-            "POSSIBLE_MISMATCH": 2,
-            "NOT_ASSESSED": 3
-        }
+        status_order = {"MEETS_MANDATORY": 0, "NEEDS_HR_VERIFICATION": 1, "POSSIBLE_MISMATCH": 2, "NOT_ASSESSED": 3}
         mode = (ltr_mode or "OFF").upper()
         scores = ltr_scores or {}
 
@@ -360,28 +372,27 @@ class MatchingEngine:
             coverage = assess.get("evidence_coverage") or 0
             status = assess.get("matching_status", "NOT_ASSESSED")
 
-            rank_num = current_rank if (
-                coverage >= settings.MIN_EVIDENCE_COVERAGE
-                and status != "NOT_ASSESSED"
-            ) else None
+            rank_num = (
+                current_rank if (coverage >= settings.MIN_EVIDENCE_COVERAGE and status != "NOT_ASSESSED") else None
+            )
 
-            result.append({
-                **item,
-                "rank_number": rank_num,
-                "ltr_score": scores.get(application_id(item)),
-                "has_mismatch": status == "POSSIBLE_MISMATCH",
-                "needs_verification": status == "NEEDS_HR_VERIFICATION" or coverage < settings.MIN_EVIDENCE_COVERAGE
-            })
+            result.append(
+                {
+                    **item,
+                    "rank_number": rank_num,
+                    "ltr_score": scores.get(application_id(item)),
+                    "has_mismatch": status == "POSSIBLE_MISMATCH",
+                    "needs_verification": status == "NEEDS_HR_VERIFICATION"
+                    or coverage < settings.MIN_EVIDENCE_COVERAGE,
+                }
+            )
 
             if rank_num is not None:
                 current_rank += 1
 
         return result
 
-    def detect_duplicates(
-        self,
-        applications: List[Dict[str, Any]]
-    ) -> List[Tuple[str, str, float, str]]:
+    def detect_duplicates(self, applications: List[Dict[str, Any]]) -> List[Tuple[str, str, float, str]]:
         """
         Detect potential duplicate applications within same position.
         Returns list of (app_id_1, app_id_2, confidence, signal_type)
@@ -401,22 +412,12 @@ class MatchingEngine:
 
                 # Exact email match
                 if email1 and email1 == email2:
-                    duplicates.append((
-                        app1["application_id"],
-                        app2["application_id"],
-                        0.98,
-                        "EMAIL_MATCH"
-                    ))
+                    duplicates.append((app1["application_id"], app2["application_id"], 0.98, "EMAIL_MATCH"))
                     continue
 
                 # Exact phone match
                 if phone1 and phone1 == phone2:
-                    duplicates.append((
-                        app1["application_id"],
-                        app2["application_id"],
-                        0.95,
-                        "PHONE_MATCH"
-                    ))
+                    duplicates.append((app1["application_id"], app2["application_id"], 0.95, "PHONE_MATCH"))
                     continue
 
                 # Fuzzy name match + content similarity would go here in production

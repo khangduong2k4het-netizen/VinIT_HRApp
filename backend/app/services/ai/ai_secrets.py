@@ -5,6 +5,7 @@ are encrypted with a server-held Fernet key before storage and are never
 returned by the API, written to audit metadata, or copied into an operation
 snapshot. Only a boolean and a short display hint leave the backend.
 """
+
 from cryptography.fernet import Fernet, InvalidToken
 
 from app.core.config import settings
@@ -21,15 +22,11 @@ class AISecretConfigurationError(AISecretError):
 def _fernet() -> Fernet:
     key = (settings.AI_CONFIG_ENCRYPTION_KEY or "").strip()
     if not key:
-        raise AISecretConfigurationError(
-            "Server chưa cấu hình AI_CONFIG_ENCRYPTION_KEY để lưu API key."
-        )
+        raise AISecretConfigurationError("Server chưa cấu hình AI_CONFIG_ENCRYPTION_KEY để lưu API key.")
     try:
         return Fernet(key.encode("ascii"))
     except (ValueError, UnicodeEncodeError):
-        raise AISecretConfigurationError(
-            "AI_CONFIG_ENCRYPTION_KEY không phải là khóa Fernet hợp lệ."
-        ) from None
+        raise AISecretConfigurationError("AI_CONFIG_ENCRYPTION_KEY không phải là khóa Fernet hợp lệ.") from None
 
 
 def encryption_ready() -> bool:
@@ -47,9 +44,7 @@ def normalize_api_key(value: str) -> str:
         or not normalized.isascii()
         or any(character.isspace() or ord(character) < 32 or ord(character) == 127 for character in normalized)
     ):
-        raise AISecretError(
-            "API key không hợp lệ; nhập khóa ASCII không chứa khoảng trắng, dài 8–500 ký tự."
-        )
+        raise AISecretError("API key không hợp lệ; nhập khóa ASCII không chứa khoảng trắng, dài 8–500 ký tự.")
     return normalized
 
 

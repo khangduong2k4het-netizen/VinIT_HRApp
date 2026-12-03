@@ -12,6 +12,7 @@ re-runs cross-position detection for the affected applications.
 Dry run by default (rolled back); --apply writes.
 Usage (from backend/): python scripts/repair_short_phones.py [--apply]
 """
+
 from __future__ import annotations
 
 import argparse
@@ -28,18 +29,24 @@ _SHORT = "phone IS NOT NULL AND length(regexp_replace(phone, '\\D', '', 'g')) < 
 
 
 def repair(db) -> dict:
-    affected = [str(r[0]) for r in db.execute(text(
-        f"SELECT application_id FROM app_private.application_identities WHERE {_SHORT}"))]
+    affected = [
+        str(r[0])
+        for r in db.execute(text(f"SELECT application_id FROM app_private.application_identities WHERE {_SHORT}"))
+    ]
     if not affected:
         return {"phones_cleared": 0, "warnings_dismissed": 0, "applications": []}
-    dismissed = db.execute(text("""
+    dismissed = db.execute(
+        text("""
         UPDATE app_private.duplicate_signals SET review_status = 'DISMISSED',
                detector_version = 'phone-year-range-repair', reviewed_at = NOW()
         WHERE signal_type = 'PHONE_MATCH' AND review_status = 'PENDING'
           AND (application_id_1 = ANY(CAST(:ids AS uuid[])) OR application_id_2 = ANY(CAST(:ids AS uuid[])))
-    """), {"ids": affected}).rowcount
-    cleared = db.execute(text(
-        f"UPDATE app_private.application_identities SET phone = NULL, updated_at = NOW() WHERE {_SHORT}")).rowcount
+    """),
+        {"ids": affected},
+    ).rowcount
+    cleared = db.execute(
+        text(f"UPDATE app_private.application_identities SET phone = NULL, updated_at = NOW() WHERE {_SHORT}")
+    ).rowcount
     for application_id in affected:
         refresh_application(db, application_id)
     return {"phones_cleared": cleared, "warnings_dismissed": dismissed, "applications": affected}
@@ -51,6 +58,7 @@ def main() -> int:
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     from app.db.database import SessionLocal
+
     db = SessionLocal()
     try:
         result = repair(db)
@@ -63,8 +71,10 @@ def main() -> int:
         raise
     finally:
         db.close()
-    print(f"{'ĐÃ GHI' if args.apply else 'CHẠY THỬ (không ghi)'}: xóa {result['phones_cleared']} số điện thoại sai, "
-          f"đóng {result['warnings_dismissed']} cảnh báo trùng đang chờ, quét lại {len(result['applications'])} hồ sơ")
+    print(
+        f"{'ĐÃ GHI' if args.apply else 'CHẠY THỬ (không ghi)'}: xóa {result['phones_cleared']} số điện thoại sai, "
+        f"đóng {result['warnings_dismissed']} cảnh báo trùng đang chờ, quét lại {len(result['applications'])} hồ sơ"
+    )
     if not args.apply:
         print("Thêm --apply để ghi.")
     return 0

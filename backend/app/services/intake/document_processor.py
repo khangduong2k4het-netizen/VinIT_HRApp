@@ -125,10 +125,7 @@ def sharpness_score(gray: Image.Image) -> float:
     pixels = np.asarray(_resize_short_side(gray, _SHARPNESS_SHORT_SIDE), dtype=np.float64)
     if pixels.shape[0] < 3 or pixels.shape[1] < 3:
         return 0.0
-    laplacian = (
-        pixels[:-2, 1:-1] + pixels[2:, 1:-1] + pixels[1:-1, :-2] + pixels[1:-1, 2:]
-        - 4.0 * pixels[1:-1, 1:-1]
-    )
+    laplacian = pixels[:-2, 1:-1] + pixels[2:, 1:-1] + pixels[1:-1, :-2] + pixels[1:-1, 2:] - 4.0 * pixels[1:-1, 1:-1]
     return round(float(laplacian.var()), 2)
 
 
@@ -207,9 +204,9 @@ def _ocr(image: Image.Image) -> Tuple[str, dict]:
     return text.strip(), {"conf": list(data.get("conf", []))}
 
 
-_TINY_TEXT_PT = 1.5          # below this a glyph is unreadable to a person
-_WHITE = 0.97                # fill colour this close to white
-_MIN_HIDDEN_FRAGMENT = 3     # shorter pieces are spacing/kerning noise
+_TINY_TEXT_PT = 1.5  # below this a glyph is unreadable to a person
+_WHITE = 0.97  # fill colour this close to white
+_MIN_HIDDEN_FRAGMENT = 3  # shorter pieces are spacing/kerning noise
 
 
 def _is_white(args: list, op: bytes) -> bool:
@@ -383,10 +380,7 @@ class DocumentProcessor:
             text, stats = extract_visible_pdf_text(page)
             for key, value in stats.items():
                 hidden[key] += value
-            pages_text.append({
-                "page_number": page_num,
-                "content": text.strip()
-            })
+            pages_text.append({"page_number": page_num, "content": text.strip()})
         if any(hidden.values()):
             # Counts only, never the hidden words; stored with the processing run.
             pages_text[0]["pdf_hidden_text"] = hidden
@@ -415,11 +409,13 @@ class DocumentProcessor:
 
         for page_num, image in enumerate(images, start=1):
             text, confidence = _ocr(image)
-            pages_text.append({
-                "page_number": page_num,
-                "content": text,
-                "ocr_confidence": confidence,
-            })
+            pages_text.append(
+                {
+                    "page_number": page_num,
+                    "content": text,
+                    "ocr_confidence": confidence,
+                }
+            )
 
         full_text = "\n\n".join([f"--- Page {p['page_number']} ---\n{p['content']}" for p in pages_text])
         return full_text, pages_text
@@ -477,8 +473,14 @@ class DocumentProcessor:
         body_text = "\n".join(lines)
         pages_text = [{"page_number": 1, "content": body_text}]
 
-        stats = {"embedded_images": 0, "ocr_images": 0, "skipped_small": 0,
-                 "skipped_low_quality": 0, "skipped_unreadable": 0, "skipped_over_limit": 0}
+        stats = {
+            "embedded_images": 0,
+            "ocr_images": 0,
+            "skipped_small": 0,
+            "skipped_low_quality": 0,
+            "skipped_unreadable": 0,
+            "skipped_over_limit": 0,
+        }
         for blob in self._docx_embedded_images(doc):
             stats["embedded_images"] += 1
             if stats["ocr_images"] >= settings.OCR_DOCX_MAX_IMAGES:
@@ -502,8 +504,14 @@ class DocumentProcessor:
                 continue
             stats["ocr_images"] += 1
             quality["source"] = "DOCX_EMBEDDED_IMAGE"
-            pages_text.append({"page_number": len(pages_text) + 1, "content": text,
-                               "ocr_confidence": confidence, "image_quality": quality})
+            pages_text.append(
+                {
+                    "page_number": len(pages_text) + 1,
+                    "content": text,
+                    "ocr_confidence": confidence,
+                    "image_quality": quality,
+                }
+            )
 
         text_length = sum(len((page.get("content") or "").strip()) for page in pages_text)
         if text_length < 50 and stats["skipped_low_quality"]:
@@ -517,7 +525,9 @@ class DocumentProcessor:
         )
         return full_text, pages_text
 
-    async def process_document(self, file_content: bytes, filename: str, content_type: str) -> Tuple[str, list, DocumentType]:
+    async def process_document(
+        self, file_content: bytes, filename: str, content_type: str
+    ) -> Tuple[str, list, DocumentType]:
         """Process document: validate, detect type, extract text"""
         detected_mime = await self.validate_file(file_content, filename, content_type)
         doc_type = await self.detect_document_type(file_content, detected_mime or content_type)
@@ -545,10 +555,7 @@ class DocumentProcessor:
             )
 
         logger.info(
-            "Document processed successfully",
-            doc_type=doc_type.value,
-            text_length=text_length,
-            pages=len(pages)
+            "Document processed successfully", doc_type=doc_type.value, text_length=text_length, pages=len(pages)
         )
 
         return full_text, pages, doc_type
@@ -561,11 +568,17 @@ def document_quality_summary(pages: list) -> dict | None:
     hidden = next((page["pdf_hidden_text"] for page in pages if isinstance(page.get("pdf_hidden_text"), dict)), None)
     if not images and not docx_stats and not hidden:
         return None
-    summary: dict = {"images": [
-        {key: value for key, value in image.items()
-         if key in ("source", "width", "height", "estimated_dpi", "sharpness", "orientation_rotation", "deskew_degrees")}
-        for image in images
-    ]}
+    summary: dict = {
+        "images": [
+            {
+                key: value
+                for key, value in image.items()
+                if key
+                in ("source", "width", "height", "estimated_dpi", "sharpness", "orientation_rotation", "deskew_degrees")
+            }
+            for image in images
+        ]
+    }
     if docx_stats:
         summary["docx"] = dict(docx_stats)
     if hidden:

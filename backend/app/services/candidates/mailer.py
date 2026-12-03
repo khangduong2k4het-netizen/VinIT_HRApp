@@ -6,6 +6,7 @@ emails only carry position codes, dates, counts and one-time codes. The one
 exception is api/candidate_emails.py (F3.05), where HR reviews and sends a letter
 to the candidate themselves.
 """
+
 from __future__ import annotations
 
 import smtplib
@@ -29,8 +30,9 @@ def _check_header(value: str | None) -> str | None:
     return value
 
 
-def send_email(to_address: str, subject: str, body: str, *, from_address: str | None = None,
-               reply_to: str | None = None) -> None:
+def send_email(
+    to_address: str, subject: str, body: str, *, from_address: str | None = None, reply_to: str | None = None
+) -> None:
     if not email_enabled():
         raise MailError("EMAIL_NOT_CONFIGURED")
     message = EmailMessage()

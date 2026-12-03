@@ -1,4 +1,5 @@
 """Retention rules: the approved policy, due dates, notice window and the opaque id kept after a purge."""
+
 from __future__ import annotations
 
 import calendar
@@ -30,9 +31,7 @@ class RetentionError(Exception):
 
 def application_opaque_id(application_id: str) -> str:
     """Stable non-reversible identifier for post-purge evidence records."""
-    return hashlib.sha256(
-        f"vinuni-hra:application:{str(application_id).lower()}".encode("utf-8")
-    ).hexdigest()
+    return hashlib.sha256(f"vinuni-hra:application:{str(application_id).lower()}".encode("utf-8")).hexdigest()
 
 
 def add_months(value: datetime, months: int) -> datetime:
@@ -58,19 +57,27 @@ def approved_policy(db) -> dict | None:
     without an active Talent Pool consent. When it is None the policy predates
     00023 and ``months`` after closing applies to every application.
     """
-    row = db.execute(text("""
+    row = (
+        db.execute(
+            text("""
         SELECT policy_version, retention_months, retention_months_without_consent
         FROM app_private.retention_policy_versions
         WHERE status = 'APPROVED'
         ORDER BY created_at DESC, policy_version DESC
         LIMIT 1
-    """)).mappings().first()
+    """)
+        )
+        .mappings()
+        .first()
+    )
     if not row:
         return None
     base = row["retention_months_without_consent"]
-    return {"policy_version": row["policy_version"],
-            "months": int(row["retention_months"] or settings.RETENTION_MONTHS),
-            "base_months": int(base) if base is not None else None}
+    return {
+        "policy_version": row["policy_version"],
+        "months": int(row["retention_months"] or settings.RETENTION_MONTHS),
+        "base_months": int(base) if base is not None else None,
+    }
 
 
 def earliest_retention_months(policy: dict) -> int:

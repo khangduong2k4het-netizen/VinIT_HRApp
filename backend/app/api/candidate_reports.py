@@ -5,6 +5,7 @@ Admin (same rule as the ranking list). Hiring managers are not included.
 Every export is written to the audit log with format, columns and row count
 (never candidate data). Exports never contain email or phone numbers.
 """
+
 from __future__ import annotations
 
 import re
@@ -19,8 +20,16 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.core.permissions import check_position_access
 from app.core.security import get_current_user
 from app.db.database import SessionLocal
-from app.services.candidates.candidate_report import (COLUMNS, DEFAULT_COLUMNS, MAX_COMPARE, ReportError,
-                                           build_comparison, build_export, to_pdf, to_xlsx)
+from app.services.candidates.candidate_report import (
+    COLUMNS,
+    DEFAULT_COLUMNS,
+    MAX_COMPARE,
+    ReportError,
+    build_comparison,
+    build_export,
+    to_pdf,
+    to_xlsx,
+)
 from app.services import audit
 
 router = APIRouter()
@@ -47,9 +56,11 @@ def _raise(error: ReportError):
 
 
 @router.get("/positions/{position_id}/comparison")
-def compare_candidates(position_id: UUID,
-                       application_ids: list[UUID] = Query(..., min_length=2, max_length=MAX_COMPARE),
-                       current_user: dict = Depends(get_current_user)):
+def compare_candidates(
+    position_id: UUID,
+    application_ids: list[UUID] = Query(..., min_length=2, max_length=MAX_COMPARE),
+    current_user: dict = Depends(get_current_user),
+):
     check_position_access(position_id, current_user, required_roles=["HR_RECRUITER"])
     with SessionLocal() as db:
         try:
@@ -59,26 +70,47 @@ def compare_candidates(position_id: UUID,
 
 
 @router.post("/positions/{position_id}/export")
-def export_candidates(position_id: UUID, request: ExportRequest,
-                      current_user: dict = Depends(get_current_user)):
+def export_candidates(position_id: UUID, request: ExportRequest, current_user: dict = Depends(get_current_user)):
     check_position_access(position_id, current_user, required_roles=["HR_RECRUITER"])
     with SessionLocal() as db:
         try:
-            report = build_export(db, str(position_id),
-                                  [str(i) for i in request.application_ids] if request.application_ids else None,
-                                  request.columns)
-            content = to_xlsx(report, request.language) if request.format == "xlsx" else to_pdf(report, request.language)
+            report = build_export(
+                db,
+                str(position_id),
+                [str(i) for i in request.application_ids] if request.application_ids else None,
+                request.columns,
+            )
+            content = (
+                to_xlsx(report, request.language) if request.format == "xlsx" else to_pdf(report, request.language)
+            )
         except ReportError as error:
             _raise(error)
         # Audit metadata names the shape of the export, never its content.
-        audit.record(db, "EXPORT_CANDIDATE_REPORT", "POSITION", actor=current_user["user_id"],
-                     object_id=str(position_id), position_id=str(position_id),
-                     metadata={"format": request.format, "columns": report["columns"], "row_count": len(report["rows"]),
-                               "selected": request.application_ids is not None, "language": request.language,
-                               "criteria_version_id": report["criteria_version_id"]})
+        audit.record(
+            db,
+            "EXPORT_CANDIDATE_REPORT",
+            "POSITION",
+            actor=current_user["user_id"],
+            object_id=str(position_id),
+            position_id=str(position_id),
+            metadata={
+                "format": request.format,
+                "columns": report["columns"],
+                "row_count": len(report["rows"]),
+                "selected": request.application_ids is not None,
+                "language": request.language,
+                "criteria_version_id": report["criteria_version_id"],
+            },
+        )
         db.commit()
     code = re.sub(r"[^A-Za-z0-9_-]+", "-", report["position"]["position_code"] or "position").strip("-")
     filename = f"HRA_{code}_{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M')}.{request.format}"
-    return Response(content, media_type=_MEDIA[request.format], headers={
-        "Content-Disposition": f'attachment; filename="{filename}"',
-        "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+    return Response(
+        content,
+        media_type=_MEDIA[request.format],
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )

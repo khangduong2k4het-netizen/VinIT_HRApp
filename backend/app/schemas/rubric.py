@@ -1,4 +1,5 @@
 """Request models for the F2.01 rubric library and F2.02 scorecards."""
+
 from datetime import datetime
 from decimal import Decimal
 from typing import List, Literal, Optional
@@ -84,6 +85,7 @@ class TemplateFromCriteria(BaseModel):
 
     With ``template_id`` it becomes the next draft version of that template;
     otherwise a new template is created in ``job_family_id`` with ``title``."""
+
     criteria_version_id: UUID
     template_id: Optional[UUID] = None
     job_family_id: Optional[UUID] = None

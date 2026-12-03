@@ -1,4 +1,5 @@
 """Running without Supabase (AUTH_BACKEND=local) and without AI Core (LLM_PROVIDER=mock)."""
+
 import asyncio
 import os
 from uuid import uuid4
@@ -28,6 +29,7 @@ Bachelor of Computer Science, Hanoi University."""
 
 # ---------------------------------------------------------------- unit tests
 
+
 def test_password_hash_roundtrip_and_format():
     stored = local_auth.hash_password("correct horse battery")
     assert stored.startswith("scrypt$") and "correct" not in stored
@@ -49,8 +51,12 @@ def test_config_guards_development_shortcuts():
         Settings(_env_file=None, APP_ENV="production", LLM_PROVIDER="mock")
     with pytest.raises(ValidationError):
         Settings(_env_file=None, AUTH_BACKEND="local", SUPABASE_JWT_SECRET="short")
-    assert Settings(_env_file=None, APP_ENV="development", LLM_PROVIDER="mock", AUTH_BACKEND="local",
-                    SUPABASE_JWT_SECRET=SECRET).AUTH_BACKEND == "local"
+    assert (
+        Settings(
+            _env_file=None, APP_ENV="development", LLM_PROVIDER="mock", AUTH_BACKEND="local", SUPABASE_JWT_SECRET=SECRET
+        ).AUTH_BACKEND
+        == "local"
+    )
 
 
 def _mock_client(monkeypatch):
@@ -73,10 +79,18 @@ def test_mock_ai_profile_and_matching_quote_the_cv_verbatim(monkeypatch):
     profile = asyncio.run(client.extract_candidate_profile(CV, "cand-1"))
     assert profile["total_years_experience"] == 5 and "FastAPI" in profile["skills"]
     rubric = [
-        {"criterion_id": "c1", "name": "Python APIs", "description": "REST APIs in Python",
-         "expected_evidence_keywords": ["Python", "FastAPI"]},
-        {"criterion_id": "c2", "name": "Kubernetes", "description": "Operate clusters",
-         "expected_evidence_keywords": ["Kubernetes"]},
+        {
+            "criterion_id": "c1",
+            "name": "Python APIs",
+            "description": "REST APIs in Python",
+            "expected_evidence_keywords": ["Python", "FastAPI"],
+        },
+        {
+            "criterion_id": "c2",
+            "name": "Kubernetes",
+            "description": "Operate clusters",
+            "expected_evidence_keywords": ["Kubernetes"],
+        },
     ]
     result = asyncio.run(client.match_criterion_evidence(CV, profile, rubric, "cand-1", "v1"))
     by_id = {f["criterion_id"]: f for f in result["findings"]}
@@ -92,14 +106,17 @@ def test_mock_ai_never_contacts_a_network_endpoint(monkeypatch):
 
     def boom(*_args, **_kwargs):
         raise AssertionError("network must not be used in mock mode")
+
     monkeypatch.setattr("httpx.AsyncClient", boom)
     assert asyncio.run(client.extract_criteria_from_jd(JD, "REQ-1", "Backend"))["criteria"]
 
 
 # ---------------------------------------------------------- integration tests
 
-integration = pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"),
-                                  reason="Set TEST_DATABASE_URL to a disposable local migrated *_test database")
+integration = pytest.mark.skipif(
+    not os.environ.get("TEST_DATABASE_URL"),
+    reason="Set TEST_DATABASE_URL to a disposable local migrated *_test database",
+)
 
 
 @pytest.fixture
@@ -107,12 +124,14 @@ def local_client(monkeypatch):
     from fastapi.testclient import TestClient
     from app.main import app
     from app.db.database import engine
+
     monkeypatch.setattr(settings, "AUTH_BACKEND", "local")
     monkeypatch.setattr(settings, "SUPABASE_JWT_SECRET", SECRET)
     monkeypatch.setattr(settings, "ADMIN_BOOTSTRAP_TOKEN", "b" * 40)
     # TRUNCATE auth.users CASCADE also empties policy tables that reference
     # users; reuse the shared reset that restores them for later tests.
     from test_accounts import reset_disposable_database
+
     reset_disposable_database()
     client = TestClient(app)
     yield client, engine
@@ -124,8 +143,10 @@ def test_local_bootstrap_login_create_user_and_change_password(local_client):
     client, engine = local_client
     email, password = f"admin-{uuid4().hex[:6]}@example.org", "Admin-password-123"
     assert client.get("/v1/auth/bootstrap-status").json() == {"available": True}
-    created = client.post("/v1/auth/bootstrap", json={"email": email, "display_name": "Admin", "password": password,
-                                                       "setup_token": "b" * 40})
+    created = client.post(
+        "/v1/auth/bootstrap",
+        json={"email": email, "display_name": "Admin", "password": password, "setup_token": "b" * 40},
+    )
     assert created.status_code == 201, created.text
     with engine.connect() as conn:
         stored = conn.execute(text("SELECT password_hash FROM app_private.local_credentials")).scalar_one()
@@ -141,17 +162,43 @@ def test_local_bootstrap_login_create_user_and_change_password(local_client):
 
     # Admin creates an HR user with a temporary password; it must be changed first.
     hr_email = f"hr-{uuid4().hex[:6]}@example.org"
-    created = client.post("/v1/admin/users", headers=admin, json={"email": hr_email, "display_name": "HR",
-                                                                  "password": "Temporary-pass-1", "roles": ["HR_RECRUITER"]})
+    created = client.post(
+        "/v1/admin/users",
+        headers=admin,
+        json={"email": hr_email, "display_name": "HR", "password": "Temporary-pass-1", "roles": ["HR_RECRUITER"]},
+    )
     assert created.status_code == 201, created.text
-    assert client.post("/v1/admin/users", headers=admin, json={"email": hr_email.upper(), "display_name": "Dup",
-                                                               "password": "Temporary-pass-1", "roles": ["HR_RECRUITER"]}).status_code == 409
-    hr = {"Authorization": "Bearer " + client.post("/v1/auth/login", json={"email": hr_email, "password": "Temporary-pass-1"}).json()["access_token"]}
+    assert (
+        client.post(
+            "/v1/admin/users",
+            headers=admin,
+            json={
+                "email": hr_email.upper(),
+                "display_name": "Dup",
+                "password": "Temporary-pass-1",
+                "roles": ["HR_RECRUITER"],
+            },
+        ).status_code
+        == 409
+    )
+    hr = {
+        "Authorization": "Bearer "
+        + client.post("/v1/auth/login", json={"email": hr_email, "password": "Temporary-pass-1"}).json()["access_token"]
+    }
     assert client.get("/v1/positions", headers=hr).status_code == 403  # must change the temporary password
-    assert client.post("/v1/auth/change-password", headers=hr, json={"current_password": "nope-nope-nope",
-                                                                    "new_password": "Brand-new-pass-1"}).status_code == 400
-    changed = client.post("/v1/auth/change-password", headers=hr, json={"current_password": "Temporary-pass-1",
-                                                                       "new_password": "Brand-new-pass-1"})
+    assert (
+        client.post(
+            "/v1/auth/change-password",
+            headers=hr,
+            json={"current_password": "nope-nope-nope", "new_password": "Brand-new-pass-1"},
+        ).status_code
+        == 400
+    )
+    changed = client.post(
+        "/v1/auth/change-password",
+        headers=hr,
+        json={"current_password": "Temporary-pass-1", "new_password": "Brand-new-pass-1"},
+    )
     assert changed.status_code == 200, changed.text
     assert client.get("/v1/auth/me", headers=hr).status_code == 401  # old token revoked
     assert client.post("/v1/auth/login", json={"email": hr_email, "password": "Temporary-pass-1"}).status_code == 401
@@ -162,8 +209,13 @@ def test_local_login_locks_after_repeated_failures(local_client, monkeypatch):
     client, engine = local_client
     monkeypatch.setattr(settings, "LOCAL_AUTH_MAX_FAILED_ATTEMPTS", 3)
     email, password = f"lock-{uuid4().hex[:6]}@example.org", "Admin-password-123"
-    assert client.post("/v1/auth/bootstrap", json={"email": email, "display_name": "A", "password": password,
-                                                   "setup_token": "b" * 40}).status_code == 201
+    assert (
+        client.post(
+            "/v1/auth/bootstrap",
+            json={"email": email, "display_name": "A", "password": password, "setup_token": "b" * 40},
+        ).status_code
+        == 201
+    )
     for _ in range(3):
         assert client.post("/v1/auth/login", json={"email": email, "password": "bad-password-x"}).status_code == 401
     assert client.post("/v1/auth/login", json={"email": email, "password": password}).status_code == 429
@@ -180,21 +232,42 @@ def test_mock_ai_generates_a_criteria_draft_through_the_api(monkeypatch):
     from app.db.database import engine
     from app.main import app
     from starlette.requests import Request
+
     monkeypatch.setattr(settings, "LLM_PROVIDER", "mock")
     hr = str(uuid4())
     pos = str(uuid4())
     with engine.begin() as conn:
         conn.execute(text("TRUNCATE app_private.positions CASCADE"))
         conn.execute(text("INSERT INTO auth.users(id) VALUES (:id)"), {"id": hr})
-        conn.execute(text("INSERT INTO app_private.user_profiles(user_id, display_name) VALUES (:id, 'HR')"), {"id": hr})
-        conn.execute(text("INSERT INTO app_private.user_role_assignments(user_id, role_code) VALUES (:id, 'HR_RECRUITER')"), {"id": hr})
-        conn.execute(text("INSERT INTO app_private.positions(position_id, position_code, title, created_by) VALUES (:p, :p, 'Backend', :u)"), {"p": pos, "u": hr})
-        conn.execute(text("INSERT INTO app_private.position_assignments(position_id, user_id, position_role) VALUES (:p, :u, 'HR_RECRUITER')"), {"p": pos, "u": hr})
-        conn.execute(text("INSERT INTO app_private.jd_versions(position_id, version_number, content_text, created_by) VALUES (:p, 1, :jd, :u)"),
-                     {"p": pos, "jd": JD, "u": hr})
+        conn.execute(
+            text("INSERT INTO app_private.user_profiles(user_id, display_name) VALUES (:id, 'HR')"), {"id": hr}
+        )
+        conn.execute(
+            text("INSERT INTO app_private.user_role_assignments(user_id, role_code) VALUES (:id, 'HR_RECRUITER')"),
+            {"id": hr},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO app_private.positions(position_id, position_code, title, created_by) VALUES (:p, :p, 'Backend', :u)"
+            ),
+            {"p": pos, "u": hr},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO app_private.position_assignments(position_id, user_id, position_role) VALUES (:p, :u, 'HR_RECRUITER')"
+            ),
+            {"p": pos, "u": hr},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO app_private.jd_versions(position_id, version_number, content_text, created_by) VALUES (:p, 1, :jd, :u)"
+            ),
+            {"p": pos, "jd": JD, "u": hr},
+        )
 
     async def identity(request: Request):
         return {"user_id": request.headers["x-test-user"], "email": "t@example.org"}
+
     app.dependency_overrides[get_current_user] = identity
     try:
         client = TestClient(app)
@@ -213,8 +286,14 @@ def test_criterion_ids_survive_pii_redaction(monkeypatch):
     # redactor; the id must still reach the model so findings map back.
     client = _mock_client(monkeypatch)
     criterion_id = "889bd77e-4727-4724-9556-6cdcd13d1f2c"
-    rubric = [{"criterion_id": criterion_id, "name": "Python APIs", "description": "REST APIs in Python",
-               "expected_evidence_keywords": ["Python", "FastAPI"]}]
+    rubric = [
+        {
+            "criterion_id": criterion_id,
+            "name": "Python APIs",
+            "description": "REST APIs in Python",
+            "expected_evidence_keywords": ["Python", "FastAPI"],
+        }
+    ]
     result = asyncio.run(client.match_criterion_evidence(CV, {}, rubric, "cand-1", "v1"))
     assert [f["criterion_id"] for f in result["findings"]] == [criterion_id]
     assert result["findings"][0]["outcome"] != "UNCLEAR"

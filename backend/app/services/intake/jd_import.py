@@ -12,6 +12,7 @@ public (no localhost, private, link-local or metadata ranges) and each redirect
 is checked again. Responses are size- and time-limited and must be HTML. The
 page content is untrusted data; nothing in it is followed as an instruction.
 """
+
 from __future__ import annotations
 
 import html as html_lib
@@ -52,6 +53,7 @@ class JobPage:
 
 # --------------------------------------------------------------------- URL safety
 
+
 def _check_host(host: str) -> None:
     allowed = [h.strip().lower() for h in settings.JD_IMPORT_ALLOWED_HOSTS if h.strip()]
     if allowed and not any(host == h or host.endswith("." + h) for h in allowed):
@@ -88,9 +90,12 @@ async def fetch_page(url: str, *, transport: httpx.AsyncBaseTransport | None = N
     """Return (final_url, html), re-validating every redirect hop."""
     current = validate_url(url)
     limit = settings.JD_IMPORT_MAX_BYTES
-    async with httpx.AsyncClient(timeout=settings.JD_IMPORT_TIMEOUT_SECONDS, follow_redirects=False,
-                                 headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml"},
-                                 transport=transport) as client:
+    async with httpx.AsyncClient(
+        timeout=settings.JD_IMPORT_TIMEOUT_SECONDS,
+        follow_redirects=False,
+        headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml"},
+        transport=transport,
+    ) as client:
         for _ in range(MAX_REDIRECTS + 1):
             try:
                 async with client.stream("GET", current) as response:
@@ -124,8 +129,29 @@ async def fetch_page(url: str, *, transport: httpx.AsyncBaseTransport | None = N
 
 # --------------------------------------------------------------- HTML -> text
 
-_BLOCK_TAGS = {"p", "div", "section", "article", "br", "tr", "table", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6",
-               "header", "footer", "li", "dd", "dt", "blockquote"}
+_BLOCK_TAGS = {
+    "p",
+    "div",
+    "section",
+    "article",
+    "br",
+    "tr",
+    "table",
+    "ul",
+    "ol",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "header",
+    "footer",
+    "li",
+    "dd",
+    "dt",
+    "blockquote",
+}
 _SKIP_TAGS = {"script", "style", "noscript", "svg", "template", "iframe", "nav", "form", "button", "select"}
 
 
@@ -211,14 +237,33 @@ def _find_job_posting(value: Any) -> dict | None:
 # empty; anything else is dropped rather than shown as if it came from the posting.
 LEVELS = ("Intern", "Fresher", "Junior", "Middle", "Senior", "Lead", "Manager", "Director")
 _LEVEL_ALIASES = {
-    "intern": "Intern", "internship": "Intern", "trainee": "Intern", "thực tập": "Intern", "thuc tap": "Intern",
-    "fresher": "Fresher", "entry level": "Fresher", "entry-level": "Fresher",
-    "junior": "Junior", "jr": "Junior",
-    "middle": "Middle", "mid": "Middle", "mid-level": "Middle", "intermediate": "Middle",
-    "senior": "Senior", "sr": "Senior", "chuyên viên cao cấp": "Senior",
-    "lead": "Lead", "team lead": "Lead", "tech lead": "Lead", "trưởng nhóm": "Lead",
-    "manager": "Manager", "head": "Manager", "trưởng phòng": "Manager", "quản lý": "Manager",
-    "director": "Director", "giám đốc": "Director",
+    "intern": "Intern",
+    "internship": "Intern",
+    "trainee": "Intern",
+    "thực tập": "Intern",
+    "thuc tap": "Intern",
+    "fresher": "Fresher",
+    "entry level": "Fresher",
+    "entry-level": "Fresher",
+    "junior": "Junior",
+    "jr": "Junior",
+    "middle": "Middle",
+    "mid": "Middle",
+    "mid-level": "Middle",
+    "intermediate": "Middle",
+    "senior": "Senior",
+    "sr": "Senior",
+    "chuyên viên cao cấp": "Senior",
+    "lead": "Lead",
+    "team lead": "Lead",
+    "tech lead": "Lead",
+    "trưởng nhóm": "Lead",
+    "manager": "Manager",
+    "head": "Manager",
+    "trưởng phòng": "Manager",
+    "quản lý": "Manager",
+    "director": "Director",
+    "giám đốc": "Director",
 }
 
 
@@ -275,14 +320,20 @@ def extract_job_page(page: str, final_url: str) -> JobPage:
             "valid_through": posting.get("validThrough"),
             "posting_id": identifier.get("value") if isinstance(identifier, dict) else identifier,
             "organization": (posting.get("hiringOrganization") or {}).get("name")
-            if isinstance(posting.get("hiringOrganization"), dict) else None,
+            if isinstance(posting.get("hiringOrganization"), dict)
+            else None,
         }
-        return JobPage(final_url=final_url, title=html_lib.unescape(str(posting.get("title") or "")).strip(),
-                       text=description[:max_chars], source="JSON_LD",
-                       metadata={k: v for k, v in metadata.items() if v})
+        return JobPage(
+            final_url=final_url,
+            title=html_lib.unescape(str(posting.get("title") or "")).strip(),
+            text=description[:max_chars],
+            source="JSON_LD",
+            metadata={k: v for k, v in metadata.items() if v},
+        )
 
-    title_match = re.search(r"<meta[^>]+property=[\"']og:title[\"'][^>]+content=[\"']([^\"']+)", page, re.I) \
-        or re.search(r"<title[^>]*>(.*?)</title>", page, re.S | re.I)
+    title_match = re.search(
+        r"<meta[^>]+property=[\"']og:title[\"'][^>]+content=[\"']([^\"']+)", page, re.I
+    ) or re.search(r"<title[^>]*>(.*?)</title>", page, re.S | re.I)
     title = html_lib.unescape(title_match.group(1)).strip() if title_match else ""
     main = re.search(r"<(article|main)\b.*?</\1>", page, re.S | re.I)
     body = main.group(0) if main else page

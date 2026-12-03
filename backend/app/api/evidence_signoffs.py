@@ -4,6 +4,7 @@ Lets HR confirm or dispute individual AI criterion assessment results in 1 click
 Every sign-off is append-only; the latest verdict per criterion result feeds
 directly into P3-2 AI Quality calibration metrics (aggregates only).
 """
+
 from __future__ import annotations
 
 from typing import Literal, Optional
@@ -36,14 +37,16 @@ class EvidenceSignoffInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     verdict: Literal["CONFIRMED", "DISPUTED"]
-    reason_code: Optional[Literal[
-        "WRONG_QUOTE",
-        "WRONG_LEVEL",
-        "MISSING_CONTEXT",
-        "OCR_NOISE",
-        "RUBRIC_AMBIGUOUS",
-        "OTHER",
-    ]] = None
+    reason_code: Optional[
+        Literal[
+            "WRONG_QUOTE",
+            "WRONG_LEVEL",
+            "MISSING_CONTEXT",
+            "OCR_NOISE",
+            "RUBRIC_AMBIGUOUS",
+            "OTHER",
+        ]
+    ] = None
     note: Optional[str] = Field(default=None, max_length=500)
 
     @model_validator(mode="after")
@@ -78,8 +81,9 @@ async def list_application_evidence_signoffs(
             if not access["can_view_cv"] and not access["can_update_status"]:
                 raise HTTPException(status_code=403, detail="Bạn không có quyền xem xác nhận bằng chứng của hồ sơ này")
 
-            rows = db.execute(
-                text("""
+            rows = (
+                db.execute(
+                    text("""
                     SELECT DISTINCT ON (es.result_id)
                            es.signoff_id::text AS signoff_id,
                            es.result_id::text AS result_id,
@@ -94,8 +98,11 @@ async def list_application_evidence_signoffs(
                     WHERE es.application_id = :app_id
                     ORDER BY es.result_id, es.created_at DESC, es.signoff_id DESC
                 """),
-                {"app_id": app_id},
-            ).mappings().all()
+                    {"app_id": app_id},
+                )
+                .mappings()
+                .all()
+            )
 
             signoffs = {}
             for row in rows:
@@ -125,8 +132,9 @@ async def create_evidence_signoff(
     def _run():
         db = SessionLocal()
         try:
-            target = db.execute(
-                text("""
+            target = (
+                db.execute(
+                    text("""
                     SELECT car.result_id::text AS result_id,
                            car.criterion_id::text AS criterion_id,
                            ar.application_id::text AS application_id,
@@ -135,8 +143,11 @@ async def create_evidence_signoff(
                     JOIN app_private.assessment_runs ar ON ar.assessment_id = car.assessment_id
                     WHERE car.result_id = :result_id
                 """),
-                {"result_id": res_id},
-            ).mappings().first()
+                    {"result_id": res_id},
+                )
+                .mappings()
+                .first()
+            )
             if not target:
                 raise NotFoundError("Criterion result")
 
@@ -146,8 +157,9 @@ async def create_evidence_signoff(
                     detail="Chỉ HR phụ trách vị trí mới được xác nhận hoặc báo sai bằng chứng AI",
                 )
 
-            row = db.execute(
-                text("""
+            row = (
+                db.execute(
+                    text("""
                     INSERT INTO app_private.evidence_signoffs (
                         result_id, application_id, position_id, criterion_id,
                         verdict, reason_code, note, reviewed_by
@@ -159,27 +171,38 @@ async def create_evidence_signoff(
                     RETURNING signoff_id::text AS signoff_id, result_id::text AS result_id,
                               criterion_id::text AS criterion_id, verdict, reason_code, note, created_at
                 """),
-                {
-                    "result_id": target["result_id"],
-                    "application_id": target["application_id"],
-                    "position_id": target["position_id"],
-                    "criterion_id": target["criterion_id"],
-                    "verdict": body.verdict,
-                    "reason_code": body.reason_code,
-                    "note": body.note,
-                    "reviewed_by": user_id,
-                },
-            ).mappings().first()
+                    {
+                        "result_id": target["result_id"],
+                        "application_id": target["application_id"],
+                        "position_id": target["position_id"],
+                        "criterion_id": target["criterion_id"],
+                        "verdict": body.verdict,
+                        "reason_code": body.reason_code,
+                        "note": body.note,
+                        "reviewed_by": user_id,
+                    },
+                )
+                .mappings()
+                .first()
+            )
 
             # PII-free audit trail: never store candidate info or free-text note in audit metadata.
-            audit.record(db, "REVIEW_CRITERION_EVIDENCE", "CRITERION_RESULT", actor=user_id,
-                         object_id=target["result_id"], position_id=target["position_id"],
-                         metadata={"verdict": body.verdict, "reason_code": body.reason_code,
-                                   "has_note": bool(body.note)})
-            reviewer_name = db.execute(
-                text("SELECT COALESCE(display_name, 'HR') FROM app_private.user_profiles WHERE user_id = :u"),
-                {"u": user_id},
-            ).scalar_one_or_none() or "HR"
+            audit.record(
+                db,
+                "REVIEW_CRITERION_EVIDENCE",
+                "CRITERION_RESULT",
+                actor=user_id,
+                object_id=target["result_id"],
+                position_id=target["position_id"],
+                metadata={"verdict": body.verdict, "reason_code": body.reason_code, "has_note": bool(body.note)},
+            )
+            reviewer_name = (
+                db.execute(
+                    text("SELECT COALESCE(display_name, 'HR') FROM app_private.user_profiles WHERE user_id = :u"),
+                    {"u": user_id},
+                ).scalar_one_or_none()
+                or "HR"
+            )
             db.commit()
 
             item = dict(row)

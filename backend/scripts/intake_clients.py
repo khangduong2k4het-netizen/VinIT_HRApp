@@ -8,6 +8,7 @@ Usage (from backend/, uses DATABASE_URL from the environment/.env):
     python scripts/intake_clients.py list
     python scripts/intake_clients.py revoke <client_id>
 """
+
 from __future__ import annotations
 
 import argparse
@@ -27,10 +28,13 @@ def create(name: str) -> int:
     key = "hra_intake_" + secrets.token_urlsafe(32)
     db = SessionLocal()
     try:
-        row = db.execute(text("""
+        row = db.execute(
+            text("""
             INSERT INTO app_private.intake_clients (name, key_hash, key_prefix)
             VALUES (:name, :h, :prefix) RETURNING client_id
-        """), {"name": name.strip(), "h": key_hash(key), "prefix": key[:16]}).first()
+        """),
+            {"name": name.strip(), "h": key_hash(key), "prefix": key[:16]},
+        ).first()
         db.commit()
     finally:
         db.close()
@@ -42,10 +46,16 @@ def create(name: str) -> int:
 def list_clients() -> int:
     db = SessionLocal()
     try:
-        rows = db.execute(text("""
+        rows = (
+            db.execute(
+                text("""
             SELECT client_id, name, key_prefix, created_at, last_used_at, revoked_at
             FROM app_private.intake_clients ORDER BY created_at
-        """)).mappings().all()
+        """)
+            )
+            .mappings()
+            .all()
+        )
     finally:
         db.close()
     for r in rows:
@@ -60,10 +70,13 @@ def list_clients() -> int:
 def revoke(client_id: str) -> int:
     db = SessionLocal()
     try:
-        n = db.execute(text("""
+        n = db.execute(
+            text("""
             UPDATE app_private.intake_clients SET revoked_at = NOW()
             WHERE client_id = CAST(:id AS uuid) AND revoked_at IS NULL
-        """), {"id": client_id}).rowcount
+        """),
+            {"id": client_id},
+        ).rowcount
         db.commit()
     finally:
         db.close()

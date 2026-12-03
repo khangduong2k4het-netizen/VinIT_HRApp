@@ -9,6 +9,7 @@ Key design guarantees:
 - One-click bridge to F3.05 Candidate Emails (formatted GMT+7 slot & location).
 - Audit records store IDs and session metadata only (no candidate PII).
 """
+
 from __future__ import annotations
 
 import re
@@ -131,22 +132,32 @@ class QuestionNotesUpdate(BaseModel):
 
 # ---- access & helpers ---------------------------------------------------------------
 
+
 def _active_user(db, user_id: str) -> dict:
-    row = db.execute(text("""
+    row = (
+        db.execute(
+            text("""
         SELECT p.user_id, p.display_name, p.account_status,
                EXISTS (SELECT 1 FROM app_private.user_role_assignments r
                        WHERE r.user_id = :u AND r.revoked_at IS NULL
                          AND r.role_code IN ('ADMIN', 'HR_LEAD')) AS is_lead_or_admin
         FROM app_private.user_profiles p
         WHERE p.user_id = :u
-    """), {"u": user_id}).mappings().first()
+    """),
+            {"u": user_id},
+        )
+        .mappings()
+        .first()
+    )
     if not row or row["account_status"] != "ACTIVE":
         raise HTTPException(status_code=403, detail="Tài khoản chưa được kích hoạt hoặc đã bị khóa")
     return dict(row)
 
 
 def _can_manage_position(db, user_id: str, position_id: str) -> bool:
-    return bool(db.execute(text("""
+    return bool(
+        db.execute(
+            text("""
         SELECT EXISTS (
             SELECT 1 FROM app_private.user_role_assignments r
             WHERE r.user_id = :u AND r.revoked_at IS NULL AND r.role_code IN ('ADMIN', 'HR_LEAD')
@@ -155,13 +166,18 @@ def _can_manage_position(db, user_id: str, position_id: str) -> bool:
             WHERE pa.user_id = :u AND pa.position_id = :p AND pa.revoked_at IS NULL
               AND pa.position_role IN ('HR_RECRUITER', 'HR_LEAD')
         )
-    """), {"u": user_id, "p": position_id}).scalar())
+    """),
+            {"u": user_id, "p": position_id},
+        ).scalar()
+    )
 
 
 def _can_view_application(db, user_id: str, application_id: str, position_id: str) -> bool:
     if _can_manage_position(db, user_id, position_id):
         return True
-    return bool(db.execute(text("""
+    return bool(
+        db.execute(
+            text("""
         SELECT EXISTS (
             SELECT 1 FROM app_private.position_assignments pa
             WHERE pa.user_id = :u AND pa.position_id = :p AND pa.revoked_at IS NULL
@@ -170,7 +186,10 @@ def _can_view_application(db, user_id: str, application_id: str, position_id: st
             JOIN app_private.interview_sessions s ON s.session_id = ip.session_id
             WHERE ip.user_id = :u AND s.application_id = :a
         )
-    """), {"u": user_id, "p": position_id, "a": application_id}).scalar())
+    """),
+            {"u": user_id, "p": position_id, "a": application_id},
+        ).scalar()
+    )
 
 
 def _find_panelist_conflicts(
@@ -183,7 +202,9 @@ def _find_panelist_conflicts(
 ) -> list[dict]:
     if not panelist_ids:
         return []
-    rows = db.execute(text("""
+    rows = (
+        db.execute(
+            text("""
         SELECT ip.user_id, up.display_name, s.session_id, s.starts_at, s.ends_at,
                s.round_no, p.position_code
         FROM app_private.interview_panelists ip
@@ -196,12 +217,17 @@ def _find_panelist_conflicts(
           AND s.ends_at > :starts_at
           AND (:excl IS NULL OR s.session_id <> CAST(:excl AS uuid))
         ORDER BY s.starts_at
-    """), {
-        "uids": panelist_ids,
-        "starts_at": starts_at,
-        "ends_at": ends_at,
-        "excl": exclude_session_id,
-    }).mappings().all()
+    """),
+            {
+                "uids": panelist_ids,
+                "starts_at": starts_at,
+                "ends_at": ends_at,
+                "excl": exclude_session_id,
+            },
+        )
+        .mappings()
+        .all()
+    )
     return [
         {
             "user_id": str(r["user_id"]),
@@ -220,7 +246,9 @@ def _find_panelist_conflicts(
 def _load_panelists_map(db, session_ids: list[str]) -> dict[str, list[dict]]:
     if not session_ids:
         return {}
-    rows = db.execute(text("""
+    rows = (
+        db.execute(
+            text("""
         SELECT ip.session_id, ip.user_id, ip.panel_role, up.display_name, u.email
         FROM app_private.interview_panelists ip
         LEFT JOIN app_private.user_profiles up ON up.user_id = ip.user_id
@@ -228,16 +256,23 @@ def _load_panelists_map(db, session_ids: list[str]) -> dict[str, list[dict]]:
         WHERE ip.session_id = ANY(CAST(:ids AS uuid[]))
         ORDER BY CASE ip.panel_role WHEN 'LEAD_INTERVIEWER' THEN 1 WHEN 'INTERVIEWER' THEN 2 ELSE 3 END,
                  up.display_name
-    """), {"ids": session_ids}).mappings().all()
+    """),
+            {"ids": session_ids},
+        )
+        .mappings()
+        .all()
+    )
     out: dict[str, list[dict]] = {}
     for r in rows:
         sid = str(r["session_id"])
-        out.setdefault(sid, []).append({
-            "user_id": str(r["user_id"]),
-            "display_name": r["display_name"] or r["email"] or "",
-            "email": r["email"],
-            "panel_role": r["panel_role"],
-        })
+        out.setdefault(sid, []).append(
+            {
+                "user_id": str(r["user_id"]),
+                "display_name": r["display_name"] or r["email"] or "",
+                "email": r["email"],
+                "panel_role": r["panel_role"],
+            }
+        )
     return out
 
 
@@ -269,14 +304,19 @@ def _serialize_session(row: dict, panelists: list[dict], *, can_manage: bool, vi
 
 
 def _load_prep_brief(db, application_id: str) -> dict:
-    run_row = db.execute(text("""
+    run_row = db.execute(
+        text("""
         SELECT assessment_id FROM app_private.assessment_runs
         WHERE application_id = :a
         ORDER BY created_at DESC LIMIT 1
-    """), {"a": application_id}).first()
+    """),
+        {"a": application_id},
+    ).first()
     if not run_row:
         return {"probe_points": [], "strengths": [], "probe_count": 0, "strength_count": 0, "questions": []}
-    rows = db.execute(text("""
+    rows = (
+        db.execute(
+            text("""
         SELECT car.criterion_id, ci.name AS criterion_name, ci.category,
                car.outcome, car.requires_hr_verification AS requires_verification,
                (SELECT ei.verbatim_quote FROM app_private.evidence_items ei
@@ -295,7 +335,12 @@ def _load_prep_brief(db, application_id: str) -> dict:
         JOIN app_private.criteria_items ci ON ci.criterion_id = car.criterion_id
         WHERE car.assessment_id = :aid
         ORDER BY CASE ci.category WHEN 'MUST_HAVE' THEN 0 ELSE 1 END, ci.display_order
-    """), {"aid": str(run_row[0])}).mappings().all()
+    """),
+            {"aid": str(run_row[0])},
+        )
+        .mappings()
+        .all()
+    )
     return build_prep_brief([dict(r) for r in rows])
 
 
@@ -303,7 +348,9 @@ def _validate_eligible_panelists(db, position_id: str, panelist_ids: list[str]) 
     """Every panelist must be an ACTIVE user assigned to this position (or HR Lead / Admin)."""
     if not panelist_ids:
         return
-    valid_rows = db.execute(text("""
+    valid_rows = (
+        db.execute(
+            text("""
         SELECT up.user_id::text AS user_id
         FROM app_private.user_profiles up
         WHERE up.user_id = ANY(CAST(:uids AS uuid[]))
@@ -315,7 +362,12 @@ def _validate_eligible_panelists(db, position_id: str, panelist_ids: list[str]) 
                          WHERE r.user_id = up.user_id AND r.revoked_at IS NULL
                            AND r.role_code IN ('HR_LEAD', 'ADMIN'))
           )
-    """), {"uids": panelist_ids, "p": position_id}).scalars().all()
+    """),
+            {"uids": panelist_ids, "p": position_id},
+        )
+        .scalars()
+        .all()
+    )
     valid_set = set(valid_rows)
     if any(uid not in valid_set for uid in panelist_ids):
         raise HTTPException(
@@ -325,20 +377,26 @@ def _validate_eligible_panelists(db, position_id: str, panelist_ids: list[str]) 
 
 
 def _audit(db, user_id: str, action: str, session_id: str, position_id: str, metadata: dict) -> None:
-    audit.record(db, action, "INTERVIEW_SESSION", actor=user_id, object_id=session_id, position_id=position_id,
-                 metadata=metadata)
+    audit.record(
+        db, action, "INTERVIEW_SESSION", actor=user_id, object_id=session_id, position_id=position_id, metadata=metadata
+    )
 
 
-def _validate_slot_and_location(starts_at: datetime, ends_at: datetime, fmt: str, location_or_link: Optional[str]) -> None:
+def _validate_slot_and_location(
+    starts_at: datetime, ends_at: datetime, fmt: str, location_or_link: Optional[str]
+) -> None:
     if ends_at <= starts_at:
         raise HTTPException(status_code=400, detail="Giờ kết thúc phải sau giờ bắt đầu")
     if (ends_at - starts_at) > timedelta(hours=8):
         raise HTTPException(status_code=400, detail="Thời lượng buổi phỏng vấn tối đa 8 giờ")
     if fmt != "ONSITE" and not (location_or_link or "").strip():
-        raise HTTPException(status_code=400, detail="Phỏng vấn Online hoặc Điện thoại cần nhập đường dẫn hoặc số liên hệ")
+        raise HTTPException(
+            status_code=400, detail="Phỏng vấn Online hoặc Điện thoại cần nhập đường dẫn hoặc số liên hệ"
+        )
 
 
 # ---- routes -------------------------------------------------------------------------
+
 
 @router.get("/my-schedule")
 async def my_schedule(
@@ -348,6 +406,7 @@ async def my_schedule(
     current_user: dict = Depends(get_current_user),
 ):
     """Weekly interview schedule scoped strictly to sessions the user participates in or manages."""
+
     def run():
         db = SessionLocal()
         try:
@@ -355,7 +414,9 @@ async def my_schedule(
             uid = current_user["user_id"]
             start = from_date or (datetime.now(timezone.utc) - timedelta(days=1))
             end = to_date or (start + timedelta(days=14))
-            rows = db.execute(text("""
+            rows = (
+                db.execute(
+                    text("""
                 SELECT s.*, p.position_code, p.title AS position_title,
                        COALESCE(i.display_name, 'Ứng viên') AS candidate_name
                 FROM app_private.interview_sessions s
@@ -373,8 +434,18 @@ async def my_schedule(
                   )
                 ORDER BY s.starts_at ASC
                 LIMIT 200
-            """), {"start": start, "end": end, "inc_cancel": include_cancelled,
-                   "is_lead": bool(user["is_lead_or_admin"]), "u": uid}).mappings().all()
+            """),
+                    {
+                        "start": start,
+                        "end": end,
+                        "inc_cancel": include_cancelled,
+                        "is_lead": bool(user["is_lead_or_admin"]),
+                        "u": uid,
+                    },
+                )
+                .mappings()
+                .all()
+            )
             sids = [str(r["session_id"]) for r in rows]
             pmap = _load_panelists_map(db, sids)
             items = []
@@ -382,33 +453,46 @@ async def my_schedule(
                 sid = str(r["session_id"])
                 pid = str(r["position_id"])
                 brief = _load_prep_brief(db, str(r["application_id"]))
-                serialized = _serialize_session(dict(r), pmap.get(sid, []), can_manage=_can_manage_position(db, uid, pid), viewer_id=uid)
-                items.append({
-                    **serialized,
-                    "probe_count": brief["probe_count"],
-                    "questions": brief["questions"] if serialized["can_view_question_notes"] else [],
-                })
+                serialized = _serialize_session(
+                    dict(r), pmap.get(sid, []), can_manage=_can_manage_position(db, uid, pid), viewer_id=uid
+                )
+                items.append(
+                    {
+                        **serialized,
+                        "probe_count": brief["probe_count"],
+                        "questions": brief["questions"] if serialized["can_view_question_notes"] else [],
+                    }
+                )
             return {"items": items}
         finally:
             db.close()
+
     return await run_in_threadpool(run)
 
 
 @router.get("/applications/{application_id}")
 async def list_for_application(application_id: UUID, current_user: dict = Depends(get_current_user)):
     """All interview rounds for one application, plus the AI Interview Prep Brief and panelist options."""
+
     def run():
         db = SessionLocal()
         try:
             _active_user(db, current_user["user_id"])
-            app = db.execute(text("""
+            app = (
+                db.execute(
+                    text("""
                 SELECT a.application_id, a.position_id, p.position_code, p.title AS position_title,
                        COALESCE(i.display_name, 'Ứng viên') AS candidate_name
                 FROM app_private.applications a
                 JOIN app_private.positions p ON p.position_id = a.position_id
                 LEFT JOIN app_private.application_identities i ON i.application_id = a.application_id
                 WHERE a.application_id = :a
-            """), {"a": str(application_id)}).mappings().first()
+            """),
+                    {"a": str(application_id)},
+                )
+                .mappings()
+                .first()
+            )
             if not app:
                 raise HTTPException(status_code=404, detail="Không tìm thấy hồ sơ")
             pid = str(app["position_id"])
@@ -416,18 +500,31 @@ async def list_for_application(application_id: UUID, current_user: dict = Depend
             if not _can_view_application(db, uid, str(application_id), pid):
                 raise HTTPException(status_code=403, detail="Bạn không có quyền xem lịch phỏng vấn của hồ sơ này")
             can_manage = _can_manage_position(db, uid, pid)
-            rows = db.execute(text("""
+            rows = (
+                db.execute(
+                    text("""
                 SELECT s.*, :pcode AS position_code, :ptitle AS position_title, :cname AS candidate_name
                 FROM app_private.interview_sessions s
                 WHERE s.application_id = :a
                 ORDER BY s.round_no ASC, s.starts_at ASC
-            """), {"a": str(application_id), "pcode": app["position_code"],
-                   "ptitle": app["position_title"], "cname": app["candidate_name"]}).mappings().all()
+            """),
+                    {
+                        "a": str(application_id),
+                        "pcode": app["position_code"],
+                        "ptitle": app["position_title"],
+                        "cname": app["candidate_name"],
+                    },
+                )
+                .mappings()
+                .all()
+            )
             sids = [str(r["session_id"]) for r in rows]
             pmap = _load_panelists_map(db, sids)
             panel_options = []
             if can_manage:
-                opt_rows = db.execute(text("""
+                opt_rows = (
+                    db.execute(
+                        text("""
                     SELECT DISTINCT up.user_id, up.display_name, u.email
                     FROM app_private.user_profiles up
                     JOIN auth.users u ON u.id = up.user_id
@@ -440,15 +537,26 @@ async def list_for_application(application_id: UUID, current_user: dict = Depend
                     )
                     ORDER BY up.display_name
                     LIMIT 100
-                """), {"p": pid}).mappings().all()
+                """),
+                        {"p": pid},
+                    )
+                    .mappings()
+                    .all()
+                )
                 panel_options = [
-                    {"user_id": str(o["user_id"]), "display_name": o["display_name"] or o["email"] or "", "email": o["email"]}
+                    {
+                        "user_id": str(o["user_id"]),
+                        "display_name": o["display_name"] or o["email"] or "",
+                        "email": o["email"],
+                    }
                     for o in opt_rows
                 ]
             return {
                 "can_manage": can_manage,
                 "sessions": [
-                    _serialize_session(dict(r), pmap.get(str(r["session_id"]), []), can_manage=can_manage, viewer_id=uid)
+                    _serialize_session(
+                        dict(r), pmap.get(str(r["session_id"]), []), can_manage=can_manage, viewer_id=uid
+                    )
                     for r in rows
                 ],
                 "prep_brief": _load_prep_brief(db, str(application_id)),
@@ -456,11 +564,14 @@ async def list_for_application(application_id: UUID, current_user: dict = Depend
             }
         finally:
             db.close()
+
     return await run_in_threadpool(run)
 
 
 @router.post("/applications/{application_id}", status_code=201)
-async def schedule_interview(application_id: UUID, body: InterviewCreate, current_user: dict = Depends(get_current_user)):
+async def schedule_interview(
+    application_id: UUID, body: InterviewCreate, current_user: dict = Depends(get_current_user)
+):
     """Schedule an interview round with automatic panelist conflict checking."""
     _validate_slot_and_location(body.starts_at, body.ends_at, body.format, body.location_or_link)
 
@@ -468,14 +579,21 @@ async def schedule_interview(application_id: UUID, body: InterviewCreate, curren
         db = SessionLocal()
         try:
             _active_user(db, current_user["user_id"])
-            app = db.execute(text("""
+            app = (
+                db.execute(
+                    text("""
                 SELECT a.application_id, a.position_id, p.position_code, p.title AS position_title,
                        COALESCE(i.display_name, 'Ứng viên') AS candidate_name
                 FROM app_private.applications a
                 JOIN app_private.positions p ON p.position_id = a.position_id
                 LEFT JOIN app_private.application_identities i ON i.application_id = a.application_id
                 WHERE a.application_id = :a
-            """), {"a": str(application_id)}).mappings().first()
+            """),
+                    {"a": str(application_id)},
+                )
+                .mappings()
+                .first()
+            )
             if not app:
                 raise HTTPException(status_code=404, detail="Không tìm thấy hồ sơ")
             pid = str(app["position_id"])
@@ -490,40 +608,75 @@ async def schedule_interview(application_id: UUID, body: InterviewCreate, curren
             if conflicts and not body.allow_conflict:
                 raise HTTPException(
                     status_code=409,
-                    detail={"message": "Một hoặc nhiều thành viên hội đồng đang trùng lịch phỏng vấn khác.", "conflicts": conflicts},
+                    detail={
+                        "message": "Một hoặc nhiều thành viên hội đồng đang trùng lịch phỏng vấn khác.",
+                        "conflicts": conflicts,
+                    },
                 )
             try:
-                row = db.execute(text("""
+                row = (
+                    db.execute(
+                        text("""
                     INSERT INTO app_private.interview_sessions
                         (application_id, position_id, round_no, title, starts_at, ends_at, format, location_or_link, prep_notes, question_notes, created_by)
                     VALUES (:a, :p, :r, :t, :s, :e, :f, :loc, :notes, :qnotes, :u)
                     RETURNING *
-                """), {
-                    "a": str(application_id), "p": pid, "r": body.round_no, "t": body.title,
-                    "s": body.starts_at, "e": body.ends_at, "f": body.format,
-                    "loc": body.location_or_link or None, "notes": (body.prep_notes or "").strip() or None,
-                    "qnotes": body.question_notes, "u": uid,
-                }).mappings().one()
+                """),
+                        {
+                            "a": str(application_id),
+                            "p": pid,
+                            "r": body.round_no,
+                            "t": body.title,
+                            "s": body.starts_at,
+                            "e": body.ends_at,
+                            "f": body.format,
+                            "loc": body.location_or_link or None,
+                            "notes": (body.prep_notes or "").strip() or None,
+                            "qnotes": body.question_notes,
+                            "u": uid,
+                        },
+                    )
+                    .mappings()
+                    .one()
+                )
             except IntegrityError as exc:
                 db.rollback()
                 if getattr(exc.orig, "pgcode", None) == "23505":
-                    raise HTTPException(status_code=409, detail=f"Hồ sơ đã có buổi phỏng vấn vòng {body.round_no} đang hiệu lực") from None
+                    raise HTTPException(
+                        status_code=409, detail=f"Hồ sơ đã có buổi phỏng vấn vòng {body.round_no} đang hiệu lực"
+                    ) from None
                 raise
             sid = str(row["session_id"])
             for p_uid, p_role in unique_panelists.items():
-                db.execute(text("""
+                db.execute(
+                    text("""
                     INSERT INTO app_private.interview_panelists (session_id, user_id, panel_role, added_by)
                     VALUES (:sid, :uid, :role, :actor)
-                """), {"sid": sid, "uid": p_uid, "role": p_role, "actor": uid})
-            _audit(db, uid, "SCHEDULE_INTERVIEW", sid, pid, {
-                "round_no": body.round_no, "format": body.format,
-                "panelist_count": len(panelist_ids), "had_conflict": bool(conflicts),
-                "question_notes_length": len(body.question_notes or ""),
-            })
+                """),
+                    {"sid": sid, "uid": p_uid, "role": p_role, "actor": uid},
+                )
+            _audit(
+                db,
+                uid,
+                "SCHEDULE_INTERVIEW",
+                sid,
+                pid,
+                {
+                    "round_no": body.round_no,
+                    "format": body.format,
+                    "panelist_count": len(panelist_ids),
+                    "had_conflict": bool(conflicts),
+                    "question_notes_length": len(body.question_notes or ""),
+                },
+            )
             db.commit()
             pmap = _load_panelists_map(db, [sid])
-            full = {**dict(row), "position_code": app["position_code"], "position_title": app["position_title"],
-                    "candidate_name": app["candidate_name"]}
+            full = {
+                **dict(row),
+                "position_code": app["position_code"],
+                "position_title": app["position_title"],
+                "candidate_name": app["candidate_name"],
+            }
             return {**_serialize_session(full, pmap.get(sid, []), can_manage=True), "conflicts": conflicts}
         except HTTPException:
             db.rollback()
@@ -533,24 +686,33 @@ async def schedule_interview(application_id: UUID, body: InterviewCreate, curren
             raise
         finally:
             db.close()
+
     return await run_in_threadpool(run)
 
 
 @router.patch("/{session_id}")
 async def update_interview(session_id: UUID, body: InterviewUpdate, current_user: dict = Depends(get_current_user)):
     """Reschedule, update status (COMPLETED/CANCELLED/NO_SHOW), or change panelists."""
+
     def run():
         db = SessionLocal()
         try:
             _active_user(db, current_user["user_id"])
-            existing = db.execute(text("""
+            existing = (
+                db.execute(
+                    text("""
                 SELECT s.*, p.position_code, p.title AS position_title,
                        COALESCE(i.display_name, 'Ứng viên') AS candidate_name
                 FROM app_private.interview_sessions s
                 JOIN app_private.positions p ON p.position_id = s.position_id
                 LEFT JOIN app_private.application_identities i ON i.application_id = s.application_id
                 WHERE s.session_id = :sid FOR UPDATE OF s
-            """), {"sid": str(session_id)}).mappings().first()
+            """),
+                    {"sid": str(session_id)},
+                )
+                .mappings()
+                .first()
+            )
             if not existing:
                 raise HTTPException(status_code=404, detail="Không tìm thấy buổi phỏng vấn")
             pid = str(existing["position_id"])
@@ -570,22 +732,33 @@ async def update_interview(session_id: UUID, body: InterviewUpdate, current_user
                 panelist_ids = list(unique_panelists.keys())
                 _validate_eligible_panelists(db, pid, panelist_ids)
             else:
-                panelist_ids = [str(r[0]) for r in db.execute(
-                    text("SELECT user_id FROM app_private.interview_panelists WHERE session_id = :sid"),
-                    {"sid": str(session_id)}).all()]
+                panelist_ids = [
+                    str(r[0])
+                    for r in db.execute(
+                        text("SELECT user_id FROM app_private.interview_panelists WHERE session_id = :sid"),
+                        {"sid": str(session_id)},
+                    ).all()
+                ]
                 unique_panelists = None
 
             conflicts: list[dict] = []
             if new_status == "SCHEDULED":
-                conflicts = _find_panelist_conflicts(db, panelist_ids, new_starts, new_ends, exclude_session_id=str(session_id))
+                conflicts = _find_panelist_conflicts(
+                    db, panelist_ids, new_starts, new_ends, exclude_session_id=str(session_id)
+                )
                 if conflicts and not body.allow_conflict:
                     raise HTTPException(
                         status_code=409,
-                        detail={"message": "Một hoặc nhiều thành viên hội đồng đang trùng lịch phỏng vấn khác.", "conflicts": conflicts},
+                        detail={
+                            "message": "Một hoặc nhiều thành viên hội đồng đang trùng lịch phỏng vấn khác.",
+                            "conflicts": conflicts,
+                        },
                     )
 
             try:
-                updated = db.execute(text("""
+                updated = (
+                    db.execute(
+                        text("""
                     UPDATE app_private.interview_sessions
                     SET title = COALESCE(:t, title),
                         session_status = :st,
@@ -597,34 +770,64 @@ async def update_interview(session_id: UUID, body: InterviewUpdate, current_user
                         updated_at = NOW()
                     WHERE session_id = :sid
                     RETURNING *
-                """), {
-                    "t": body.title, "st": new_status, "s": new_starts, "e": new_ends,
-                    "f": new_format, "loc": new_loc,
-                    "has_notes": body.prep_notes is not None,
-                    "notes": (body.prep_notes or "").strip() or None if body.prep_notes is not None else None,
-                    "sid": str(session_id),
-                }).mappings().one()
+                """),
+                        {
+                            "t": body.title,
+                            "st": new_status,
+                            "s": new_starts,
+                            "e": new_ends,
+                            "f": new_format,
+                            "loc": new_loc,
+                            "has_notes": body.prep_notes is not None,
+                            "notes": (body.prep_notes or "").strip() or None if body.prep_notes is not None else None,
+                            "sid": str(session_id),
+                        },
+                    )
+                    .mappings()
+                    .one()
+                )
             except IntegrityError as exc:
                 db.rollback()
                 if getattr(exc.orig, "pgcode", None) == "23505":
-                    raise HTTPException(status_code=409, detail="Đã có buổi phỏng vấn khác cùng vòng đang hiệu lực") from None
+                    raise HTTPException(
+                        status_code=409, detail="Đã có buổi phỏng vấn khác cùng vòng đang hiệu lực"
+                    ) from None
                 raise
 
             if unique_panelists is not None:
-                db.execute(text("DELETE FROM app_private.interview_panelists WHERE session_id = :sid"), {"sid": str(session_id)})
+                db.execute(
+                    text("DELETE FROM app_private.interview_panelists WHERE session_id = :sid"),
+                    {"sid": str(session_id)},
+                )
                 for p_uid, p_role in unique_panelists.items():
-                    db.execute(text("""
+                    db.execute(
+                        text("""
                         INSERT INTO app_private.interview_panelists (session_id, user_id, panel_role, added_by)
                         VALUES (:sid, :uid, :role, :actor)
-                    """), {"sid": str(session_id), "uid": p_uid, "role": p_role, "actor": uid})
+                    """),
+                        {"sid": str(session_id), "uid": p_uid, "role": p_role, "actor": uid},
+                    )
 
-            _audit(db, uid, "UPDATE_INTERVIEW", str(session_id), pid, {
-                "status": new_status, "format": new_format, "had_conflict": bool(conflicts),
-            })
+            _audit(
+                db,
+                uid,
+                "UPDATE_INTERVIEW",
+                str(session_id),
+                pid,
+                {
+                    "status": new_status,
+                    "format": new_format,
+                    "had_conflict": bool(conflicts),
+                },
+            )
             db.commit()
             pmap = _load_panelists_map(db, [str(session_id)])
-            full = {**dict(updated), "position_code": existing["position_code"],
-                    "position_title": existing["position_title"], "candidate_name": existing["candidate_name"]}
+            full = {
+                **dict(updated),
+                "position_code": existing["position_code"],
+                "position_title": existing["position_title"],
+                "candidate_name": existing["candidate_name"],
+            }
             return {**_serialize_session(full, pmap.get(str(session_id), []), can_manage=True), "conflicts": conflicts}
         except HTTPException:
             db.rollback()
@@ -634,36 +837,63 @@ async def update_interview(session_id: UUID, body: InterviewUpdate, current_user
             raise
         finally:
             db.close()
+
     return await run_in_threadpool(run)
 
 
 @router.put("/{session_id}/question-notes")
-async def update_question_notes(session_id: UUID, body: QuestionNotesUpdate, current_user: dict = Depends(get_current_user)):
+async def update_question_notes(
+    session_id: UUID, body: QuestionNotesUpdate, current_user: dict = Depends(get_current_user)
+):
     """Save the interview question sheet. Only HR who manage the position may edit it."""
+
     def run():
         db = SessionLocal()
         try:
             _active_user(db, current_user["user_id"])
-            existing = db.execute(text("""
+            existing = (
+                db.execute(
+                    text("""
                 SELECT session_id, position_id FROM app_private.interview_sessions
                 WHERE session_id = :sid FOR UPDATE
-            """), {"sid": str(session_id)}).mappings().first()
+            """),
+                    {"sid": str(session_id)},
+                )
+                .mappings()
+                .first()
+            )
             if not existing:
                 raise HTTPException(status_code=404, detail="Không tìm thấy buổi phỏng vấn")
             pid = str(existing["position_id"])
             uid = current_user["user_id"]
             if not _can_manage_position(db, uid, pid):
-                raise HTTPException(status_code=403, detail="Chỉ HR phụ trách vị trí mới sửa được phiếu câu hỏi phỏng vấn")
-            row = db.execute(text("""
+                raise HTTPException(
+                    status_code=403, detail="Chỉ HR phụ trách vị trí mới sửa được phiếu câu hỏi phỏng vấn"
+                )
+            row = (
+                db.execute(
+                    text("""
                 UPDATE app_private.interview_sessions
                 SET question_notes = :notes, updated_at = NOW()
                 WHERE session_id = :sid
                 RETURNING question_notes, updated_at
-            """), {"notes": body.question_notes, "sid": str(session_id)}).mappings().one()
+            """),
+                    {"notes": body.question_notes, "sid": str(session_id)},
+                )
+                .mappings()
+                .one()
+            )
             # Audit stores only the session id and the length, never the text of the sheet.
-            _audit(db, uid, "UPDATE_INTERVIEW_QUESTION_NOTES", str(session_id), pid, {
-                "length": len(row["question_notes"] or ""),
-            })
+            _audit(
+                db,
+                uid,
+                "UPDATE_INTERVIEW_QUESTION_NOTES",
+                str(session_id),
+                pid,
+                {
+                    "length": len(row["question_notes"] or ""),
+                },
+            )
             db.commit()
             return {
                 "session_id": str(session_id),
@@ -678,25 +908,36 @@ async def update_question_notes(session_id: UUID, body: QuestionNotesUpdate, cur
             raise
         finally:
             db.close()
+
     return await run_in_threadpool(run)
 
 
 @router.get("/{session_id}/calendar.ics")
 async def download_ics(session_id: UUID, current_user: dict = Depends(get_current_user)):
     """Download an RFC 5545 .ics calendar file for Outlook / Google Calendar import."""
+
     def run():
         db = SessionLocal()
         try:
             _active_user(db, current_user["user_id"])
-            row = db.execute(text("""
+            row = (
+                db.execute(
+                    text("""
                 SELECT s.*, p.position_code, p.title AS position_title
                 FROM app_private.interview_sessions s
                 JOIN app_private.positions p ON p.position_id = s.position_id
                 WHERE s.session_id = :sid
-            """), {"sid": str(session_id)}).mappings().first()
+            """),
+                    {"sid": str(session_id)},
+                )
+                .mappings()
+                .first()
+            )
             if not row:
                 raise HTTPException(status_code=404, detail="Không tìm thấy buổi phỏng vấn")
-            if not _can_view_application(db, current_user["user_id"], str(row["application_id"]), str(row["position_id"])):
+            if not _can_view_application(
+                db, current_user["user_id"], str(row["application_id"]), str(row["position_id"])
+            ):
                 raise HTTPException(status_code=403, detail="Bạn không có quyền tải lịch buổi phỏng vấn này")
             payload = build_ics(
                 session_id=str(row["session_id"]),
@@ -714,6 +955,7 @@ async def download_ics(session_id: UUID, current_user: dict = Depends(get_curren
             return payload, filename
         finally:
             db.close()
+
     payload, filename = await run_in_threadpool(run)
     return Response(
         content=payload,

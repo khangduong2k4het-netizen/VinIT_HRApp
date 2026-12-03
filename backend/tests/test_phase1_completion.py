@@ -1,11 +1,14 @@
 """Phase 1 completion: S-19 cross-position retention queue and S-20 audit log viewer."""
+
 import os
 
 import pytest
 from sqlalchemy import text
 
-pytestmark = pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"),
-                                reason="Set TEST_DATABASE_URL to a disposable local migrated *_test database")
+pytestmark = pytest.mark.skipif(
+    not os.environ.get("TEST_DATABASE_URL"),
+    reason="Set TEST_DATABASE_URL to a disposable local migrated *_test database",
+)
 
 if os.environ.get("TEST_DATABASE_URL"):
     from app.db.database import engine
@@ -15,17 +18,23 @@ if os.environ.get("TEST_DATABASE_URL"):
 def _due_case(seed, position="pos", app="app"):
     case_id = uid()
     with engine.begin() as conn:
-        conn.execute(text("""
+        conn.execute(
+            text("""
             UPDATE app_private.positions SET status = 'CLOSED', closed_at = NOW() - INTERVAL '13 months'
             WHERE position_id = :p
-        """), {"p": seed[position]})
-        conn.execute(text("""
+        """),
+            {"p": seed[position]},
+        )
+        conn.execute(
+            text("""
             INSERT INTO app_private.application_retention_cases
                 (retention_case_id, application_id, position_id, application_opaque_id,
                  policy_version, position_closed_at, due_date, status)
             VALUES (:id, :app, :p, repeat('b', 64), 'v1.0-12month',
                     NOW() - INTERVAL '13 months', NOW() - INTERVAL '1 month', 'PENDING')
-        """), {"id": case_id, "app": seed[app], "p": seed[position]})
+        """),
+            {"id": case_id, "app": seed[app], "p": seed[position]},
+        )
     return case_id
 
 
@@ -45,11 +54,16 @@ def test_retention_queue_is_scoped_and_reports_confirm_rights(client, seed):
     hm_queue = client.get("/v1/retention/queue", headers=headers(seed["hm"])).json()
     assert hm_queue["cases"] == [] and hm_queue["closed_positions"] == []
     assert client.get("/v1/retention/queue", headers=headers(seed["hr"]), params={"status": "BOGUS"}).status_code == 400
-    assert client.get("/v1/retention/queue", headers=headers(seed["hr"]), params={"status": "DELETED"}).json()["cases"] == []
+    assert (
+        client.get("/v1/retention/queue", headers=headers(seed["hr"]), params={"status": "DELETED"}).json()["cases"]
+        == []
+    )
 
     with engine.begin() as conn:
-        conn.execute(text("INSERT INTO app_private.user_role_assignments(user_id, role_code) VALUES (:u, 'HR_LEAD')"),
-                     {"u": seed["other"]})
+        conn.execute(
+            text("INSERT INTO app_private.user_role_assignments(user_id, role_code) VALUES (:u, 'HR_LEAD')"),
+            {"u": seed["other"]},
+        )
     lead = client.get("/v1/retention/queue", headers=headers(seed["other"])).json()
     assert {c["retention_case_id"] for c in lead["cases"]} == {mine, other}
     assert all(c["can_confirm"] for c in lead["cases"])
@@ -57,14 +71,19 @@ def test_retention_queue_is_scoped_and_reports_confirm_rights(client, seed):
 
 def test_audit_log_is_admin_only_filterable_and_hides_metadata(client, seed):
     with engine.begin() as conn:
-        conn.execute(text("INSERT INTO app_private.user_role_assignments(user_id, role_code) VALUES (:u, 'ADMIN')"),
-                     {"u": seed["other"]})
-        conn.execute(text("""
+        conn.execute(
+            text("INSERT INTO app_private.user_role_assignments(user_id, role_code) VALUES (:u, 'ADMIN')"),
+            {"u": seed["other"]},
+        )
+        conn.execute(
+            text("""
             INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, position_id, outcome, metadata)
             VALUES (:hr, 'UPDATE_POSITION', 'POSITION', :p, :p, 'SUCCESS', '{"secret": "do-not-leak"}'::jsonb),
                    (:hr, 'SHARE_SHORTLIST', 'SHORTLIST_SHARE', :p, :p, 'SUCCESS', NULL),
                    (:hm, 'REVIEW_CRITERIA', 'CRITERIA_VERSION', :p, :p2, 'APPROVED', NULL)
-        """), {"hr": seed["hr"], "hm": seed["hm"], "p": seed["pos"], "p2": seed["pos2"]})
+        """),
+            {"hr": seed["hr"], "hm": seed["hm"], "p": seed["pos"], "p2": seed["pos2"]},
+        )
     route = "/v1/admin/audit/events"
     assert client.get(route, headers=headers(seed["hr"])).status_code == 403
     admin = headers(seed["other"])

@@ -4,6 +4,7 @@ No values or reversible redaction map are logged or sent to the model.  Free
 text can contain unlabelled names, addresses or other identifying information;
 a private model and network-level egress controls are still required.
 """
+
 import re
 import unicodedata
 from typing import Any
@@ -50,23 +51,40 @@ _BIRTH_DATE = re.compile(
 # Unlabelled Vietnamese street addresses: a house number, then comma-separated
 # parts ending in a city, or a ward/district/province word. Kept narrow so work
 # locations such as "FPT Software, Hanoi" stay readable.
-_CITY = (r"(?:Hà\s*Nội|Ha\s*Noi|Hanoi|Hồ\s*Chí\s*Minh|Ho\s*Chi\s*Minh|HCMC|TP\.?\s*HCM|Đà\s*Nẵng|Da\s*Nang|"
-         r"Hải\s*Phòng|Hai\s*Phong|Cần\s*Thơ|Can\s*Tho|Việt\s*Nam|Viet\s*Nam|Vietnam)")
-_HOUSE = (r"(?<![\w/.])(?:số\s*)?(?!(?:19|20)\d{2}\b)\d{1,5}[a-z]?(?:/\d{1,5}){0,3}"
-          r"(?!\s*\+?\s*(?:years?|yrs?|năm|tháng|months?|weeks?|tuần|%|người|people|members?)\b)")
+_CITY = (
+    r"(?:Hà\s*Nội|Ha\s*Noi|Hanoi|Hồ\s*Chí\s*Minh|Ho\s*Chi\s*Minh|HCMC|TP\.?\s*HCM|Đà\s*Nẵng|Da\s*Nang|"
+    r"Hải\s*Phòng|Hai\s*Phong|Cần\s*Thơ|Can\s*Tho|Việt\s*Nam|Viet\s*Nam|Vietnam)"
+)
+_HOUSE = (
+    r"(?<![\w/.])(?:số\s*)?(?!(?:19|20)\d{2}\b)\d{1,5}[a-z]?(?:/\d{1,5}){0,3}"
+    r"(?!\s*\+?\s*(?:years?|yrs?|năm|tháng|months?|weeks?|tuần|%|người|people|members?)\b)"
+)
 _STREET = r"(?:đường|phố|ngõ|ngách|hẻm|kiệt|street|st\.|road|rd\.|lane|alley|avenue|ave\.)"
 _ADDRESS = re.compile(
     # "123 Nguyễn Trãi, Thanh Xuân, Hà Nội": at least two commas before the city
-    r"(?i)" + _HOUSE + r"\s+[^\n,;:]{2,40}(?:,\s*[^\n,;:]{2,40}){1,3},\s*" + _CITY + r"\b"
+    r"(?i)"
+    + _HOUSE
+    + r"\s+[^\n,;:]{2,40}(?:,\s*[^\n,;:]{2,40}){1,3},\s*"
+    + _CITY
+    + r"\b"
     # "12 Tran Hung Dao Street, Hanoi": a street word, then the city
-    + r"|" + _HOUSE + r"\s+[^\n,;:]{0,40}\b" + _STREET + r"[^\n,;:]{0,40},\s*(?:[^\n,;:]{2,40},\s*){0,2}" + _CITY + r"\b"
+    + r"|"
+    + _HOUSE
+    + r"\s+[^\n,;:]{0,40}\b"
+    + _STREET
+    + r"[^\n,;:]{0,40},\s*(?:[^\n,;:]{2,40},\s*){0,2}"
+    + _CITY
+    + r"\b"
     # "Số 12/3 ngõ 45 ..., phường ..., quận ...": a ward/district/province word
-    + r"|" + _HOUSE + r"\s+[^\n;:]{0,60}?\b(?:phường|quận|huyện|thị\s*xã|thị\s*trấn|tỉnh)\b[^\n;]{0,80}"
+    + r"|"
+    + _HOUSE
+    + r"\s+[^\n;:]{0,60}?\b(?:phường|quận|huyện|thị\s*xã|thị\s*trấn|tỉnh)\b[^\n;]{0,80}"
 )
 
 
 def _mask_numbers(text: str) -> str:
     """Phone and ID numbers (9+ digits), including OCR-garbled digits."""
+
     def plain(match: re.Match) -> str:
         value = match.group()
         if _YEAR_RANGE.search(value):
@@ -124,8 +142,11 @@ def redact_text(value: str, *, detect_first_line_name: bool = False) -> str:
 def _plausible_name(value: str) -> bool:
     """2-5 words of letters. Names come from a label or from find_candidate_names, both already vetted."""
     words = value.strip().split()
-    return (2 <= len(words) <= 5 and len(value.strip()) >= 5
-            and all(word.replace("-", "").replace("'", "").replace(".", "").isalpha() for word in words))
+    return (
+        2 <= len(words) <= 5
+        and len(value.strip()) >= 5
+        and all(word.replace("-", "").replace("'", "").replace(".", "").isalpha() for word in words)
+    )
 
 
 def _replace_name(text: str, name: str) -> str:

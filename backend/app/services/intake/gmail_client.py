@@ -7,6 +7,7 @@ subscription Gmail publishes to (pubsub). HRA never sends mail through Gmail.
 Errors carry a short code only; message content, tokens and addresses are never
 put into exception text or logs.
 """
+
 from __future__ import annotations
 
 import base64
@@ -43,6 +44,7 @@ def configured() -> bool:
 
 # ---- token storage ----------------------------------------------------------------
 
+
 def _fernet() -> Fernet:
     key = (settings.MAILBOX_ENCRYPTION_KEY or settings.AI_CONFIG_ENCRYPTION_KEY or "").strip()
     if not key:
@@ -66,20 +68,39 @@ def decrypt_token(ciphertext: str) -> str:
 
 # ---- OAuth ------------------------------------------------------------------------
 
+
 def auth_url(state: str) -> str:
-    return AUTH_URL + "?" + urlencode({
-        "client_id": settings.GMAIL_CLIENT_ID, "redirect_uri": settings.GMAIL_REDIRECT_URI,
-        "response_type": "code", "scope": " ".join(SCOPES), "access_type": "offline",
-        # Always ask, so Google returns a refresh token even when the account consented before.
-        "prompt": "consent", "state": state, "include_granted_scopes": "true",
-    })
+    return (
+        AUTH_URL
+        + "?"
+        + urlencode(
+            {
+                "client_id": settings.GMAIL_CLIENT_ID,
+                "redirect_uri": settings.GMAIL_REDIRECT_URI,
+                "response_type": "code",
+                "scope": " ".join(SCOPES),
+                "access_type": "offline",
+                # Always ask, so Google returns a refresh token even when the account consented before.
+                "prompt": "consent",
+                "state": state,
+                "include_granted_scopes": "true",
+            }
+        )
+    )
 
 
 def exchange_code(code: str) -> dict:
-    resp = httpx.post(TOKEN_URL, data={
-        "code": code, "client_id": settings.GMAIL_CLIENT_ID, "client_secret": settings.GMAIL_CLIENT_SECRET,
-        "redirect_uri": settings.GMAIL_REDIRECT_URI, "grant_type": "authorization_code",
-    }, timeout=20)
+    resp = httpx.post(
+        TOKEN_URL,
+        data={
+            "code": code,
+            "client_id": settings.GMAIL_CLIENT_ID,
+            "client_secret": settings.GMAIL_CLIENT_SECRET,
+            "redirect_uri": settings.GMAIL_REDIRECT_URI,
+            "grant_type": "authorization_code",
+        },
+        timeout=20,
+    )
     if resp.status_code != 200:
         raise GmailError("CODE_EXCHANGE_FAILED", resp.status_code)
     data = resp.json()
@@ -102,10 +123,16 @@ def access_token(refresh_token: str) -> str:
         cached = _token_cache.get(key)
         if cached and cached[1] > time.time() + 60:
             return cached[0]
-    resp = httpx.post(TOKEN_URL, data={
-        "refresh_token": refresh_token, "client_id": settings.GMAIL_CLIENT_ID,
-        "client_secret": settings.GMAIL_CLIENT_SECRET, "grant_type": "refresh_token",
-    }, timeout=20)
+    resp = httpx.post(
+        TOKEN_URL,
+        data={
+            "refresh_token": refresh_token,
+            "client_id": settings.GMAIL_CLIENT_ID,
+            "client_secret": settings.GMAIL_CLIENT_SECRET,
+            "grant_type": "refresh_token",
+        },
+        timeout=20,
+    )
     if resp.status_code != 200:
         error = ""
         try:
@@ -127,11 +154,14 @@ def forget_token(refresh_token: str) -> None:
 
 # ---- Gmail ------------------------------------------------------------------------
 
-def _call(method: str, url: str, token: str, *, params: dict | None = None, json: Any = None,
-          timeout: float = 30) -> dict:
+
+def _call(
+    method: str, url: str, token: str, *, params: dict | None = None, json: Any = None, timeout: float = 30
+) -> dict:
     try:
-        resp = httpx.request(method, url, headers={"Authorization": f"Bearer {token}"}, params=params, json=json,
-                             timeout=timeout)
+        resp = httpx.request(
+            method, url, headers={"Authorization": f"Bearer {token}"}, params=params, json=json, timeout=timeout
+        )
     except httpx.HTTPError:
         raise GmailError("GOOGLE_UNREACHABLE") from None
     if resp.status_code == 404:
@@ -149,8 +179,12 @@ def get_profile(token: str) -> dict:
 
 def watch(token: str, topic: str) -> dict:
     """Ask Gmail to publish INBOX changes to the Pub/Sub topic (valid about 7 days)."""
-    return _call("POST", f"{GMAIL}/watch", token,
-                 json={"topicName": topic, "labelIds": ["INBOX"], "labelFilterBehavior": "include"})
+    return _call(
+        "POST",
+        f"{GMAIL}/watch",
+        token,
+        json={"topicName": topic, "labelIds": ["INBOX"], "labelFilterBehavior": "include"},
+    )
 
 
 def stop_watch(token: str) -> None:
@@ -168,8 +202,12 @@ def history_message_ids(token: str, start_history_id: str, max_pages: int = 50) 
     pages = 0
     while pages < max_pages:
         pages += 1
-        params = {"startHistoryId": start_history_id, "historyTypes": "messageAdded", "labelId": "INBOX",
-                  "maxResults": 100}
+        params = {
+            "startHistoryId": start_history_id,
+            "historyTypes": "messageAdded",
+            "labelId": "INBOX",
+            "maxResults": 100,
+        }
         if page:
             params["pageToken"] = page
         data = _call("GET", f"{GMAIL}/history", token, params=params)
@@ -186,7 +224,9 @@ def history_message_ids(token: str, start_history_id: str, max_pages: int = 50) 
 
 
 def recent_inbox_ids(token: str, newer_than_days: int = 2) -> list[str]:
-    data = _call("GET", f"{GMAIL}/messages", token, params={"q": f"in:inbox newer_than:{newer_than_days}d", "maxResults": 100})
+    data = _call(
+        "GET", f"{GMAIL}/messages", token, params={"q": f"in:inbox newer_than:{newer_than_days}d", "maxResults": 100}
+    )
     return [m["id"] for m in data.get("messages", [])]
 
 
@@ -203,8 +243,12 @@ def ensure_labels(token: str, names: list[str]) -> dict[str, str]:
     existing = {item["name"]: item["id"] for item in _call("GET", f"{GMAIL}/labels", token).get("labels", [])}
     for name in names:
         if name not in existing:
-            created = _call("POST", f"{GMAIL}/labels", token,
-                            json={"name": name, "labelListVisibility": "labelShow", "messageListVisibility": "show"})
+            created = _call(
+                "POST",
+                f"{GMAIL}/labels",
+                token,
+                json={"name": name, "labelListVisibility": "labelShow", "messageListVisibility": "show"},
+            )
             existing[name] = created["id"]
     return {name: existing[name] for name in names}
 
@@ -222,6 +266,7 @@ def replace_label(token: str, message_id: str, add_label_id: str, remove_label_i
 
 # ---- Pub/Sub ----------------------------------------------------------------------
 
+
 def pull(token: str, subscription: str, max_messages: int = 20) -> list[dict]:
     """Messages Gmail published since the last pull (waits briefly when there are none)."""
     data = _call("POST", f"{PUBSUB}/{subscription}:pull", token, json={"maxMessages": max_messages}, timeout=40)
@@ -234,6 +279,7 @@ def ack(token: str, subscription: str, ack_ids: list[str]) -> None:
 
 
 # ---- message parsing ---------------------------------------------------------------
+
 
 def b64url(data: str) -> bytes:
     return base64.urlsafe_b64decode(data + "=" * (-len(data) % 4)) if data else b""

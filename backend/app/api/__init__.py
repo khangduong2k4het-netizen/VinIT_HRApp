@@ -1,6 +1,38 @@
 from fastapi import APIRouter
-from . import quality, cross_duplicates, candidate_reports, public_intake, talent_pool, partner_intake, candidate_emails, mailbox, interviews, evidence_signoffs, candidate_accounts
-from . import auth, users, positions, criteria, applications, assessments, shortlist, dashboard, admin, account_admin, reset_requests, admin_recovery, operations, candidate_details, departments, retention, rubric_library, scorecards, analytics
+from . import (
+    quality,
+    cross_duplicates,
+    candidate_reports,
+    public_intake,
+    talent_pool,
+    partner_intake,
+    candidate_emails,
+    mailbox,
+    interviews,
+    evidence_signoffs,
+    candidate_accounts,
+)
+from . import (
+    auth,
+    users,
+    positions,
+    criteria,
+    applications,
+    assessments,
+    shortlist,
+    dashboard,
+    admin,
+    account_admin,
+    reset_requests,
+    admin_recovery,
+    operations,
+    candidate_details,
+    departments,
+    retention,
+    rubric_library,
+    scorecards,
+    analytics,
+)
 
 api_router = APIRouter()
 api_router.include_router(quality.router, prefix="/quality", tags=["Quality Inspection"])

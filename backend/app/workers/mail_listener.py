@@ -6,6 +6,7 @@ new mail. It also re-syncs every GMAIL_FALLBACK_SYNC_MINUTES in case a
 notification was missed, and keeps the Gmail watch renewed (it lasts ~7 days).
 Without a Pub/Sub subscription configured it simply checks every minute.
 """
+
 from __future__ import annotations
 
 import threading

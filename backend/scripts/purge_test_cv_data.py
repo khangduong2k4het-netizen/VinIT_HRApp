@@ -84,9 +84,12 @@ TARGET_COUNT_QUERIES: dict[str, str] = {
 # applications. Several tables also cascade, but the reset must not depend on
 # remembering which relation happens to cascade in a given migration.
 DELETE_STATEMENTS: list[tuple[str, str]] = [
-    ("shortlist_feedback", """
+    (
+        "shortlist_feedback",
+        """
         DELETE FROM app_private.shortlist_feedback WHERE application_id IS NOT NULL
-    """),
+    """,
+    ),
     ("shortlist_share_items", "DELETE FROM app_private.shortlist_share_items"),
     ("ranking_items", "DELETE FROM app_private.ranking_items"),
     ("duplicate_signals", "DELETE FROM app_private.duplicate_signals"),
@@ -97,18 +100,24 @@ DELETE_STATEMENTS: list[tuple[str, str]] = [
     ("application_identities", "DELETE FROM app_private.application_identities"),
     ("application_status_events", "DELETE FROM app_private.application_status_events"),
     ("application_documents", "DELETE FROM app_private.application_documents"),
-    ("cv_batch_items_unlink", """
+    (
+        "cv_batch_items_unlink",
+        """
         UPDATE app_private.cv_batch_items
         SET application_id = NULL, original_filename = '[DELETED]'
         WHERE application_id IS NOT NULL
-    """),
+    """,
+    ),
     ("applications", "DELETE FROM app_private.applications"),
-    ("empty_ranking_runs", """
+    (
+        "empty_ranking_runs",
+        """
         DELETE FROM app_private.ranking_runs r
         WHERE NOT EXISTS (
             SELECT 1 FROM app_private.ranking_items i WHERE i.ranking_run_id = r.ranking_run_id
         )
-    """),
+    """,
+    ),
 ]
 
 
@@ -122,21 +131,37 @@ def _collect_counts(db, queries: dict[str, str]) -> dict[str, int]:
 
 
 def _active_operation_count(db) -> int:
-    return int(db.execute(text("""
+    return int(
+        db.execute(
+            text("""
         SELECT count(*) FROM app_private.operations WHERE status IN ('PENDING', 'PROCESSING')
-    """)).scalar_one())
+    """)
+        ).scalar_one()
+    )
 
 
 def _collect_storage_inputs(db) -> tuple[list[dict[str, Any]], list[str]]:
-    originals = [dict(row) for row in db.execute(text("""
+    originals = [
+        dict(row)
+        for row in db.execute(
+            text("""
         SELECT bucket, storage_path FROM app_private.application_documents
-    """)).mappings().all()]
-    extracted_paths = [row[0] for row in db.execute(text("""
+    """)
+        )
+        .mappings()
+        .all()
+    ]
+    extracted_paths = [
+        row[0]
+        for row in db.execute(
+            text("""
         SELECT pr.extracted_text_storage_path
         FROM app_private.document_processing_runs pr
         JOIN app_private.application_documents d ON d.document_id = pr.document_id
         WHERE pr.extracted_text_storage_path IS NOT NULL
-    """)).all()]
+    """)
+        ).all()
+    ]
     return originals, extracted_paths
 
 
@@ -183,11 +208,7 @@ def list_storage_paths(bucket: str) -> list[str]:
         bucket_dir = Path(settings.LOCAL_STORAGE_PATH).expanduser() / bucket
         if not bucket_dir.exists():
             return []
-        return sorted(
-            path.relative_to(bucket_dir).as_posix()
-            for path in bucket_dir.rglob("*")
-            if path.is_file()
-        )
+        return sorted(path.relative_to(bucket_dir).as_posix() for path in bucket_dir.rglob("*") if path.is_file())
     if backend == "supabase":
         from app.db.supabase import get_supabase_client
 
@@ -210,9 +231,7 @@ def purge_storage_orphans() -> dict[str, dict[str, int]]:
     for bucket in (settings.SUPABASE_STORAGE_BUCKET_CV, settings.SUPABASE_STORAGE_BUCKET_EXTRACTED):
         paths = list_storage_paths(bucket)
         delete_summary = (
-            delete_storage_objects(
-                [{"bucket": bucket, "storage_path": path} for path in paths], []
-            )
+            delete_storage_objects([{"bucket": bucket, "storage_path": path} for path in paths], [])
             if paths
             else {"storage_objects_deleted": 0, "storage_objects_missing": 0}
         )
@@ -301,8 +320,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true", help="only print aggregate counts; this is the default")
     parser.add_argument("--execute", action="store_true", help="perform the purge")
-    parser.add_argument("--include-storage-orphans", action="store_true",
-                        help="also list/delete every remaining object in the configured CV buckets")
+    parser.add_argument(
+        "--include-storage-orphans",
+        action="store_true",
+        help="also list/delete every remaining object in the configured CV buckets",
+    )
     parser.add_argument("--confirm", default="", help=f"required with --execute: {CONFIRMATION}")
     args = parser.parse_args(argv)
     if args.dry_run and args.execute:
@@ -314,7 +336,10 @@ def main(argv: list[str] | None = None) -> int:
             include_storage_orphans=args.include_storage_orphans,
         )
     except Exception as exc:
-        print(json.dumps({"ok": False, "error_type": type(exc).__name__, "error": str(exc)}, ensure_ascii=False), file=sys.stderr)
+        print(
+            json.dumps({"ok": False, "error_type": type(exc).__name__, "error": str(exc)}, ensure_ascii=False),
+            file=sys.stderr,
+        )
         return 1
     print(json.dumps({"ok": True, **result}, ensure_ascii=False, indent=2, sort_keys=True))
     return 0

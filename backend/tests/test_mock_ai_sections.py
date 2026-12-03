@@ -1,5 +1,6 @@
 """Mock AI reads JD section headings, and an AI draft without preferred
 criteria starts at 100/0 so approval is not blocked by an empty 30% group."""
+
 from app.api.criteria import draft_group_totals
 from app.services.ai.mock_ai import _criteria_from_jd, _joined_lines
 
@@ -26,8 +27,10 @@ Benefits
 
 def _by_category(jd):
     criteria = _criteria_from_jd({"untrusted_job_description": jd})["criteria"]
-    return ([c["description"] for c in criteria if c["category"] == "MUST_HAVE"],
-            [c["description"] for c in criteria if c["category"] == "NICE_TO_HAVE"])
+    return (
+        [c["description"] for c in criteria if c["category"] == "MUST_HAVE"],
+        [c["description"] for c in criteria if c["category"] == "NICE_TO_HAVE"],
+    )
 
 
 def test_items_under_nice_to_have_heading_become_preferred():
@@ -62,6 +65,7 @@ def test_draft_without_preferred_criteria_gets_100_0():
 
 def _outcomes(keywords, cv):
     from app.services.ai.mock_ai import _match_criteria
+
     rubric = [{"criterion_id": "c1", "name": "x", "description": "x", "expected_evidence_keywords": keywords}]
     return _match_criteria({"untrusted_rubric": rubric, "untrusted_redacted_cv": cv})["findings"][0]["outcome"]
 
@@ -79,6 +83,7 @@ def test_keywords_match_whole_words_only():
 
 def test_python_binding_name_counts_as_the_tool():
     from app.services.ai.mock_ai import _mentions
+
     assert _mentions("Spark", "Built Airflow and PySpark pipelines.")
     assert _mentions("Spark", "Apache Spark jobs")
     assert not _mentions("Java", "JavaScript apps")

@@ -6,6 +6,7 @@ DOCX files are written outside the source pack (default
 ``staging/generated``) so operators can upload them to a staging environment
 without editing the reviewed source text.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -31,8 +32,7 @@ def _require(condition: bool, message: str) -> None:
 
 def validate_manifest(manifest: dict, *, manifest_path: Path = DEFAULT_MANIFEST) -> list[Path]:
     """Validate the synthetic pack and return candidate source paths."""
-    _require(manifest.get("data_classification") == "SYNTHETIC_ONLY",
-             "staging fixture manifest must be SYNTHETIC_ONLY")
+    _require(manifest.get("data_classification") == "SYNTHETIC_ONLY", "staging fixture manifest must be SYNTHETIC_ONLY")
     allowed_domains = set(manifest.get("allowed_email_domains") or [])
     _require("example.test" in allowed_domains, "example.test must be an allowed staging domain")
 
@@ -57,15 +57,19 @@ def validate_manifest(manifest: dict, *, manifest_path: Path = DEFAULT_MANIFEST)
         key = candidate.get("key")
         _require(key and key not in candidate_keys, f"duplicate or missing candidate key: {key}")
         candidate_keys.add(key)
-        _require(candidate.get("position_key") in position_keys,
-                 f"candidate {key} references unknown position {candidate.get('position_key')}")
+        _require(
+            candidate.get("position_key") in position_keys,
+            f"candidate {key} references unknown position {candidate.get('position_key')}",
+        )
         check_identity(f"candidate {key}", candidate.get("identity") or {})
         source = base_dir / str(candidate.get("source_file") or "")
         _require(source.is_file(), f"candidate {key} source file is missing: {source}")
         source_paths.append(source)
         for criterion, outcome in (candidate.get("expected_criteria") or {}).items():
-            _require(outcome in ALLOWED_OUTCOMES,
-                     f"candidate {key} criterion {criterion} has invalid expected outcome {outcome}")
+            _require(
+                outcome in ALLOWED_OUTCOMES,
+                f"candidate {key} criterion {criterion} has invalid expected outcome {outcome}",
+            )
 
     for fixture in manifest.get("special_fixtures", []):
         source = base_dir / str(fixture.get("source_file") or "")
@@ -118,9 +122,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"OK: {args.manifest} is a valid synthetic staging pack")
         return 0
 
-    generated = generate_docx_fixtures(
-        manifest, manifest_path=args.manifest, output_dir=args.output_dir
-    )
+    generated = generate_docx_fixtures(manifest, manifest_path=args.manifest, output_dir=args.output_dir)
     for path in generated:
         print(path)
     return 0

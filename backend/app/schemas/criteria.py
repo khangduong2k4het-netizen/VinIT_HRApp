@@ -52,8 +52,10 @@ class RequirementSpec(BaseSchema):
         if self.kind == "DEGREE" and self.required_degree_level is None:
             raise ValueError("Tiêu chí bằng cấp cần required_degree_level")
         if self.kind == "LANGUAGE" and not (
-            self.required_languages or self.required_ielts is not None
-            or self.required_toeic is not None or self.required_cefr
+            self.required_languages
+            or self.required_ielts is not None
+            or self.required_toeic is not None
+            or self.required_cefr
             or self.required_language_rank is not None
         ):
             raise ValueError("Tiêu chí ngoại ngữ cần ngôn ngữ hoặc mức yêu cầu")

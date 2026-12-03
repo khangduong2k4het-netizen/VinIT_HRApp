@@ -44,7 +44,7 @@ class PositionCreate(PositionBase):
     jd_content: str = Field(..., description="Job Description text content in English")
     hiring_manager_user_id: Optional[UUID] = Field(
         None,
-        description="User ID of the Hiring Manager responsible for this position (will auto-assign HIRING_MANAGER role)"
+        description="User ID of the Hiring Manager responsible for this position (will auto-assign HIRING_MANAGER role)",
     )
     # The HR Recruiter who owns the position. Required when HR Lead or Admin creates it;
     # a recruiter creating a position owns it (any other value is refused).

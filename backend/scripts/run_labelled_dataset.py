@@ -14,6 +14,7 @@ Only for synthetic data on a local/test server. Usage (from backend/):
     python scripts/run_labelled_dataset.py --dataset ../staging/synthetic/labelled_cvs --users-file path/to/users.json [--limit 1]
 users.json: {"hr": {"email", "password"}, "hm": {"email", "password"}}
 """
+
 from __future__ import annotations
 
 import argparse
@@ -98,24 +99,42 @@ def main() -> int:
                 skills = job.get("skills")
                 if isinstance(skills, list):
                     skills = ", ".join(str(s) for s in skills)
-                jd = "\n\n".join(str(part).strip() for part in (
-                    job.get("description"), job.get("requirements"), f"Skills: {skills}" if skills else None) if part)
-                created = api.post("/positions", headers=hr, json={"department_id": department_id, "title": title,
-                                                                   "jd_content": jd, "hiring_manager_user_id": hm_id})
+                jd = "\n\n".join(
+                    str(part).strip()
+                    for part in (
+                        job.get("description"),
+                        job.get("requirements"),
+                        f"Skills: {skills}" if skills else None,
+                    )
+                    if part
+                )
+                created = api.post(
+                    "/positions",
+                    headers=hr,
+                    json={
+                        "department_id": department_id,
+                        "title": title,
+                        "jd_content": jd,
+                        "hiring_manager_user_id": hm_id,
+                    },
+                )
                 if created.status_code != 201:
                     entry["error"] = f"create position: {created.status_code} {created.text[:200]}"
-                    print("!", job["title"], entry["error"]); continue
+                    print("!", job["title"], entry["error"])
+                    continue
                 position_id = created.json()["position_id"]
             versions = api.get(f"/criteria/position/{position_id}/versions", headers=hr)
             if versions.status_code != 200:
                 entry["error"] = f"read criteria: {versions.status_code} {versions.text[:200]}"
-                print("!", job["title"], entry["error"]); continue
+                print("!", job["title"], entry["error"])
+                continue
             version = versions.json()[0] if versions.json() else None
             if version is None:
                 draft = api.post(f"/criteria/generate/{position_id}", headers=hr)
                 if draft.status_code != 202:
                     entry["error"] = f"generate criteria: {draft.status_code} {draft.text[:200]}"
-                    print("!", job["title"], entry["error"]); continue
+                    print("!", job["title"], entry["error"])
+                    continue
                 version = draft.json()
             entry["criteria"] = len(version["criteria"])
             entry["fairness_warnings"] = [w["name"] for w in version.get("fairness_warnings", [])]
@@ -124,17 +143,20 @@ def main() -> int:
                 a1 = api.post(approve, headers=hr, json={"action": "APPROVE"})
                 if a1.status_code != 200:
                     entry["error"] = f"HR approve: {a1.status_code} {a1.text[:300]}"
-                    print("!", job["title"], entry["error"]); continue
+                    print("!", job["title"], entry["error"])
+                    continue
                 version = a1.json()
             if version["status"] == "PENDING_HM_APPROVAL":
                 a2 = api.post(approve, headers=hm, json={"action": "APPROVE"})
                 if a2.status_code != 200:
                     entry["error"] = f"HM approve: {a2.status_code} {a2.text[:300]}"
-                    print("!", job["title"], entry["error"]); continue
+                    print("!", job["title"], entry["error"])
+                    continue
                 version = a2.json()
             if version["status"] != "APPROVED":
                 entry["error"] = f"criteria not approved (status {version['status']})"
-                print("!", job["title"], entry["error"]); continue
+                print("!", job["title"], entry["error"])
+                continue
             files = []
             for label in LABELS:
                 content = (args.dataset / row[label]["file"]).read_bytes()
@@ -142,7 +164,8 @@ def main() -> int:
             upload = api.post(f"/applications/upload-batch/{position_id}", headers=hr, files=files)
             if upload.status_code != 202:
                 entry["error"] = f"upload: {upload.status_code} {upload.text[:200]}"
-                print("!", job["title"], entry["error"]); continue
+                print("!", job["title"], entry["error"])
+                continue
             entry["operation_id"] = upload.json()["operation_id"]
             print(f"+ {job['title']}: {entry['criteria']} criteria, 3 CVs queued")
         entry["position_id"] = position_id
@@ -173,14 +196,21 @@ def main() -> int:
         for app in apps:
             for doc in app.get("documents", []):
                 by_file[doc["original_filename"]] = app["application_id"]
-        ranking = {r["application_id"]: r for r in api.get(f"/assessments/ranking/latest/{e['position_id']}", headers=hr).json()}
+        ranking = {
+            r["application_id"]: r
+            for r in api.get(f"/assessments/ranking/latest/{e['position_id']}", headers=hr).json()
+        }
         scored = {}
         for label in LABELS:
             app_id = by_file.get(row[label]["name"].replace(" ", "_") + ".pdf")
             r = ranking.get(app_id) if app_id else None
-            scored[label] = {"candidate": row[label]["name"], "rank": r and r["rank_number"],
-                             "score": r and r["matching_score"], "coverage": r and r["evidence_coverage"],
-                             "status": (r and r["matching_status"]) or "NOT_RANKED"}
+            scored[label] = {
+                "candidate": row[label]["name"],
+                "rank": r and r["rank_number"],
+                "score": r and r["matching_score"],
+                "coverage": r and r["evidence_coverage"],
+                "status": (r and r["matching_status"]) or "NOT_RANKED",
+            }
             status_by_label[label][scored[label]["status"]] = status_by_label[label].get(scored[label]["status"], 0) + 1
         e["candidates"] = scored
 
@@ -191,26 +221,40 @@ def main() -> int:
         evaluated += 1
         e["top1_correct"] = key("phu_hop") > max(key("khong_phu_hop"), key("khong_lien_quan"))
         top1 += e["top1_correct"]
-        for better, worse in (("phu_hop", "khong_phu_hop"), ("phu_hop", "khong_lien_quan"), ("khong_phu_hop", "khong_lien_quan")):
+        for better, worse in (
+            ("phu_hop", "khong_phu_hop"),
+            ("phu_hop", "khong_lien_quan"),
+            ("khong_phu_hop", "khong_lien_quan"),
+        ):
             pairs_total += 1
             pairs_ok += key(better) > key(worse)
 
-    summary = {"jobs_evaluated": evaluated, "jobs_with_errors": sum(1 for e in results if e.get("error")),
-               "top1_accuracy": round(top1 / evaluated, 3) if evaluated else None,
-               "pairwise_accuracy": round(pairs_ok / pairs_total, 3) if pairs_total else None,
-               "matching_status_by_label": status_by_label}
+    summary = {
+        "jobs_evaluated": evaluated,
+        "jobs_with_errors": sum(1 for e in results if e.get("error")),
+        "top1_accuracy": round(top1 / evaluated, 3) if evaluated else None,
+        "pairwise_accuracy": round(pairs_ok / pairs_total, 3) if pairs_total else None,
+        "matching_status_by_label": status_by_label,
+    }
     print("\n=== Kết quả theo JD (điểm: phù hợp / không phù hợp / không liên quan) ===")
     for e in results:
         if e.get("candidates"):
             c = e["candidates"]
-            print(f"{'OK ' if e['top1_correct'] else 'SAI'} {e['title'][:48]:48} "
-                  + " / ".join(f"{c[l]['score'] if c[l]['score'] is not None else '—'} ({c[l]['status'][:5]})" for l in LABELS))
+            print(
+                f"{'OK ' if e['top1_correct'] else 'SAI'} {e['title'][:48]:48} "
+                + " / ".join(
+                    f"{c[l]['score'] if c[l]['score'] is not None else '—'} ({c[l]['status'][:5]})" for l in LABELS
+                )
+            )
         else:
             print(f"LỖI {e['title'][:48]:48} {e.get('error') or e.get('operation_status')}")
     print("\n=== Tổng hợp ===")
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     if args.report:
-        args.report.write_text(json.dumps({"summary": summary, "jobs": results}, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+        args.report.write_text(
+            json.dumps({"summary": summary, "jobs": results}, ensure_ascii=False, indent=2, default=str),
+            encoding="utf-8",
+        )
         print("report:", args.report)
     return 0
 

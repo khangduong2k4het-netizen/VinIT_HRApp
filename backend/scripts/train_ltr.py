@@ -31,8 +31,7 @@ def main() -> int:
     parser.add_argument("--min-pairwise", type=float, default=0.65)
     parser.add_argument("--min-holdout-examples", type=int, default=20)
     parser.add_argument("--min-holdout-groups", type=int, default=2)
-    parser.add_argument("--check", action="store_true",
-                        help="Exit 2 when holdout metrics fail the gates")
+    parser.add_argument("--check", action="store_true", help="Exit 2 when holdout metrics fail the gates")
     args = parser.parse_args()
 
     payload = json.loads(Path(args.input).read_text(encoding="utf-8"))
@@ -41,8 +40,7 @@ def main() -> int:
         print("Input must be a JSON list or an object with an examples list", file=sys.stderr)
         return 1
     try:
-        artifact = train_ltr_model(
-            examples, min_examples=args.min_examples, min_groups=args.min_groups)
+        artifact = train_ltr_model(examples, min_examples=args.min_examples, min_groups=args.min_groups)
     except LTRError as exc:
         print(str(exc), file=sys.stderr)
         return 1
@@ -63,8 +61,7 @@ def main() -> int:
         "passed": all(gates.values()),
         "checks": gates,
     }
-    Path(args.output).write_text(
-        json.dumps(artifact, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    Path(args.output).write_text(json.dumps(artifact, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     report = {
         "model_version": artifact["model_version"],
         "training": artifact["training"],

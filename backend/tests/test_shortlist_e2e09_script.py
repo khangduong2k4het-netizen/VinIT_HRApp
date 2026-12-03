@@ -19,22 +19,42 @@ def config_dir(tmp_path, monkeypatch):
 
 
 def pre_responses():
-    return [(200, {"access_token": "hm-secret-token"}),
-            (200, {"user_id": helper.HM, "system_roles": ["HIRING_MANAGER"],
-                   "must_change_password": False,
-                   "position_assignments": [{"position_id": helper.POSITION, "position_role": "HIRING_MANAGER"}]}),
-            (200, {"status": "ACTIVE", "allow_cv_view": False, "position_id": helper.POSITION,
-                   "shared_with": helper.HM, "applications": [{"application_id": helper.SHARED}],
-                   "feedback": [{"feedback_id": "feedback"}]}),
-            (200, {"can_view_cv": False, "documents": []}), (403, {}), (403, {}),
-            (200, {"access_token": "admin-secret-token"}),
-            (200, {"system_roles": ["ADMIN"], "must_change_password": False})]
+    return [
+        (200, {"access_token": "hm-secret-token"}),
+        (
+            200,
+            {
+                "user_id": helper.HM,
+                "system_roles": ["HIRING_MANAGER"],
+                "must_change_password": False,
+                "position_assignments": [{"position_id": helper.POSITION, "position_role": "HIRING_MANAGER"}],
+            },
+        ),
+        (
+            200,
+            {
+                "status": "ACTIVE",
+                "allow_cv_view": False,
+                "position_id": helper.POSITION,
+                "shared_with": helper.HM,
+                "applications": [{"application_id": helper.SHARED}],
+                "feedback": [{"feedback_id": "feedback"}],
+            },
+        ),
+        (200, {"can_view_cv": False, "documents": []}),
+        (403, {}),
+        (403, {}),
+        (200, {"access_token": "admin-secret-token"}),
+        (200, {"system_roles": ["ADMIN"], "must_change_password": False}),
+    ]
 
 
 def run(responses, inputs):
-    with patch("builtins.input", side_effect=inputs), patch.object(
-        helper.getpass, "getpass", return_value="secret-password"
-    ), patch.object(helper, "request", side_effect=responses) as request:
+    with (
+        patch("builtins.input", side_effect=inputs),
+        patch.object(helper.getpass, "getpass", return_value="secret-password"),
+        patch.object(helper, "request", side_effect=responses) as request,
+    ):
         result = helper.main()
     return result, request.call_args_list
 

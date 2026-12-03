@@ -1,4 +1,5 @@
 """Turning untrusted model output into safe values, and counts-only summaries for observability."""
+
 import hashlib
 from collections import Counter
 from typing import Any, Dict, Optional
@@ -79,15 +80,15 @@ def _parsed_output_summary(parsed: Any) -> Dict[str, Any]:
     criteria = parsed.get("criteria")
     if isinstance(criteria, list):
         summary["criteria_count"] = len(criteria)
-        summary["criteria_category_counts"] = dict(Counter(
-            str(item.get("category") or "UNKNOWN") for item in criteria if isinstance(item, dict)
-        ))
+        summary["criteria_category_counts"] = dict(
+            Counter(str(item.get("category") or "UNKNOWN") for item in criteria if isinstance(item, dict))
+        )
     findings = parsed.get("findings")
     if isinstance(findings, list):
         summary["findings_count"] = len(findings)
-        summary["finding_outcome_counts"] = dict(Counter(
-            str(item.get("outcome") or "UNKNOWN") for item in findings if isinstance(item, dict)
-        ))
+        summary["finding_outcome_counts"] = dict(
+            Counter(str(item.get("outcome") or "UNKNOWN") for item in findings if isinstance(item, dict))
+        )
         summary["findings_requiring_verification"] = sum(
             1 for item in findings if isinstance(item, dict) and item.get("requires_verification")
         )

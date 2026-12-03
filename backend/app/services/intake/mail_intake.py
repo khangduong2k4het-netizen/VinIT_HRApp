@@ -18,6 +18,7 @@ A CV received by email is recorded with consent for that position only
 
 Logs and audit metadata never carry addresses, subjects, file names or content.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -71,6 +72,7 @@ _sync_lock = threading.Lock()
 
 # ---- small helpers -------------------------------------------------------------------
 
+
 def fold(value: str) -> str:
     """Lower case without Vietnamese accents, for title matching."""
     value = unicodedata.normalize("NFD", value or "").replace("đ", "d").replace("Đ", "D")
@@ -113,8 +115,13 @@ def parse_message(message: dict) -> dict:
     """Headers, plain text and attachment descriptors of a Gmail 'full' message."""
     h = gmail.headers_of(message)
     from_name, from_address = parseaddr((h.get("from") or [""])[0])
-    recipients = [addr for _, addr in getaddresses(h.get("to", []) + h.get("cc", []) + h.get("delivered-to", [])
-                                                  + h.get("x-original-to", [])) if addr]
+    recipients = [
+        addr
+        for _, addr in getaddresses(
+            h.get("to", []) + h.get("cc", []) + h.get("delivered-to", []) + h.get("x-original-to", [])
+        )
+        if addr
+    ]
     received_at = None
     if h.get("date"):
         try:
@@ -131,27 +138,43 @@ def parse_message(message: dict) -> dict:
         if filename and (body.get("attachmentId") or body.get("data")):
             part_headers = {x.get("name", "").lower(): x.get("value", "") for x in part.get("headers", [])}
             disposition = part_headers.get("content-disposition", "").lower()
-            attachments.append({
-                "filename": os.path.basename(filename)[:255], "mime": mime, "size": int(body.get("size") or 0),
-                "attachment_id": body.get("attachmentId"), "data": body.get("data"),
-                "inline": disposition.startswith("inline") or "content-id" in part_headers,
-            })
+            attachments.append(
+                {
+                    "filename": os.path.basename(filename)[:255],
+                    "mime": mime,
+                    "size": int(body.get("size") or 0),
+                    "attachment_id": body.get("attachmentId"),
+                    "data": body.get("data"),
+                    "inline": disposition.startswith("inline") or "content-id" in part_headers,
+                }
+            )
         elif mime == "text/plain" and body.get("data"):
             plain.append(gmail.b64url(body["data"]).decode("utf-8", "replace"))
         elif mime == "text/html" and body.get("data"):
             html.append(_html_to_text(gmail.b64url(body["data"]).decode("utf-8", "replace")))
     text_body = ("\n".join(plain) or "\n".join(html))[:20000]
-    auto = (h.get("auto-submitted") or ["no"])[0].lower() != "no" or \
-        (h.get("precedence") or [""])[0].lower() in ("bulk", "junk", "list", "auto_reply")
+    auto = (h.get("auto-submitted") or ["no"])[0].lower() != "no" or (h.get("precedence") or [""])[0].lower() in (
+        "bulk",
+        "junk",
+        "list",
+        "auto_reply",
+    )
     return {
-        "from_name": (from_name or "").strip()[:200] or None, "from_address": (from_address or "").strip().lower() or None,
-        "recipients": recipients, "subject": (h.get("subject") or [""])[0][:500],
-        "internet_message_id": (h.get("message-id") or [None])[0], "thread_id": message.get("threadId"),
-        "received_at": received_at, "text": text_body, "attachments": attachments, "auto_reply": auto,
+        "from_name": (from_name or "").strip()[:200] or None,
+        "from_address": (from_address or "").strip().lower() or None,
+        "recipients": recipients,
+        "subject": (h.get("subject") or [""])[0][:500],
+        "internet_message_id": (h.get("message-id") or [None])[0],
+        "thread_id": message.get("threadId"),
+        "received_at": received_at,
+        "text": text_body,
+        "attachments": attachments,
+        "auto_reply": auto,
     }
 
 
 # ---- position routing ----------------------------------------------------------------
+
 
 def route(db, parsed: dict, mailbox: str, filenames: list[str]) -> dict:
     """{'position': row|None, 'method': str|None, 'reason': str|None, 'suggestions': [...]}"""
@@ -165,16 +188,35 @@ def route(db, parsed: dict, mailbox: str, filenames: list[str]) -> dict:
     for method, codes in sources:
         if not codes:
             continue
-        known = db.execute(text("""SELECT position_id, upper(position_code) AS code FROM app_private.positions
-            WHERE upper(position_code) = ANY(:codes)"""), {"codes": codes}).mappings().all()
+        known = (
+            db.execute(
+                text("""SELECT position_id, upper(position_code) AS code FROM app_private.positions
+            WHERE upper(position_code) = ANY(:codes)"""),
+                {"codes": codes},
+            )
+            .mappings()
+            .all()
+        )
         if not known:
             reason = "UNKNOWN_CODE"
             continue
         if len({row["position_id"] for row in known}) > 1:
-            return {"position": None, "method": None, "reason": "MULTIPLE_CODES", "suggestions": _suggest(db, parsed, filenames)}
-        pos = db.execute(text(EMAIL_OPEN_POSITION_SQL + " AND p.position_id = :p"), {"p": known[0]["position_id"]}).first()
+            return {
+                "position": None,
+                "method": None,
+                "reason": "MULTIPLE_CODES",
+                "suggestions": _suggest(db, parsed, filenames),
+            }
+        pos = db.execute(
+            text(EMAIL_OPEN_POSITION_SQL + " AND p.position_id = :p"), {"p": known[0]["position_id"]}
+        ).first()
         if not pos:
-            return {"position": None, "method": None, "reason": "POSITION_NOT_OPEN", "suggestions": _suggest(db, parsed, filenames)}
+            return {
+                "position": None,
+                "method": None,
+                "reason": "POSITION_NOT_OPEN",
+                "suggestions": _suggest(db, parsed, filenames),
+            }
         return {"position": pos, "method": method, "reason": None, "suggestions": []}
     return {"position": None, "method": None, "reason": reason, "suggestions": _suggest(db, parsed, filenames)}
 
@@ -187,14 +229,21 @@ def _suggest(db, parsed: dict, filenames: list[str]) -> list[dict]:
         title = fold(re.sub(r"\[[^\]]*\]", " ", row["title"] or "")).strip()
         title = re.sub(r"\s+", " ", re.sub(r"[()]", " ", title)).strip()
         if len(title) >= 4 and title in haystack:
-            out.append({"position_id": str(row["position_id"]), "position_code": row["position_code"],
-                        "title": row["title"], "why": "TITLE_IN_MAIL"})
+            out.append(
+                {
+                    "position_id": str(row["position_id"]),
+                    "position_code": row["position_code"],
+                    "title": row["title"],
+                    "why": "TITLE_IN_MAIL",
+                }
+            )
         if len(out) == 3:
             break
     return out
 
 
 # ---- attachments ----------------------------------------------------------------------
+
 
 def _validated(filename: str, content: bytes, declared: str) -> tuple[Optional[str], Optional[str]]:
     """(mime, None) for an acceptable CV file, else (None, reason code)."""
@@ -249,39 +298,61 @@ def remove_stored(storage_path: str) -> None:
 
 # ---- creating the application ----------------------------------------------------------
 
+
 def _is_hra_user(db, address: Optional[str]) -> bool:
     if not address:
         return False
-    return db.execute(text("SELECT 1 FROM auth.users WHERE lower(email) = :e"), {"e": address.lower()}).first() is not None
+    return (
+        db.execute(text("SELECT 1 FROM auth.users WHERE lower(email) = :e"), {"e": address.lower()}).first() is not None
+    )
 
 
 def create_application(db, pos, cv: dict, *, message_id: str, method: str, sender: dict) -> Optional[str]:
     """Create the application for one CV. Returns the application id, or None for a duplicate CV."""
     receipt = commit_application(
-        pos, filename=cv["filename"], content=cv["content"], mime=cv["mime"], declared_type=cv.get("declared"),
-        size=len(cv["content"]), sha=hashlib.sha256(cv["content"]).hexdigest(),
-        consent_talent_pool=False, ip_hash=f"mail:{message_id}", channel="EMAIL", source_code="EMAIL",
-        notice_version=NOTICE_VERSION, evidence_extra={"mailbox_message_id": message_id, "match": method},
-        audit_action="RECEIVE_EMAIL_CV", audit_extra={"match": method, "mailbox_message_id": message_id},
-        receipt_extra=True, open_sql=EMAIL_OPEN_POSITION_SQL)
+        pos,
+        filename=cv["filename"],
+        content=cv["content"],
+        mime=cv["mime"],
+        declared_type=cv.get("declared"),
+        size=len(cv["content"]),
+        sha=hashlib.sha256(cv["content"]).hexdigest(),
+        consent_talent_pool=False,
+        ip_hash=f"mail:{message_id}",
+        channel="EMAIL",
+        source_code="EMAIL",
+        notice_version=NOTICE_VERSION,
+        evidence_extra={"mailbox_message_id": message_id, "match": method},
+        audit_action="RECEIVE_EMAIL_CV",
+        audit_extra={"match": method, "mailbox_message_id": message_id},
+        receipt_extra=True,
+        open_sql=EMAIL_OPEN_POSITION_SQL,
+    )
     if receipt.get("status") == "duplicate":
         return None
     app_id = receipt["receipt_id"]
     # The sender is the candidate unless HR forwarded the CV from their own account.
     if sender.get("address") and not _is_hra_user(db, sender["address"]):
-        db.execute(text("""UPDATE app_private.application_identities
+        db.execute(
+            text("""UPDATE app_private.application_identities
             SET email = :e, display_name = COALESCE(:n, display_name), updated_at = NOW() WHERE application_id = :a"""),
-                   {"e": sender["address"], "n": sender.get("name"), "a": app_id})
+            {"e": sender["address"], "n": sender.get("name"), "a": app_id},
+        )
         db.commit()
     return app_id
 
 
 # ---- processing one message -------------------------------------------------------------
 
+
 def _finish(db, message_id: str, status: str, **fields) -> None:
     sets = ", ".join(f"{k} = :{k}" for k in fields)
-    db.execute(text(f"UPDATE app_private.mailbox_messages SET status = :status{', ' + sets if sets else ''} WHERE message_id = :id"),
-               {"status": status, "id": message_id, **fields})
+    db.execute(
+        text(
+            f"UPDATE app_private.mailbox_messages SET status = :status{', ' + sets if sets else ''} WHERE message_id = :id"
+        ),
+        {"status": status, "id": message_id, **fields},
+    )
     db.commit()
 
 
@@ -289,9 +360,11 @@ def process_message(account: dict, token: str, gmail_id: str, labels: dict[str, 
     """Handle one Gmail message once. Returns the final status, or None if another run took it."""
     db = SessionLocal()
     try:
-        message_id = db.execute(text("""INSERT INTO app_private.mailbox_messages(account_id, provider_message_id)
+        message_id = db.execute(
+            text("""INSERT INTO app_private.mailbox_messages(account_id, provider_message_id)
             VALUES (:acc, :gid) ON CONFLICT (account_id, provider_message_id) DO NOTHING RETURNING message_id"""),
-                                {"acc": account["account_id"], "gid": gmail_id}).scalar_one_or_none()
+            {"acc": account["account_id"], "gid": gmail_id},
+        ).scalar_one_or_none()
         db.commit()
         if not message_id:
             return None
@@ -308,9 +381,11 @@ def process_message(account: dict, token: str, gmail_id: str, labels: dict[str, 
         db.rollback()
         logger.error("Mail intake failed for one message", error_type=type(exc).__name__)
         try:
-            db.execute(text("""UPDATE app_private.mailbox_messages SET status = 'FAILED', reason = :r
+            db.execute(
+                text("""UPDATE app_private.mailbox_messages SET status = 'FAILED', reason = :r
                 WHERE account_id = :acc AND provider_message_id = :gid AND status = 'NEW'"""),
-                       {"r": getattr(exc, "code", type(exc).__name__)[:60], "acc": account["account_id"], "gid": gmail_id})
+                {"r": getattr(exc, "code", type(exc).__name__)[:60], "acc": account["account_id"], "gid": gmail_id},
+            )
             db.commit()
         except Exception:
             db.rollback()
@@ -321,12 +396,21 @@ def process_message(account: dict, token: str, gmail_id: str, labels: dict[str, 
 
 def _process(db, account: dict, token: str, gmail_id: str, message_id: str) -> str:
     parsed = parse_message(gmail.get_message(token, gmail_id))
-    db.execute(text("""UPDATE app_private.mailbox_messages SET internet_message_id = :imid, thread_id = :tid,
+    db.execute(
+        text("""UPDATE app_private.mailbox_messages SET internet_message_id = :imid, thread_id = :tid,
             from_address = :fa, from_name = :fn, to_addresses = :to, subject = :sub, received_at = :rcv
         WHERE message_id = :id"""),
-               {"imid": parsed["internet_message_id"], "tid": parsed["thread_id"], "fa": parsed["from_address"],
-                "fn": parsed["from_name"], "to": ", ".join(parsed["recipients"])[:2000], "sub": parsed["subject"],
-                "rcv": parsed["received_at"], "id": message_id})
+        {
+            "imid": parsed["internet_message_id"],
+            "tid": parsed["thread_id"],
+            "fa": parsed["from_address"],
+            "fn": parsed["from_name"],
+            "to": ", ".join(parsed["recipients"])[:2000],
+            "sub": parsed["subject"],
+            "rcv": parsed["received_at"],
+            "id": message_id,
+        },
+    )
     db.commit()
 
     mailbox = account["email_address"]
@@ -336,9 +420,14 @@ def _process(db, account: dict, token: str, gmail_id: str, message_id: str) -> s
     if parsed["auto_reply"]:
         _finish(db, message_id, "IGNORED", reason="AUTO_REPLY")
         return "IGNORED"
-    if parsed["internet_message_id"] and db.execute(text("""SELECT 1 FROM app_private.mailbox_messages
+    if (
+        parsed["internet_message_id"]
+        and db.execute(
+            text("""SELECT 1 FROM app_private.mailbox_messages
             WHERE internet_message_id = :imid AND message_id <> :id AND status IN ('MATCHED', 'NEEDS_TRIAGE') LIMIT 1"""),
-                                                     {"imid": parsed["internet_message_id"], "id": message_id}).first():
+            {"imid": parsed["internet_message_id"], "id": message_id},
+        ).first()
+    ):
         _finish(db, message_id, "IGNORED", reason="DUPLICATE_MESSAGE")
         return "IGNORED"
 
@@ -355,16 +444,30 @@ def _process(db, account: dict, token: str, gmail_id: str, message_id: str) -> s
             rejected.append((att, "TOO_MANY_ATTACHMENTS", att["size"]))
             continue
         downloaded += 1
-        content = gmail.b64url(att["data"]) if att.get("data") else gmail.get_attachment(token, gmail_id, att["attachment_id"])
+        content = (
+            gmail.b64url(att["data"])
+            if att.get("data")
+            else gmail.get_attachment(token, gmail_id, att["attachment_id"])
+        )
         mime, why = _validated(att["filename"], content, att["mime"])
         if mime:
-            accepted.append({"filename": att["filename"], "mime": mime, "declared": att["mime"], "content": content,
-                             "size": len(content)})
+            accepted.append(
+                {
+                    "filename": att["filename"],
+                    "mime": mime,
+                    "declared": att["mime"],
+                    "content": content,
+                    "size": len(content),
+                }
+            )
         else:
             rejected.append((att, why, len(content)))
     for att, why, size in rejected:
-        db.execute(text("""INSERT INTO app_private.mailbox_attachments(message_id, filename, mime_type, size_bytes, status, reject_reason)
-            VALUES (:m, :f, :t, :s, 'REJECTED', :r)"""), {"m": message_id, "f": att["filename"], "t": att["mime"], "s": size, "r": why})
+        db.execute(
+            text("""INSERT INTO app_private.mailbox_attachments(message_id, filename, mime_type, size_bytes, status, reject_reason)
+            VALUES (:m, :f, :t, :s, 'REJECTED', :r)"""),
+            {"m": message_id, "f": att["filename"], "t": att["mime"], "s": size, "r": why},
+        )
     db.commit()
     if not accepted:
         reason = "SCAN_UNAVAILABLE" if any(r[1] == "SCAN_UNAVAILABLE" for r in rejected) else "NO_CV_ATTACHMENT"
@@ -377,26 +480,57 @@ def _process(db, account: dict, token: str, gmail_id: str, message_id: str) -> s
     cv = _pick_cv(accepted)
     if decision["position"] is not None:
         try:
-            app_id = create_application(db, decision["position"], cv, message_id=message_id, method=decision["method"],
-                                        sender={"address": parsed["from_address"], "name": parsed["from_name"]})
+            app_id = create_application(
+                db,
+                decision["position"],
+                cv,
+                message_id=message_id,
+                method=decision["method"],
+                sender={"address": parsed["from_address"], "name": parsed["from_name"]},
+            )
         except HTTPException as exc:
-            decision = {"position": None, "method": None, "reason": "POSITION_BUSY" if exc.status_code == 503 else "POSITION_NOT_OPEN",
-                        "suggestions": _suggest(db, parsed, filenames)}
+            decision = {
+                "position": None,
+                "method": None,
+                "reason": "POSITION_BUSY" if exc.status_code == 503 else "POSITION_NOT_OPEN",
+                "suggestions": _suggest(db, parsed, filenames),
+            }
         else:
             for f in accepted:
                 used = f is cv and app_id is not None
-                db.execute(text("""INSERT INTO app_private.mailbox_attachments(message_id, filename, mime_type, size_bytes,
+                db.execute(
+                    text("""INSERT INTO app_private.mailbox_attachments(message_id, filename, mime_type, size_bytes,
                         content_sha256, status, reject_reason, application_id)
                     VALUES (:m, :f, :t, :s, :sha, :st, :r, :a)"""),
-                           {"m": message_id, "f": f["filename"], "t": f["mime"], "s": f["size"],
-                            "sha": hashlib.sha256(f["content"]).hexdigest(), "st": "USED" if used else "DISCARDED",
-                            "r": None if used else ("DUPLICATE_CV" if f is cv else "NOT_MAIN_CV"), "a": app_id if used else None})
+                    {
+                        "m": message_id,
+                        "f": f["filename"],
+                        "t": f["mime"],
+                        "s": f["size"],
+                        "sha": hashlib.sha256(f["content"]).hexdigest(),
+                        "st": "USED" if used else "DISCARDED",
+                        "r": None if used else ("DUPLICATE_CV" if f is cv else "NOT_MAIN_CV"),
+                        "a": app_id if used else None,
+                    },
+                )
             db.commit()
             if app_id is None:
-                _finish(db, message_id, "IGNORED", reason="DUPLICATE_CV", position_id=str(decision["position"].position_id),
-                        match_method=decision["method"])
+                _finish(
+                    db,
+                    message_id,
+                    "IGNORED",
+                    reason="DUPLICATE_CV",
+                    position_id=str(decision["position"].position_id),
+                    match_method=decision["method"],
+                )
                 return "IGNORED"
-            _finish(db, message_id, "MATCHED", position_id=str(decision["position"].position_id), match_method=decision["method"])
+            _finish(
+                db,
+                message_id,
+                "MATCHED",
+                position_id=str(decision["position"].position_id),
+                match_method=decision["method"],
+            )
             return "MATCHED"
 
     # Triage: keep the files so HR can open them and pick the position.
@@ -404,14 +538,29 @@ def _process(db, account: dict, token: str, gmail_id: str, message_id: str) -> s
     for f in accepted:
         path = f"mailbox/{message_id}/{uuid4()}{MIME_EXTENSIONS[f['mime']]}"
         write_cv(storage, path, f["content"], f["mime"])
-        db.execute(text("""INSERT INTO app_private.mailbox_attachments(message_id, filename, mime_type, size_bytes,
+        db.execute(
+            text("""INSERT INTO app_private.mailbox_attachments(message_id, filename, mime_type, size_bytes,
                 content_sha256, storage_path, status) VALUES (:m, :f, :t, :s, :sha, :p, 'STORED')"""),
-                   {"m": message_id, "f": f["filename"], "t": f["mime"], "s": f["size"],
-                    "sha": hashlib.sha256(f["content"]).hexdigest(), "p": path})
-    db.execute(text("""UPDATE app_private.mailbox_messages SET suggestions = CAST(:s AS jsonb) WHERE message_id = :id"""),
-               {"s": json.dumps(decision["suggestions"]), "id": message_id})
-    audit.record(db, "QUEUE_EMAIL_CV_TRIAGE", "MAILBOX_MESSAGE", object_id=message_id,
-                 metadata={"reason": decision["reason"], "files": len(accepted)})
+            {
+                "m": message_id,
+                "f": f["filename"],
+                "t": f["mime"],
+                "s": f["size"],
+                "sha": hashlib.sha256(f["content"]).hexdigest(),
+                "p": path,
+            },
+        )
+    db.execute(
+        text("""UPDATE app_private.mailbox_messages SET suggestions = CAST(:s AS jsonb) WHERE message_id = :id"""),
+        {"s": json.dumps(decision["suggestions"]), "id": message_id},
+    )
+    audit.record(
+        db,
+        "QUEUE_EMAIL_CV_TRIAGE",
+        "MAILBOX_MESSAGE",
+        object_id=message_id,
+        metadata={"reason": decision["reason"], "files": len(accepted)},
+    )
     db.commit()
     _finish(db, message_id, "NEEDS_TRIAGE", reason=decision["reason"])
     return "NEEDS_TRIAGE"
@@ -424,8 +573,15 @@ def sync_triage_label(account_id: str, gmail_id: str, target_status: str) -> Non
             return
         db = SessionLocal()
         try:
-            account = db.execute(text("""SELECT * FROM app_private.mailbox_accounts
-                WHERE account_id = :id AND status = 'ACTIVE'"""), {"id": account_id}).mappings().first()
+            account = (
+                db.execute(
+                    text("""SELECT * FROM app_private.mailbox_accounts
+                WHERE account_id = :id AND status = 'ACTIVE'"""),
+                    {"id": account_id},
+                )
+                .mappings()
+                .first()
+            )
         finally:
             db.close()
         if not account:
@@ -437,14 +593,16 @@ def sync_triage_label(account_id: str, gmail_id: str, target_status: str) -> Non
         if add_id:
             gmail.replace_label(token, gmail_id, add_id, remove_id)
     except Exception as exc:  # noqa: BLE001 - a label is cosmetic; log and move on
-        logger.warning("Could not update triage Gmail label", error_type=type(exc).__name__,
-                       error=getattr(exc, "code", None))
+        logger.warning(
+            "Could not update triage Gmail label", error_type=type(exc).__name__, error=getattr(exc, "code", None)
+        )
 
 
 def schedule_triage_label_sync(account_id: str, gmail_id: str, target_status: str) -> None:
     """Run the Gmail label update in the background so HR's request is not held up by Google."""
-    threading.Thread(target=sync_triage_label, args=(account_id, gmail_id, target_status),
-                     daemon=True, name="triage-label-sync").start()
+    threading.Thread(
+        target=sync_triage_label, args=(account_id, gmail_id, target_status), daemon=True, name="triage-label-sync"
+    ).start()
 
 
 MAX_MESSAGE_RETRIES = 5
@@ -459,19 +617,29 @@ def retry_failed_message(message_id: str) -> dict:
     leftovers: list[str] = []
     db = SessionLocal()
     try:
-        row = db.execute(text("""SELECT m.message_id, m.account_id, m.provider_message_id, m.status, m.retry_count,
+        row = (
+            db.execute(
+                text("""SELECT m.message_id, m.account_id, m.provider_message_id, m.status, m.retry_count,
                 (m.retry_started_at IS NOT NULL AND m.retry_started_at < NOW() - make_interval(mins => :stale)) AS retry_stale,
                 a.email_address, a.refresh_token_ciphertext, a.status AS account_status
             FROM app_private.mailbox_messages m
             JOIN app_private.mailbox_accounts a ON a.account_id = m.account_id
-            WHERE m.message_id = :id FOR UPDATE OF m"""), {"id": message_id, "stale": STALE_RETRY_MINUTES}).mappings().first()
+            WHERE m.message_id = :id FOR UPDATE OF m"""),
+                {"id": message_id, "stale": STALE_RETRY_MINUTES},
+            )
+            .mappings()
+            .first()
+        )
         if not row:
             raise HTTPException(status_code=404, detail="Không tìm thấy thư")
         if not (row["status"] == "FAILED" or (row["status"] == "NEW" and row["retry_stale"])):
             raise HTTPException(status_code=409, detail="Chỉ có thể thử lại các thư đang ở trạng thái lỗi")
         if row["retry_count"] >= MAX_MESSAGE_RETRIES:
-            raise HTTPException(status_code=409, detail=f"Đã hết lượt thử lại ({MAX_MESSAGE_RETRIES} lần). Hãy mở thư trong Gmail "
-                                                        "để kiểm tra hoặc nhờ Admin xử lý.")
+            raise HTTPException(
+                status_code=409,
+                detail=f"Đã hết lượt thử lại ({MAX_MESSAGE_RETRIES} lần). Hãy mở thư trong Gmail "
+                "để kiểm tra hoặc nhờ Admin xử lý.",
+            )
         if row["account_status"] != "ACTIVE":
             raise HTTPException(status_code=409, detail="Hộp thư Gmail chưa ở trạng thái hoạt động")
         account = {"account_id": row["account_id"], "email_address": row["email_address"]}
@@ -479,12 +647,24 @@ def retry_failed_message(message_id: str) -> dict:
         ciphertext = row["refresh_token_ciphertext"]
         # A failed run may have left files and rows half done: clear them so the retry starts clean. Rows of a CV
         # already turned into an application (USED) stay; the application itself is protected by the duplicate check.
-        leftovers = [r["storage_path"] for r in db.execute(text("""SELECT storage_path FROM app_private.mailbox_attachments
-            WHERE message_id = :id AND status = 'STORED' AND storage_path IS NOT NULL"""), {"id": message_id}).mappings()]
-        db.execute(text("""DELETE FROM app_private.mailbox_attachments
-            WHERE message_id = :id AND status IN ('REJECTED', 'STORED', 'DISCARDED')"""), {"id": message_id})
-        db.execute(text("""UPDATE app_private.mailbox_messages SET status = 'NEW', reason = NULL,
-            retry_count = retry_count + 1, retry_started_at = NOW() WHERE message_id = :id"""), {"id": message_id})
+        leftovers = [
+            r["storage_path"]
+            for r in db.execute(
+                text("""SELECT storage_path FROM app_private.mailbox_attachments
+            WHERE message_id = :id AND status = 'STORED' AND storage_path IS NOT NULL"""),
+                {"id": message_id},
+            ).mappings()
+        ]
+        db.execute(
+            text("""DELETE FROM app_private.mailbox_attachments
+            WHERE message_id = :id AND status IN ('REJECTED', 'STORED', 'DISCARDED')"""),
+            {"id": message_id},
+        )
+        db.execute(
+            text("""UPDATE app_private.mailbox_messages SET status = 'NEW', reason = NULL,
+            retry_count = retry_count + 1, retry_started_at = NOW() WHERE message_id = :id"""),
+            {"id": message_id},
+        )
         db.commit()
     except Exception:
         db.rollback()
@@ -505,15 +685,28 @@ def retry_failed_message(message_id: str) -> dict:
                 gmail.add_label(token, gmail_id, labels[label])
             except gmail.GmailError as exc:
                 logger.warning("Could not label retried message", error=exc.code)
-        updated = db.execute(text("SELECT status, reason, position_id FROM app_private.mailbox_messages WHERE message_id = :id"),
-                             {"id": message_id}).mappings().one()
-        return {"status": updated["status"], "reason": updated["reason"],
-                "position_id": str(updated["position_id"]) if updated["position_id"] else None}
+        updated = (
+            db.execute(
+                text("SELECT status, reason, position_id FROM app_private.mailbox_messages WHERE message_id = :id"),
+                {"id": message_id},
+            )
+            .mappings()
+            .one()
+        )
+        return {
+            "status": updated["status"],
+            "reason": updated["reason"],
+            "position_id": str(updated["position_id"]) if updated["position_id"] else None,
+        }
     except Exception as exc:
         db.rollback()
         code = getattr(exc, "code", type(exc).__name__)[:60]
-        db.execute(text("UPDATE app_private.mailbox_messages SET status = 'FAILED', reason = :r WHERE message_id = :id AND status = 'NEW'"),
-                   {"r": code, "id": message_id})
+        db.execute(
+            text(
+                "UPDATE app_private.mailbox_messages SET status = 'FAILED', reason = :r WHERE message_id = :id AND status = 'NEW'"
+            ),
+            {"r": code, "id": message_id},
+        )
         db.commit()
         raise HTTPException(status_code=502, detail=f"Không thể đọc lại thư lúc này ({code})") from None
     finally:
@@ -522,18 +715,27 @@ def retry_failed_message(message_id: str) -> dict:
 
 # ---- syncing the mailbox -----------------------------------------------------------------
 
+
 def active_account(db) -> Optional[dict]:
-    row = db.execute(text("""SELECT * FROM app_private.mailbox_accounts WHERE status <> 'DISCONNECTED'
-        ORDER BY connected_at DESC LIMIT 1""")).mappings().first()
+    row = (
+        db.execute(
+            text("""SELECT * FROM app_private.mailbox_accounts WHERE status <> 'DISCONNECTED'
+        ORDER BY connected_at DESC LIMIT 1""")
+        )
+        .mappings()
+        .first()
+    )
     return dict(row) if row else None
 
 
 def _account_error(account_id: str, code: str, *, fatal: bool) -> None:
     db = SessionLocal()
     try:
-        db.execute(text("""UPDATE app_private.mailbox_accounts SET last_error = :e, updated_at = NOW(),
+        db.execute(
+            text("""UPDATE app_private.mailbox_accounts SET last_error = :e, updated_at = NOW(),
             status = CASE WHEN :fatal THEN 'ERROR' ELSE status END WHERE account_id = :id"""),
-                   {"e": code, "fatal": fatal, "id": account_id})
+            {"e": code, "fatal": fatal, "id": account_id},
+        )
         db.commit()
     finally:
         db.close()
@@ -550,9 +752,11 @@ def ensure_watch(account: dict, token: str) -> None:
     expires_at = datetime.fromtimestamp(int(data["expiration"]) / 1000, tz=timezone.utc)
     db = SessionLocal()
     try:
-        db.execute(text("""UPDATE app_private.mailbox_accounts SET watch_expires_at = :x,
+        db.execute(
+            text("""UPDATE app_private.mailbox_accounts SET watch_expires_at = :x,
             history_id = COALESCE(history_id, :h), updated_at = NOW() WHERE account_id = :id"""),
-                   {"x": expires_at, "h": str(data.get("historyId")), "id": account["account_id"]})
+            {"x": expires_at, "h": str(data.get("historyId")), "id": account["account_id"]},
+        )
         db.commit()
     finally:
         db.close()
@@ -600,9 +804,11 @@ def sync_mailbox() -> dict:
                     counts[status] = counts.get(status, 0) + 1
             db = SessionLocal()
             try:
-                db.execute(text("""UPDATE app_private.mailbox_accounts SET history_id = COALESCE(:h, history_id),
+                db.execute(
+                    text("""UPDATE app_private.mailbox_accounts SET history_id = COALESCE(:h, history_id),
                     last_sync_at = NOW(), last_error = :e, updated_at = NOW() WHERE account_id = :id"""),
-                           {"h": str(latest) if latest else None, "e": watch_error, "id": account_id})
+                    {"h": str(latest) if latest else None, "e": watch_error, "id": account_id},
+                )
                 db.commit()
             finally:
                 db.close()

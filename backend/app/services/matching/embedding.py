@@ -143,8 +143,14 @@ class BGEHttpEmbeddingProvider:
         if not self.api_base:
             raise EmbeddingError("EMBEDDING_API_BASE is not configured")
         parsed = urlsplit(self.api_base)
-        if (parsed.scheme not in ("http", "https") or not parsed.hostname
-                or parsed.username or parsed.password or parsed.query or parsed.fragment):
+        if (
+            parsed.scheme not in ("http", "https")
+            or not parsed.hostname
+            or parsed.username
+            or parsed.password
+            or parsed.query
+            or parsed.fragment
+        ):
             raise EmbeddingError("Invalid embedding endpoint")
         if settings.ALLOW_EXTERNAL_API and parsed.scheme == "https":
             return
@@ -158,8 +164,7 @@ class BGEHttpEmbeddingProvider:
                 )
             }
             if addresses and all(
-                ipaddress.ip_address(address).is_private
-                or ipaddress.ip_address(address).is_loopback
+                ipaddress.ip_address(address).is_private or ipaddress.ip_address(address).is_loopback
                 for address in addresses
             ):
                 return
@@ -196,8 +201,7 @@ class BGEHttpEmbeddingProvider:
         ) as embedding_observation:
             try:
                 async with httpx.AsyncClient(timeout=self.timeout_seconds, trust_env=False) as client:
-                    response = await client.post(
-                        f"{self.api_base}/embeddings", json=payload, headers=headers)
+                    response = await client.post(f"{self.api_base}/embeddings", json=payload, headers=headers)
                     response.raise_for_status()
                     data = response.json()
             except (httpx.HTTPError, ValueError) as exc:
@@ -209,13 +213,14 @@ class BGEHttpEmbeddingProvider:
             for row in sorted(rows, key=lambda item: item.get("index", 0) if isinstance(item, dict) else 0):
                 vector = row.get("embedding") if isinstance(row, dict) else None
                 if not isinstance(vector, list) or len(vector) != self.dimension:
-                    raise EmbeddingError(
-                        f"BGE vector dimension does not match configured dimension {self.dimension}")
+                    raise EmbeddingError(f"BGE vector dimension does not match configured dimension {self.dimension}")
                 vectors.append(normalize_vector([float(value) for value in vector]))
-            embedding_observation.update(output={
-                "vector_count": len(vectors),
-                "embedding_dimension": self.dimension,
-            })
+            embedding_observation.update(
+                output={
+                    "vector_count": len(vectors),
+                    "embedding_dimension": self.dimension,
+                }
+            )
             return vectors
 
 
@@ -264,8 +269,7 @@ def requirement_query_text(spec: Any) -> str:
                 terms.append(str(term or ""))
         extras = [
             str(spec.get(key) or "")
-            for key in ("min_years", "required_degree_level", "required_ielts",
-                        "required_toeic", "required_cefr")
+            for key in ("min_years", "required_degree_level", "required_ielts", "required_toeic", "required_cefr")
         ]
     else:
         name = str(getattr(spec, "name", "") or "")
@@ -273,8 +277,6 @@ def requirement_query_text(spec: Any) -> str:
         terms = [str(term.label) for term in getattr(spec, "terms", ()) or ()]
         extras = [
             str(getattr(spec, key, "") or "")
-            for key in ("min_years", "required_degree_level", "required_ielts",
-                        "required_toeic", "required_cefr")
+            for key in ("min_years", "required_degree_level", "required_ielts", "required_toeic", "required_cefr")
         ]
     return " ".join(part for part in [kind, name, *terms, *extras] if part).strip()
-

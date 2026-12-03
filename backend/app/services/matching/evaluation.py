@@ -47,7 +47,8 @@ def _run_chronology_key(run: Mapping[str, Any], index: int = 0) -> tuple[int, fl
 
 def _chronologically_ordered(runs: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     return [
-        run for _, run in sorted(
+        run
+        for _, run in sorted(
             enumerate(runs),
             key=lambda item: _run_chronology_key(item[1], item[0]),
         )
@@ -67,10 +68,7 @@ def _run_outcomes(run: Mapping[str, Any]) -> dict[str, str]:
     items = run.get("criterion_results") or run.get("criteria") or run.get("findings") or []
     outcomes: dict[str, str] = {}
     if isinstance(items, Mapping):
-        items = [
-            {"criterion_id": criterion_id, "outcome": outcome}
-            for criterion_id, outcome in items.items()
-        ]
+        items = [{"criterion_id": criterion_id, "outcome": outcome} for criterion_id, outcome in items.items()]
     for item in items if isinstance(items, Iterable) else []:
         if not isinstance(item, Mapping):
             continue
@@ -120,19 +118,22 @@ def compare_assessments(
             score_drifts.append(drift)
         criterion_ids = sorted(set(base["outcomes"]) | set(cand["outcomes"]))
         flipped = [
-            criterion_id for criterion_id in criterion_ids
+            criterion_id
+            for criterion_id in criterion_ids
             if base["outcomes"].get(criterion_id) != cand["outcomes"].get(criterion_id)
         ]
         criterion_compared += len(criterion_ids)
         criterion_flips += len(flipped)
         exact = drift == 0 and not flipped
         exact_applications += int(exact)
-        details.append({
-            "application_id": application_id,
-            "score_drift": drift,
-            "flipped_criterion_ids": flipped,
-            "exact": exact,
-        })
+        details.append(
+            {
+                "application_id": application_id,
+                "score_drift": drift,
+                "flipped_criterion_ids": flipped,
+                "exact": exact,
+            }
+        )
 
     return {
         "applications_compared": len(application_ids),
@@ -158,15 +159,16 @@ def _ranking_entries(ranking: Iterable[Any]) -> list[tuple[str, float]]:
         return [(str(item), float(index)) for index, item in enumerate(items, start=1)]
     runs = [item for item in items if isinstance(item, Mapping)]
     if any(item.get("rank_number") is not None or item.get("rank") is not None for item in runs):
-        runs.sort(key=lambda item: (
-            item.get("rank_number") if item.get("rank_number") is not None else item.get("rank"),
-            _run_id(item),
-        ))
+        runs.sort(
+            key=lambda item: (
+                item.get("rank_number") if item.get("rank_number") is not None else item.get("rank"),
+                _run_id(item),
+            )
+        )
         return [
-            (_run_id(item), float(
-                item.get("rank_number") if item.get("rank_number") is not None else item.get("rank")
-            ))
-            for item in runs if _run_id(item)
+            (_run_id(item), float(item.get("rank_number") if item.get("rank_number") is not None else item.get("rank")))
+            for item in runs
+            if _run_id(item)
         ]
     return [(_run_id(item), float(index)) for index, item in enumerate(runs, start=1) if _run_id(item)]
 
@@ -194,9 +196,7 @@ def _pearson(left: list[float], right: list[float]) -> float | None:
         return None
     mean_left, mean_right = sum(left) / len(left), sum(right) / len(right)
     numerator = sum((x - mean_left) * (y - mean_right) for x, y in zip(left, right, strict=True))
-    denominator = math.sqrt(
-        sum((x - mean_left) ** 2 for x in left) * sum((y - mean_right) ** 2 for y in right)
-    )
+    denominator = math.sqrt(sum((x - mean_left) ** 2 for x in left) * sum((y - mean_right) ** 2 for y in right))
     return round(numerator / denominator, 6) if denominator else 1.0
 
 
@@ -219,7 +219,7 @@ def compare_rankings(
     concordant = discordant = 0
     baseline_ties = candidate_ties = 0
     for index, first in enumerate(common):
-        for second in common[index + 1:]:
+        for second in common[index + 1 :]:
             baseline_order = baseline_rank[first] - baseline_rank[second]
             candidate_order = candidate_rank[first] - candidate_rank[second]
             baseline_tied = baseline_order == 0
@@ -238,7 +238,7 @@ def compare_rankings(
     # tie counts by using the standard n1/n2 correction below.
     both_ties = 0
     for index, first in enumerate(common):
-        for second in common[index + 1:]:
+        for second in common[index + 1 :]:
             if baseline_rank[first] == baseline_rank[second] and candidate_rank[first] == candidate_rank[second]:
                 both_ties += 1
     n1 = baseline_ties - both_ties
@@ -251,7 +251,8 @@ def compare_rankings(
         effective = min(k, len(baseline_ids), len(candidate_ids))
         top_k[str(k)] = (
             round(len(set(baseline_ids[:effective]) & set(candidate_ids[:effective])) / effective, 6)
-            if effective else None
+            if effective
+            else None
         )
 
     return {
@@ -280,11 +281,9 @@ def _split_repeats(runs: list[Mapping[str, Any]]) -> tuple[list[Mapping[str, Any
     repeat_sets = []
     max_repeats = max((len(value) for value in repeats_by_id.values()), default=0)
     for index in range(max_repeats):
-        repeat_sets.append([
-            repeats_by_id[key][index]
-            for key in sorted(repeats_by_id)
-            if len(repeats_by_id[key]) > index
-        ])
+        repeat_sets.append(
+            [repeats_by_id[key][index] for key in sorted(repeats_by_id) if len(repeats_by_id[key]) > index]
+        )
     return baseline, repeat_sets
 
 
@@ -316,25 +315,26 @@ def build_repeatability_report(
             group_flips += comparison["criterion_flips"]
             group_criteria += comparison["criterion_compared"]
             group_drifts.extend(
-                detail["score_drift"] for detail in comparison["details"]
-                if detail["score_drift"] is not None
+                detail["score_drift"] for detail in comparison["details"] if detail["score_drift"] is not None
             )
         total_flips += group_flips
         total_criteria += group_criteria
         all_drifts.extend(group_drifts)
-        group_reports.append({
-            "fingerprint": group.get("fingerprint"),
-            "runs": len(runs),
-            "baseline_applications": len(baseline),
-            "repeat_sets": len(repeat_sets),
-            "mean_score_drift": round(sum(group_drifts) / len(group_drifts), 4) if group_drifts else None,
-            "max_score_drift": max(group_drifts) if group_drifts else None,
-            "p95_score_drift": percentile(group_drifts, 95),
-            "criterion_compared": group_criteria,
-            "criterion_flips": group_flips,
-            "criterion_flip_rate": round(group_flips / group_criteria, 6) if group_criteria else None,
-            "comparisons": comparisons,
-        })
+        group_reports.append(
+            {
+                "fingerprint": group.get("fingerprint"),
+                "runs": len(runs),
+                "baseline_applications": len(baseline),
+                "repeat_sets": len(repeat_sets),
+                "mean_score_drift": round(sum(group_drifts) / len(group_drifts), 4) if group_drifts else None,
+                "max_score_drift": max(group_drifts) if group_drifts else None,
+                "p95_score_drift": percentile(group_drifts, 95),
+                "criterion_compared": group_criteria,
+                "criterion_flips": group_flips,
+                "criterion_flip_rate": round(group_flips / group_criteria, 6) if group_criteria else None,
+                "comparisons": comparisons,
+            }
+        )
 
     ranking = None
     if baseline_ranking is not None and candidate_ranking is not None:
@@ -361,8 +361,7 @@ def build_repeatability_report(
     checks = {
         "has_repeat_data": bool(all_drifts or total_criteria),
         "p95_score_drift_within_limit": (
-            aggregate["p95_score_drift"] is not None
-            and aggregate["p95_score_drift"] <= limits["max_p95_score_drift"]
+            aggregate["p95_score_drift"] is not None and aggregate["p95_score_drift"] <= limits["max_p95_score_drift"]
         ),
         "criterion_flip_rate_within_limit": (
             aggregate["criterion_flip_rate"] is not None
@@ -371,10 +370,14 @@ def build_repeatability_report(
         "fingerprint_reuse_complete": (
             reuse_rate is not None and reuse_rate >= limits["required_fingerprint_reuse_rate"]
         ),
-        "ranking_stable": True if ranking is None else bool(
+        "ranking_stable": True
+        if ranking is None
+        else bool(
             (ranking["kendall_tau"] is None or ranking["kendall_tau"] >= limits["min_ranking_kendall"])
-            and (ranking["top_k_overlap"].get("10") is None
-                 or ranking["top_k_overlap"]["10"] >= limits["min_top10_overlap"])
+            and (
+                ranking["top_k_overlap"].get("10") is None
+                or ranking["top_k_overlap"]["10"] >= limits["min_top10_overlap"]
+            )
         ),
     }
     passed = all(value for key, value in checks.items() if key != "fingerprint_reuse_complete" or reuse_stats)

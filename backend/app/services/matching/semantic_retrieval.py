@@ -26,11 +26,13 @@ def retrieve_semantic_candidates(
         similarity = cosine_similarity(query_vector, vector)
         if similarity < min_similarity:
             continue
-        scored.append({
-            **chunk,
-            "semantic_similarity": round(float(similarity), 6),
-            "retrieval_source": "SEMANTIC",
-        })
+        scored.append(
+            {
+                **chunk,
+                "semantic_similarity": round(float(similarity), 6),
+                "retrieval_source": "SEMANTIC",
+            }
+        )
     scored.sort(key=lambda item: (-float(item["semantic_similarity"]), str(item.get("chunk_id") or "")))
     return scored[:top_k]
 
@@ -47,24 +49,20 @@ def merge_candidate_chunks(
     then semantic-only chunks by similarity, then lexical-only chunks in
     their existing deterministic order.
     """
-    lexical_by_id = {
-        str(chunk.get("chunk_id")): chunk
-        for chunk in lexical_chunks if chunk.get("chunk_id")
-    }
-    semantic_by_id = {
-        str(chunk.get("chunk_id")): chunk
-        for chunk in semantic_chunks if chunk.get("chunk_id")
-    }
+    lexical_by_id = {str(chunk.get("chunk_id")): chunk for chunk in lexical_chunks if chunk.get("chunk_id")}
+    semantic_by_id = {str(chunk.get("chunk_id")): chunk for chunk in semantic_chunks if chunk.get("chunk_id")}
 
     both: list[dict[str, Any]] = []
     semantic_only: list[dict[str, Any]] = []
     for chunk_id, semantic in semantic_by_id.items():
         if chunk_id in lexical_by_id:
-            both.append({
-                **lexical_by_id[chunk_id],
-                "semantic_similarity": semantic.get("semantic_similarity"),
-                "retrieval_source": "LEXICAL+SEMANTIC",
-            })
+            both.append(
+                {
+                    **lexical_by_id[chunk_id],
+                    "semantic_similarity": semantic.get("semantic_similarity"),
+                    "retrieval_source": "LEXICAL+SEMANTIC",
+                }
+            )
         else:
             semantic_only.append({**semantic, "retrieval_source": "SEMANTIC"})
     both.sort(key=lambda item: (-float(item.get("semantic_similarity") or 0), str(item.get("chunk_id") or "")))

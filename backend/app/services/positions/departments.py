@@ -4,6 +4,7 @@ A department's ``code_format`` is the template used to generate position
 codes. It must contain exactly one sequence placeholder, for example
 ``REQ-IT-{SEQ:000}`` -> ``REQ-IT-001``, ``REQ-IT-002``.
 """
+
 import re
 from typing import Any
 
@@ -38,9 +39,7 @@ def normalize_code_format(value: Any) -> str:
         or not _ALLOWED_FORMAT_CHARS.fullmatch(code_format)
         or len(placeholders) != 1
     ):
-        raise DepartmentError(
-            "Mã định dạng phải chứa đúng một {SEQ} hoặc {SEQ:000}, ví dụ REQ-IT-{SEQ:000}"
-        )
+        raise DepartmentError("Mã định dạng phải chứa đúng một {SEQ} hoặc {SEQ:000}, ví dụ REQ-IT-{SEQ:000}")
     width = placeholders[0].group(1)
     if width and len(width) > 6:
         raise DepartmentError("Số chữ số trong {SEQ:000} tối đa là 6")

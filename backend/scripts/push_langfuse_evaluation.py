@@ -69,10 +69,7 @@ def build_report(payload: Any) -> dict[str, Any]:
     for run in runs:
         fingerprint = str(run.get("assessment_fingerprint") or run.get("fingerprint") or "unknown")
         grouped.setdefault(fingerprint, []).append(run)
-    groups = [
-        {"fingerprint": fingerprint, "runs": grouped[fingerprint]}
-        for fingerprint in sorted(grouped)
-    ]
+    groups = [{"fingerprint": fingerprint, "runs": grouped[fingerprint]} for fingerprint in sorted(grouped)]
     baseline_ranking = rankings.get("baseline") or _derived_ranking(runs, latest=False)
     candidate_ranking = rankings.get("candidate") or _derived_ranking(runs, latest=True)
     report = build_repeatability_report(
@@ -124,12 +121,14 @@ def push_report(report: dict[str, Any], *, run_name: str) -> bool:
         },
         input_data={"run_name": run_name, "score_count": len(scores)},
     ) as evaluation_span:
-        evaluation_span.update(output={
-            "passed": bool(report.get("passed")),
-            "score_count": len(scores),
-            "criterion_compared": aggregate.get("criterion_compared"),
-            "criterion_flips": aggregate.get("criterion_flips"),
-        })
+        evaluation_span.update(
+            output={
+                "passed": bool(report.get("passed")),
+                "score_count": len(scores),
+                "criterion_compared": aggregate.get("criterion_compared"),
+                "criterion_flips": aggregate.get("criterion_flips"),
+            }
+        )
         for score in scores:
             evaluation_span.score_trace(**score)
         for group in report.get("groups") or []:

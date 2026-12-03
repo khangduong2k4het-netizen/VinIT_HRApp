@@ -5,6 +5,7 @@ application data. Never point TEST_DATABASE_URL at a real Supabase project or
 an existing development database; do not share it with another test process.
 See backend/tests/README.md for setup and safety requirements.
 """
+
 import os
 from psycopg2.extensions import parse_dsn
 

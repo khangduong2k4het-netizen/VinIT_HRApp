@@ -7,6 +7,7 @@ display name, base URL and model; its API key is stored only as ciphertext by
 provider request. Use ``public_runtime``/``runtime_snapshot`` whenever a
 runtime is serialized or persisted.
 """
+
 from contextvars import ContextVar
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
@@ -33,8 +34,15 @@ def canonical_endpoint(value: str) -> str:
     try:
         parsed = urlsplit(value.strip())
         port = parsed.port
-        if (parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password
-                or parsed.query or parsed.fragment or any(x in parsed.path for x in ("%", "..", "\\"))):
+        if (
+            parsed.scheme not in ("http", "https")
+            or not parsed.hostname
+            or parsed.username
+            or parsed.password
+            or parsed.query
+            or parsed.fragment
+            or any(x in parsed.path for x in ("%", "..", "\\"))
+        ):
             raise ValueError()
         host = parsed.hostname.lower()
         if ":" in host:
@@ -116,9 +124,14 @@ def validate_runtime(runtime: dict[str, Any], *, require_provider_name: bool = F
         raise AIConfigError("Temperature không hợp lệ") from None
     if not 0 <= temperature <= 1:
         raise AIConfigError("Temperature phải nằm trong khoảng 0–1")
-    return {**runtime, "provider": provider, "provider_name": provider_name,
-            "model_name": model_name, "api_base": canonical_base,
-            "temperature_default": temperature}
+    return {
+        **runtime,
+        "provider": provider,
+        "provider_name": provider_name,
+        "model_name": model_name,
+        "api_base": canonical_base,
+        "temperature_default": temperature,
+    }
 
 
 def public_runtime(runtime: dict[str, Any]) -> dict[str, Any]:
@@ -167,20 +180,32 @@ def sanitize_provider_snapshot(
 
 
 def environment_runtime() -> dict[str, Any]:
-    return {"source": "environment", "config_id": None, "provider": settings.LLM_PROVIDER,
-            "provider_name": settings.LLM_PROVIDER_NAME,
-            "model_name": settings.LLM_MODEL_NAME, "api_base": settings.LLM_API_BASE,
-            "temperature_default": settings.LLM_TEMPERATURE_DEFAULT,
-            "api_key_configured": bool(settings.LLM_API_KEY), "api_key_hint": None}
+    return {
+        "source": "environment",
+        "config_id": None,
+        "provider": settings.LLM_PROVIDER,
+        "provider_name": settings.LLM_PROVIDER_NAME,
+        "model_name": settings.LLM_MODEL_NAME,
+        "api_base": settings.LLM_API_BASE,
+        "temperature_default": settings.LLM_TEMPERATURE_DEFAULT,
+        "api_key_configured": bool(settings.LLM_API_KEY),
+        "api_key_hint": None,
+    }
 
 
 def _database_runtime(row, *, include_secret: bool = True) -> dict[str, Any]:
     ciphertext = row.get("api_key_ciphertext")
-    runtime = {"source": "database", "config_id": str(row["config_id"]), "provider": row["provider"],
-               "provider_name": row.get("provider_name"),
-               "model_name": row["model_name"], "api_base": row["api_base"],
-               "temperature_default": float(row["temperature_default"]) if row["temperature_default"] is not None else None,
-               "api_key_configured": bool(ciphertext), "api_key_hint": row.get("api_key_hint")}
+    runtime = {
+        "source": "database",
+        "config_id": str(row["config_id"]),
+        "provider": row["provider"],
+        "provider_name": row.get("provider_name"),
+        "model_name": row["model_name"],
+        "api_base": row["api_base"],
+        "temperature_default": float(row["temperature_default"]) if row["temperature_default"] is not None else None,
+        "api_key_configured": bool(ciphertext),
+        "api_key_hint": row.get("api_key_hint"),
+    }
     if ciphertext and include_secret:
         try:
             runtime["api_key"] = decrypt_api_key(ciphertext)
@@ -190,21 +215,34 @@ def _database_runtime(row, *, include_secret: bool = True) -> dict[str, Any]:
 
 
 def get_runtime_by_id(db, config_id: str, *, include_secret: bool = True) -> dict[str, Any] | None:
-    row = db.execute(text("""
+    row = (
+        db.execute(
+            text("""
         SELECT config_id, provider, provider_name, model_name, api_base, temperature_default,
                api_key_ciphertext, api_key_hint
         FROM app_private.ai_configuration_versions WHERE config_id = :config_id
-    """), {"config_id": str(config_id)}).mappings().first()
+    """),
+            {"config_id": str(config_id)},
+        )
+        .mappings()
+        .first()
+    )
     return _database_runtime(row, include_secret=include_secret) if row else None
 
 
 def get_active_runtime(db, *, include_secret: bool = True) -> dict[str, Any]:
-    row = db.execute(text("""
+    row = (
+        db.execute(
+            text("""
         SELECT config_id, provider, provider_name, model_name, api_base, temperature_default,
                api_key_ciphertext, api_key_hint
         FROM app_private.ai_configuration_versions WHERE status = 'ACTIVE'
         ORDER BY enabled_at DESC NULLS LAST LIMIT 1
-    """)).mappings().first()
+    """)
+        )
+        .mappings()
+        .first()
+    )
     if not row:
         return environment_runtime()
     return _database_runtime(row, include_secret=include_secret)

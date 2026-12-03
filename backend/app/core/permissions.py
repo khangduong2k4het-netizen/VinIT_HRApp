@@ -84,10 +84,13 @@ def check_position_access(
     db = SessionLocal()
     try:
         if application_id and not position_id:
-            app_result = db.execute(text("""
+            app_result = db.execute(
+                text("""
                 SELECT position_id FROM app_private.applications
                 WHERE application_id = :application_id
-            """), {"application_id": str(application_id)})
+            """),
+                {"application_id": str(application_id)},
+            )
             app_row = app_result.fetchone()
             if not app_row:
                 raise HTTPException(status_code=404, detail="Application not found")
@@ -106,7 +109,9 @@ def check_position_access(
         params = {"position_id": lookup_position_id, "user_id": user_id}
         if required_roles:
             query += " AND position_role = ANY(:required_roles)"
-            params["required_roles"] = list(set(required_roles) | ({"HR_LEAD"} if "HR_RECRUITER" in required_roles else set()))
+            params["required_roles"] = list(
+                set(required_roles) | ({"HR_LEAD"} if "HR_RECRUITER" in required_roles else set())
+            )
 
         assignment_check = db.execute(text(query), params)
         if assignment_check.fetchone():
@@ -114,13 +119,16 @@ def check_position_access(
 
         # A generic grant must not bypass a role requirement on a write action.
         if not required_roles:
-            grant_check = db.execute(text("""
+            grant_check = db.execute(
+                text("""
                 SELECT 1 FROM app_private.position_access_grants
                 WHERE position_id = :position_id
                   AND user_id = :user_id
                   AND revoked_at IS NULL
                 LIMIT 1
-            """), {"position_id": lookup_position_id, "user_id": user_id})
+            """),
+                {"position_id": lookup_position_id, "user_id": user_id},
+            )
             if grant_check.fetchone():
                 return lookup_position_id
 
@@ -148,14 +156,17 @@ def can_update_application_status(user_id: str, position_id: str) -> bool:
         if is_global(db, user_id):
             return True
 
-        hr_check = db.execute(text("""
+        hr_check = db.execute(
+            text("""
             SELECT 1 FROM app_private.position_assignments
             WHERE position_id = :position_id
               AND user_id = :user_id
               AND position_role IN ('HR_RECRUITER', 'HR_LEAD')
               AND revoked_at IS NULL
             LIMIT 1
-        """), {"position_id": position_id, "user_id": user_id})
+        """),
+            {"position_id": position_id, "user_id": user_id},
+        )
         return hr_check.fetchone() is not None
     finally:
         db.close()
@@ -170,7 +181,9 @@ def application_access(user_id: str, position_id: str, application_id: str) -> d
     """
     db = SessionLocal()
     try:
-        row = db.execute(text("""
+        row = (
+            db.execute(
+                text("""
             SELECT
                 EXISTS (SELECT 1 FROM app_private.user_role_assignments ur
                         WHERE ur.user_id = :user_id AND ur.revoked_at IS NULL
@@ -198,11 +211,18 @@ def application_access(user_id: str, position_id: str, application_id: str) -> d
                           AND EXISTS (SELECT 1 FROM app_private.position_assignments hm
                                       WHERE hm.position_id = s.position_id AND hm.user_id = :user_id
                                         AND hm.position_role = 'HIRING_MANAGER' AND hm.revoked_at IS NULL)) AS shared_cv
-        """), {"user_id": user_id, "position_id": position_id, "application_id": application_id}).mappings().one()
+        """),
+                {"user_id": user_id, "position_id": position_id, "application_id": application_id},
+            )
+            .mappings()
+            .one()
+        )
         if not row["hr_access"] and not row["shared"]:
             raise HTTPException(status_code=403, detail="Bạn không có quyền xem hồ sơ này")
-        return {"can_update_status": bool(row["hr_access"]),
-                "can_manage_hr_notes": bool(row["hr_notes_access"]),
-                "can_view_cv": bool(row["hr_access"] or row["shared_cv"])}
+        return {
+            "can_update_status": bool(row["hr_access"]),
+            "can_manage_hr_notes": bool(row["hr_notes_access"]),
+            "can_view_cv": bool(row["hr_access"] or row["shared_cv"]),
+        }
     finally:
         db.close()

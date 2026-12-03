@@ -50,8 +50,7 @@ class LTRError(RuntimeError):
 
 def artifact_sha256(artifact: Mapping[str, Any]) -> str:
     """Hash canonical artifact JSON so approval binds to exact content."""
-    canonical = json.dumps(
-        artifact, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    canonical = json.dumps(artifact, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
@@ -94,22 +93,26 @@ def extract_ranking_features(
         coverage = 0.0
 
     features = {name: 0.0 for name in FEATURE_NAMES}
-    features.update({
-        "matching_score": min(1.0, max(0.0, score_value)),
-        "evidence_coverage": min(1.0, max(0.0, coverage)),
-        "strong_match_rate": rate("STRONG_MATCH"),
-        "match_rate": rate("MATCH"),
-        "no_match_rate": rate("NO_MATCH"),
-        "unclear_rate": rate("UNCLEAR"),
-        "rule_decision_rate": decision_rate("RULE"),
-        "llm_decision_rate": decision_rate("LLM"),
-        "avg_evidence_strength": sum(strengths) / len(strengths) if strengths else 0.0,
-        "mandatory_no_match": 1.0 if any(
-            str(item.get("outcome") or "").upper() == "NO_MATCH"
-            and str(item.get("category") or "").upper() == "MUST_HAVE"
-            for item in results
-        ) else 0.0,
-    })
+    features.update(
+        {
+            "matching_score": min(1.0, max(0.0, score_value)),
+            "evidence_coverage": min(1.0, max(0.0, coverage)),
+            "strong_match_rate": rate("STRONG_MATCH"),
+            "match_rate": rate("MATCH"),
+            "no_match_rate": rate("NO_MATCH"),
+            "unclear_rate": rate("UNCLEAR"),
+            "rule_decision_rate": decision_rate("RULE"),
+            "llm_decision_rate": decision_rate("LLM"),
+            "avg_evidence_strength": sum(strengths) / len(strengths) if strengths else 0.0,
+            "mandatory_no_match": 1.0
+            if any(
+                str(item.get("outcome") or "").upper() == "NO_MATCH"
+                and str(item.get("category") or "").upper() == "MUST_HAVE"
+                for item in results
+            )
+            else 0.0,
+        }
+    )
     status_feature = STATUS_FEATURES.get(status)
     if status_feature:
         features[status_feature] = 1.0
@@ -135,10 +138,7 @@ def _sigmoid(value: float) -> float:
 
 
 def _dcg(labels: list[float], limit: int = 10) -> float:
-    return sum(
-        (2 ** label - 1) / math.log2(index + 2)
-        for index, label in enumerate(labels[:limit])
-    )
+    return sum((2**label - 1) / math.log2(index + 2) for index, label in enumerate(labels[:limit]))
 
 
 def ranking_metrics(examples: list[dict[str, Any]], scores: list[float]) -> dict[str, Any]:
@@ -146,13 +146,14 @@ def ranking_metrics(examples: list[dict[str, Any]], scores: list[float]) -> dict
     by_group: dict[str, list[tuple[float, float, str]]] = {}
     for example, score in zip(examples, scores, strict=True):
         by_group.setdefault(example["group_id"], []).append(
-            (float(example["label"]), float(score), example["application_id"]))
+            (float(example["label"]), float(score), example["application_id"])
+        )
 
     pair_total = pair_correct = 0
     ndcg_values: list[float] = []
     for rows in by_group.values():
         for index, (label_a, score_a, _) in enumerate(rows):
-            for label_b, score_b, _ in rows[index + 1:]:
+            for label_b, score_b, _ in rows[index + 1 :]:
                 if label_a == label_b:
                     continue
                 pair_total += 1
@@ -176,10 +177,7 @@ def ranking_metrics(examples: list[dict[str, Any]], scores: list[float]) -> dict
 def _split_groups(examples: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Hold out whole groups deterministically (about 20%)."""
     groups = sorted({example["group_id"] for example in examples})
-    test_groups = {
-        group for group in groups
-        if int(hashlib.sha256(group.encode("utf-8")).hexdigest()[:8], 16) % 5 == 0
-    }
+    test_groups = {group for group in groups if int(hashlib.sha256(group.encode("utf-8")).hexdigest()[:8], 16) % 5 == 0}
     if not test_groups or len(test_groups) == len(groups):
         test_groups = {groups[-1]} if len(groups) > 1 else set()
     train = [example for example in examples if example["group_id"] not in test_groups]
@@ -211,12 +209,14 @@ def train_ltr_model(
             continue
         features = raw.get("features") if isinstance(raw.get("features"), Mapping) else {}
         if group_id and application_id and math.isfinite(label):
-            examples.append({
-                "group_id": group_id,
-                "application_id": application_id,
-                "label": label,
-                "features": _feature_vector(features),
-            })
+            examples.append(
+                {
+                    "group_id": group_id,
+                    "application_id": application_id,
+                    "label": label,
+                    "features": _feature_vector(features),
+                }
+            )
     examples.sort(key=lambda item: (item["group_id"], item["application_id"]))
 
     groups = {example["group_id"] for example in examples}
@@ -242,10 +242,7 @@ def train_ltr_model(
         stds.append(math.sqrt(variance) or 1.0)
 
     def standardized(example: dict[str, Any]) -> list[float]:
-        return [
-            (value - means[index]) / stds[index]
-            for index, value in enumerate(example["features"])
-        ]
+        return [(value - means[index]) / stds[index] for index, value in enumerate(example["features"])]
 
     pairs: list[tuple[list[float], float]] = []
     by_group: dict[str, list[dict[str, Any]]] = {}
@@ -253,13 +250,11 @@ def train_ltr_model(
         by_group.setdefault(example["group_id"], []).append(example)
     for rows in by_group.values():
         for index, first in enumerate(rows):
-            for second in rows[index + 1:]:
+            for second in rows[index + 1 :]:
                 if first["label"] == second["label"]:
                     continue
                 high, low = (first, second) if first["label"] > second["label"] else (second, first)
-                diff = [
-                    a - b for a, b in zip(standardized(high), standardized(low), strict=True)
-                ]
+                diff = [a - b for a, b in zip(standardized(high), standardized(low), strict=True)]
                 pairs.append((diff, abs(float(high["label"] - low["label"]))))
     pairs.sort(key=lambda pair: ([round(value, 8) for value in pair[0]], pair[1]))
     if not pairs:
@@ -282,15 +277,11 @@ def train_ltr_model(
             weights[index] += learning_rate * gradient
 
     def score(example: dict[str, Any]) -> float:
-        return _sigmoid(sum(
-            weight * value
-            for weight, value in zip(weights, standardized(example), strict=True)
-        ))
+        return _sigmoid(sum(weight * value for weight, value in zip(weights, standardized(example), strict=True)))
 
     train_metrics = ranking_metrics(train, [score(example) for example in train])
     test_metrics = ranking_metrics(test, [score(example) for example in test])
-    data_hash = hashlib.sha256(json.dumps(
-        examples, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+    data_hash = hashlib.sha256(json.dumps(examples, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
     return {
         "artifact_type": "pairwise-logistic-ltr",
         "model_version": f"ltr-{data_hash[:12]}",
@@ -327,8 +318,12 @@ class LTRModel:
         self.means = [float(value) for value in artifact.get("means") or []]
         self.stds = [float(value) for value in artifact.get("stds") or []]
         self.weights = [float(value) for value in artifact.get("weights") or []]
-        if not self.model_version or len(self.means) != len(FEATURE_NAMES) \
-                or len(self.stds) != len(FEATURE_NAMES) or len(self.weights) != len(FEATURE_NAMES):
+        if (
+            not self.model_version
+            or len(self.means) != len(FEATURE_NAMES)
+            or len(self.stds) != len(FEATURE_NAMES)
+            or len(self.weights) != len(FEATURE_NAMES)
+        ):
             raise LTRError("Artifact LTR thiếu weights/scaler")
 
     @classmethod
@@ -366,18 +361,15 @@ class LTRModel:
         except (TypeError, ValueError):
             test_groups = 0
         return (
-            isinstance(ndcg, (int, float)) and float(ndcg) >= min_ndcg
-            and isinstance(pairwise, (int, float)) and float(pairwise) >= min_pairwise
+            isinstance(ndcg, (int, float))
+            and float(ndcg) >= min_ndcg
+            and isinstance(pairwise, (int, float))
+            and float(pairwise) >= min_pairwise
             and test_examples >= min_test_examples
             and test_groups >= min_test_groups
         )
 
     def score(self, features: Mapping[str, Any]) -> float:
         values = _feature_vector(features)
-        standardized = [
-            (value - self.means[index]) / (self.stds[index] or 1.0)
-            for index, value in enumerate(values)
-        ]
-        return round(_sigmoid(sum(
-            weight * value for weight, value in zip(self.weights, standardized, strict=True)
-        )), 6)
+        standardized = [(value - self.means[index]) / (self.stds[index] or 1.0) for index, value in enumerate(values)]
+        return round(_sigmoid(sum(weight * value for weight, value in zip(self.weights, standardized, strict=True))), 6)

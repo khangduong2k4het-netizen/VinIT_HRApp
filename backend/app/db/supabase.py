@@ -17,10 +17,7 @@ def get_supabase_client() -> Optional[Client]:
         return None
 
     try:
-        return create_client(
-            settings.SUPABASE_URL,
-            settings.SUPABASE_SERVICE_ROLE_KEY
-        )
+        return create_client(settings.SUPABASE_URL, settings.SUPABASE_SERVICE_ROLE_KEY)
     except Exception as e:
         logger.error("Failed to initialize Supabase client", error_type=type(e).__name__)
         return None

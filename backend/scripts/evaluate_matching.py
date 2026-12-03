@@ -58,8 +58,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", help="Path to an assessment snapshot JSON file")
     parser.add_argument("--output", help="Write the JSON report here instead of stdout")
-    parser.add_argument("--check", action="store_true",
-                        help="Exit with code 2 when acceptance thresholds fail")
+    parser.add_argument("--check", action="store_true", help="Exit with code 2 when acceptance thresholds fail")
     parser.add_argument("--max-p95-score-drift", type=float, default=2.0)
     parser.add_argument("--max-criterion-flip-rate", type=float, default=0.02)
     args = parser.parse_args()
@@ -78,10 +77,7 @@ def main() -> int:
             continue
         fingerprint = str(run.get("assessment_fingerprint") or run.get("fingerprint") or "unknown")
         grouped.setdefault(fingerprint, []).append(run)
-    groups = [
-        {"fingerprint": fingerprint, "runs": grouped[fingerprint]}
-        for fingerprint in sorted(grouped)
-    ]
+    groups = [{"fingerprint": fingerprint, "runs": grouped[fingerprint]} for fingerprint in sorted(grouped)]
 
     baseline_ranking = rankings.get("baseline") or _derived_ranking(runs, latest=False)
     candidate_ranking = rankings.get("candidate") or _derived_ranking(runs, latest=True)

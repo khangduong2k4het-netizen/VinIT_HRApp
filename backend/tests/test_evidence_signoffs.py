@@ -1,4 +1,5 @@
 """Closed-loop HR Evidence Sign-Off & P3-2 calibration tests."""
+
 import os
 from uuid import uuid4
 
@@ -10,6 +11,7 @@ from app.api.evidence_signoffs import EvidenceSignoffInput
 
 
 # ---------------------------------------------------------------- unit tests
+
 
 def test_signoff_input_requires_reason_when_disputed():
     with pytest.raises(ValidationError):
@@ -47,15 +49,19 @@ def _insert_criterion_results(seed, application_id):
             text("SELECT assessment_id FROM app_private.assessment_runs WHERE application_id = :a"),
             {"a": application_id},
         ).scalar_one()
-        criteria = conn.execute(
-            text("""
+        criteria = (
+            conn.execute(
+                text("""
                 SELECT criterion_id::text AS criterion_id, name
                 FROM app_private.criteria_items
                 WHERE criteria_version_id = :cv
                 ORDER BY display_order, criterion_id
             """),
-            {"cv": seed["cv"]},
-        ).mappings().all()
+                {"cv": seed["cv"]},
+            )
+            .mappings()
+            .all()
+        )
         if not criteria:
             c1 = str(uuid4())
             c2 = str(uuid4())
@@ -176,14 +182,18 @@ def test_evidence_signoff_closed_loop_and_permissions(client, seed):
 
     # Audit event exists and contains no free-text note / PII.
     with engine.connect() as conn:
-        audits = conn.execute(
-            text("""
+        audits = (
+            conn.execute(
+                text("""
                 SELECT action_type, object_type, metadata::text AS meta
                 FROM app_private.audit_events
                 WHERE action_type = 'REVIEW_CRITERION_EVIDENCE' AND object_id = :rid
                 ORDER BY created_at DESC
             """),
-            {"rid": r1},
-        ).mappings().all()
+                {"rid": r1},
+            )
+            .mappings()
+            .all()
+        )
     assert len(audits) == 2
     assert all(secret_note not in (a["meta"] or "") for a in audits)

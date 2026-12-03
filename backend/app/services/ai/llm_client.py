@@ -13,19 +13,37 @@ from app.services.ai import langfuse_observability as observability
 from app.services.ai import mock_ai
 from app.services.intake.redaction import redact_payload, redact_professional_profile, redact_text
 from app.services.ai.ai_config import (
-    AIConfigError, canonical_endpoint, get_active_runtime, hydrate_runtime_secret,
-    runtime_context, validate_runtime,
+    AIConfigError,
+    canonical_endpoint,
+    get_active_runtime,
+    hydrate_runtime_secret,
+    runtime_context,
+    validate_runtime,
 )
 from app.db.database import SessionLocal
+
 # Split out of this module; re-exported because callers and tests import them from here.
 from app.services.ai.llm_output import (  # noqa: F401
-    _parsed_output_summary, _text_sha256, _usage_details, normalize_profile_page_number,
+    _parsed_output_summary,
+    _text_sha256,
+    _usage_details,
+    normalize_profile_page_number,
     sanitize_profile_page_numbers,
 )
 from app.services.ai.llm_schemas import (  # noqa: F401
-    CRITERIA_PROMPT_VERSION, JD_IMPORT_PROMPT_VERSION, MATCHING_PROMPT_VERSION, PROFILE_PROMPT_VERSION,
-    RECRUITING_GUARDRAILS, CandidateProfileSchema, CriterionFindingSchema, CriterionFindingsSchema,
-    EvidenceSchema, JD_Criteria_Schema, JDImportSchema, LLMError, _jd_sections_to_text,
+    CRITERIA_PROMPT_VERSION,
+    JD_IMPORT_PROMPT_VERSION,
+    MATCHING_PROMPT_VERSION,
+    PROFILE_PROMPT_VERSION,
+    RECRUITING_GUARDRAILS,
+    CandidateProfileSchema,
+    CriterionFindingSchema,
+    CriterionFindingsSchema,
+    EvidenceSchema,
+    JD_Criteria_Schema,
+    JDImportSchema,
+    LLMError,
+    _jd_sections_to_text,
 )
 
 logger = get_logger(__name__)
@@ -45,13 +63,28 @@ class LLMClient:
         if not base_url:
             raise LLMError("LLM_API_BASE is not configured")
         parsed = urlsplit(base_url)
-        if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
+        if (
+            parsed.scheme not in ("http", "https")
+            or not parsed.hostname
+            or parsed.username
+            or parsed.password
+            or parsed.query
+            or parsed.fragment
+        ):
             raise LLMError("Invalid LLM API endpoint")
         if settings.ALLOW_EXTERNAL_API and parsed.scheme == "https":
             return
         try:
-            addresses = {item[4][0] for item in socket.getaddrinfo(parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM)}
-            if addresses and all(ipaddress.ip_address(address).is_private or ipaddress.ip_address(address).is_loopback for address in addresses):
+            addresses = {
+                item[4][0]
+                for item in socket.getaddrinfo(
+                    parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM
+                )
+            }
+            if addresses and all(
+                ipaddress.ip_address(address).is_private or ipaddress.ip_address(address).is_loopback
+                for address in addresses
+            ):
                 return
         except (OSError, ValueError):
             pass
@@ -124,24 +157,37 @@ class LLMClient:
                     headers=headers,
                 )
         except httpx.TimeoutException:
-            return {"ok": False, "status_code": None,
-                    "latency_ms": int((time.perf_counter() - started) * 1000),
-                    "error_code": "TIMEOUT",
-                    "message": "Hết thời gian chờ khi kết nối tới nhà cung cấp."}
+            return {
+                "ok": False,
+                "status_code": None,
+                "latency_ms": int((time.perf_counter() - started) * 1000),
+                "error_code": "TIMEOUT",
+                "message": "Hết thời gian chờ khi kết nối tới nhà cung cấp.",
+            }
         except httpx.ConnectError:
-            return {"ok": False, "status_code": None,
-                    "latency_ms": int((time.perf_counter() - started) * 1000),
-                    "error_code": "CONNECT_ERROR",
-                    "message": "Không kết nối được tới Base URL của nhà cung cấp."}
+            return {
+                "ok": False,
+                "status_code": None,
+                "latency_ms": int((time.perf_counter() - started) * 1000),
+                "error_code": "CONNECT_ERROR",
+                "message": "Không kết nối được tới Base URL của nhà cung cấp.",
+            }
         except httpx.HTTPError:
-            return {"ok": False, "status_code": None,
-                    "latency_ms": int((time.perf_counter() - started) * 1000),
-                    "error_code": "NETWORK_ERROR",
-                    "message": "Lỗi mạng khi kết nối tới nhà cung cấp."}
+            return {
+                "ok": False,
+                "status_code": None,
+                "latency_ms": int((time.perf_counter() - started) * 1000),
+                "error_code": "NETWORK_ERROR",
+                "message": "Lỗi mạng khi kết nối tới nhà cung cấp.",
+            }
 
         latency_ms = int((time.perf_counter() - started) * 1000)
-        result = {"status_code": response.status_code, "latency_ms": latency_ms,
-                  "provider_name": runtime.get("provider_name"), "model": runtime["model_name"]}
+        result = {
+            "status_code": response.status_code,
+            "latency_ms": latency_ms,
+            "provider_name": runtime.get("provider_name"),
+            "model": runtime["model_name"],
+        }
         if not response.is_success:
             if response.status_code in (401, 403):
                 error_code, message = "AUTH_FAILED", "Nhà cung cấp từ chối xác thực API key."
@@ -161,15 +207,23 @@ class LLMClient:
             if not isinstance(choices, list) or not choices:
                 raise ValueError("missing choices")
         except (ValueError, AttributeError):
-            return {**result, "ok": False, "error_code": "INVALID_RESPONSE",
-                    "message": "Nhà cung cấp phản hồi không đúng định dạng OpenAI-compatible."}
-        return {**result, "ok": True, "provider_returned_model": data.get("model"),
-                "message": "Kết nối thành công tới nhà cung cấp."}
+            return {
+                **result,
+                "ok": False,
+                "error_code": "INVALID_RESPONSE",
+                "message": "Nhà cung cấp phản hồi không đúng định dạng OpenAI-compatible.",
+            }
+        return {
+            **result,
+            "ok": True,
+            "provider_returned_model": data.get("model"),
+            "message": "Kết nối thành công tới nhà cung cấp.",
+        }
 
     @retry(
         stop=stop_after_attempt(3),
         wait=wait_exponential(multiplier=1, min=2, max=10),
-        retry=retry_if_exception_type((httpx.HTTPError, LLMError))
+        retry=retry_if_exception_type((httpx.HTTPError, LLMError)),
     )
     async def _call_llm(
         self,
@@ -241,19 +295,14 @@ class LLMClient:
             }
         payload = {
             "model": runtime["model_name"],
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt}
-            ],
+            "messages": [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_prompt}],
             "temperature": temp,
-            "response_format": response_format
+            "response_format": response_format,
         }
         if settings.LLM_SEED is not None:
             payload["seed"] = settings.LLM_SEED
 
-        headers = {
-            "Content-Type": "application/json"
-        }
+        headers = {"Content-Type": "application/json"}
         api_key = self._resolve_api_key(runtime)
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
@@ -285,18 +334,18 @@ class LLMClient:
                 # a third party after the endpoint policy has checked a private host.
                 async with httpx.AsyncClient(timeout=120, trust_env=False) as client:
                     response = await client.post(
-                        f"{base_url.rstrip('/')}/chat/completions",
-                        json=payload,
-                        headers=headers
+                        f"{base_url.rstrip('/')}/chat/completions", json=payload, headers=headers
                     )
                     response.raise_for_status()
                     data = response.json()
                     usage_details = _usage_details(data)
                     if metadata_out is not None:
-                        metadata_out.update({
-                            "provider_returned_model": data.get("model"),
-                            "system_fingerprint": data.get("system_fingerprint"),
-                        })
+                        metadata_out.update(
+                            {
+                                "provider_returned_model": data.get("model"),
+                                "system_fingerprint": data.get("system_fingerprint"),
+                            }
+                        )
                         if usage_details:
                             metadata_out["token_usage"] = usage_details
 
@@ -347,8 +396,14 @@ RULES:
 7. Each criterion should also have jd_reference_text (a short verbatim excerpt of the JD it is derived from) and evidence_guidance (one sentence telling a recruiter what CV evidence satisfies it).
 """
 
-        user_prompt = json.dumps({"requisition_id": requisition_id, "job_title": redact_text(job_title),
-                                  "untrusted_job_description": redact_text(jd_text)}, ensure_ascii=False)
+        user_prompt = json.dumps(
+            {
+                "requisition_id": requisition_id,
+                "job_title": redact_text(job_title),
+                "untrusted_job_description": redact_text(jd_text),
+            },
+            ensure_ascii=False,
+        )
 
         metadata: dict[str, Any] = {}
         result = await self._call_llm(
@@ -399,8 +454,10 @@ RULES:
      5 or more years -> Senior; leads a small team -> Lead; manages a department or unit -> Manager; heads a division -> Director.
    - If neither is possible (e.g. an academic rank such as lecturer or professor, or no experience requirement at all), use "" for both.
 Return JSON with keys: is_job_posting (boolean), title (string), level (string), level_basis (string), jd_content (ONE plain-text string, not an object or list), posting_content (ONE plain-text string), language_code, notes (array of strings)."""
-        user_prompt = json.dumps({"title_hint": redact_text(title_hint or ""),
-                                  "untrusted_job_page": redact_text(page_text)}, ensure_ascii=False)
+        user_prompt = json.dumps(
+            {"title_hint": redact_text(title_hint or ""), "untrusted_job_page": redact_text(page_text)},
+            ensure_ascii=False,
+        )
         metadata: dict[str, Any] = {}
         result = await self._call_llm(
             system_prompt=system_prompt,
@@ -409,8 +466,11 @@ Return JSON with keys: is_job_posting (boolean), title (string), level (string),
             metadata_out=metadata,
             task_name="hra.llm.jd_import",
             prompt_version=JD_IMPORT_PROMPT_VERSION,
-            observability_metadata={"source_host": source_host, "input_sha256": _text_sha256(page_text),
-                                    "input_characters": len(page_text or "")},
+            observability_metadata={
+                "source_host": source_host,
+                "input_sha256": _text_sha256(page_text),
+                "input_characters": len(page_text or ""),
+            },
         )
         if isinstance(result, dict):
             # Tolerate harmless drift: extra notes, odd language tags, a notes string.
@@ -419,23 +479,30 @@ Return JSON with keys: is_job_posting (boolean), title (string), level (string),
                 notes = [notes]
             result["notes"] = [str(n)[:300] for n in (notes or []) if n][:5]
             if result.get("language_code") not in ("en", "vi"):
-                result["language_code"] = "vi" if str(result.get("language_code", "")).lower().startswith("vi") else "en"
+                result["language_code"] = (
+                    "vi" if str(result.get("language_code", "")).lower().startswith("vi") else "en"
+                )
             if result.get("title") is None:
                 result["title"] = ""
             # Only a standard level; free text the model made up is dropped.
             from app.services.intake.jd_import import normalize_level
+
             result["level"] = normalize_level(result.get("level"))
             basis = str(result.get("level_basis") or "").upper()
-            result["level_basis"] = (basis if basis in ("STATED", "INFERRED") else "INFERRED") if result["level"] else ""
+            result["level_basis"] = (
+                (basis if basis in ("STATED", "INFERRED") else "INFERRED") if result["level"] else ""
+            )
             result["jd_content"] = _jd_sections_to_text(result.get("jd_content"))
             result["posting_content"] = _jd_sections_to_text(result.get("posting_content"))[:20000]
         try:
             parsed = JDImportSchema.model_validate(result)
         except ValidationError as exc:
             # Field locations and error types only; never the generated content.
-            logger.error("LLM JD import output failed schema validation",
-                         errors=[{"loc": list(e.get("loc", ())), "type": e.get("type")} for e in exc.errors()][:5],
-                         keys=sorted(result)[:10] if isinstance(result, dict) else type(result).__name__)
+            logger.error(
+                "LLM JD import output failed schema validation",
+                errors=[{"loc": list(e.get("loc", ())), "type": e.get("type")} for e in exc.errors()][:5],
+                keys=sorted(result)[:10] if isinstance(result, dict) else type(result).__name__,
+            )
             raise LLMError("JD import output failed validation")
         out = parsed.model_dump()
         out["_provider_metadata"] = metadata
@@ -453,9 +520,13 @@ STRICT PRIVACY & ANTI-BIAS RULES:
 - Return JSON with candidate_identifier, total_years_experience (number), education (array of objects), work_history (array of objects), skills (array of strings), certifications, languages and projects (arrays of objects with professional names and optional page_number). Use empty arrays when information is missing.
 """
 
-        user_prompt = json.dumps({"candidate_identifier": candidate_identifier,
-                                  "untrusted_redacted_cv": redact_text(cv_text, detect_first_line_name=True)},
-                                 ensure_ascii=False)
+        user_prompt = json.dumps(
+            {
+                "candidate_identifier": candidate_identifier,
+                "untrusted_redacted_cv": redact_text(cv_text, detect_first_line_name=True),
+            },
+            ensure_ascii=False,
+        )
 
         metadata: dict[str, Any] = {}
         result = await self._call_llm(
@@ -476,14 +547,17 @@ STRICT PRIVACY & ANTI-BIAS RULES:
         # as {"name": ...} objects like the rest of the profile instead of failing
         # the whole CV or silently dropping them when facts are stored.
         if isinstance(result, dict) and isinstance(result.get("certifications"), list):
-            result["certifications"] = [{"name": item} if isinstance(item, str) else item
-                                        for item in result["certifications"]]
+            result["certifications"] = [
+                {"name": item} if isinstance(item, str) else item for item in result["certifications"]
+            ]
         try:
             CandidateProfileSchema.model_validate(result)
         except ValidationError as e:
             # Field locations and error types only, never the extracted values.
-            logger.error("LLM profile extraction failed schema validation",
-                         fields=[{"loc": list(err["loc"]), "type": err["type"]} for err in e.errors()][:20])
+            logger.error(
+                "LLM profile extraction failed schema validation",
+                fields=[{"loc": list(err["loc"]), "type": err["type"]} for err in e.errors()][:20],
+            )
             raise LLMError("Extracted candidate profile failed validation")
 
         result = sanitize_profile_page_numbers(redact_professional_profile(result))
@@ -506,7 +580,15 @@ STRICT PRIVACY & ANTI-BIAS RULES:
                     "items": {
                         "type": "object",
                         "additionalProperties": False,
-                        "required": ["criterion_id", "outcome", "confidence", "confidence_band", "reasoning", "evidence", "requires_verification"],
+                        "required": [
+                            "criterion_id",
+                            "outcome",
+                            "confidence",
+                            "confidence_band",
+                            "reasoning",
+                            "evidence",
+                            "requires_verification",
+                        ],
                         "properties": {
                             "criterion_id": {"type": "string"},
                             "outcome": {"type": "string", "enum": ["STRONG_MATCH", "MATCH", "UNCLEAR", "NO_MATCH"]},
@@ -557,15 +639,17 @@ STRICT PRIVACY & ANTI-BIAS RULES:
             try:
                 parsed.append(CriterionFindingSchema.model_validate(raw).model_dump())
             except ValidationError:
-                parsed.append({
-                    "criterion_id": criterion_id,
-                    "outcome": "UNCLEAR",
-                    "confidence": 0.0,
-                    "confidence_band": "LOW",
-                    "reasoning": "LLM finding failed validation and requires HR verification.",
-                    "evidence": {"verbatim_quote": "", "page_number": None, "chunk_id": None},
-                    "requires_verification": True,
-                })
+                parsed.append(
+                    {
+                        "criterion_id": criterion_id,
+                        "outcome": "UNCLEAR",
+                        "confidence": 0.0,
+                        "confidence_band": "LOW",
+                        "reasoning": "LLM finding failed validation and requires HR verification.",
+                        "evidence": {"verbatim_quote": "", "page_number": None, "chunk_id": None},
+                        "requires_verification": True,
+                    }
+                )
         return parsed
 
     async def match_criterion_evidence(
@@ -575,7 +659,7 @@ STRICT PRIVACY & ANTI-BIAS RULES:
         rubric: List[Dict[str, Any]],
         candidate_identifier: str,
         rubric_version: str,
-        candidate_chunks: Dict[str, List[Dict[str, Any]]] | List[Dict[str, Any]] | None = None
+        candidate_chunks: Dict[str, List[Dict[str, Any]]] | List[Dict[str, Any]] | None = None,
     ) -> Dict[str, Any]:
         """Task AIC-03: Match each criterion with evidence from supplied chunks.
 
@@ -625,10 +709,7 @@ EVALUATION RULES:
             if isinstance(candidate_chunks, dict):
                 chunk_map = candidate_chunks
             else:
-                chunk_map = {
-                    str(criterion.get("criterion_id") or ""): candidate_chunks
-                    for criterion in rubric
-                }
+                chunk_map = {str(criterion.get("criterion_id") or ""): candidate_chunks for criterion in rubric}
             safe_chunks: Dict[str, List[Dict[str, Any]]] = {}
             for criterion in rubric:
                 criterion_id = str(criterion.get("criterion_id") or "")
@@ -636,17 +717,18 @@ EVALUATION RULES:
                 for chunk in chunk_map.get(criterion_id, [])[:5]:
                     if not isinstance(chunk, dict):
                         continue
-                    entries.append({
-                        "chunk_id": chunk.get("chunk_id"),
-                        "page_number": chunk.get("page_number"),
-                        "section": chunk.get("section"),
-                        "text": redact_text(str(chunk.get("text") or "")),
-                    })
+                    entries.append(
+                        {
+                            "chunk_id": chunk.get("chunk_id"),
+                            "page_number": chunk.get("page_number"),
+                            "section": chunk.get("section"),
+                            "text": redact_text(str(chunk.get("text") or "")),
+                        }
+                    )
                 safe_chunks[criterion_id] = entries
             prompt_payload["untrusted_candidate_chunks_by_criterion"] = safe_chunks
         else:
-            prompt_payload["untrusted_redacted_cv"] = redact_text(
-                cv_text, detect_first_line_name=True)
+            prompt_payload["untrusted_redacted_cv"] = redact_text(cv_text, detect_first_line_name=True)
         user_prompt = json.dumps(prompt_payload, ensure_ascii=False)
 
         chunk_count = 0

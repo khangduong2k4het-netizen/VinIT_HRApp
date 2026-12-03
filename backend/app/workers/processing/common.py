@@ -1,4 +1,5 @@
 """Shared pieces of the CV processing worker: identity update, DB error metadata, the fenced session."""
+
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from app.core.logging import get_logger
@@ -13,7 +14,8 @@ def apply_extracted_identity(db, application_id, display_name, email, phone) -> 
     candidate has the verified Google name and email plus the phone they entered. Both are more reliable than
     what the CV text gives, so those values are kept; CV values only fill what is empty.
     """
-    db.execute(text("""
+    db.execute(
+        text("""
         UPDATE app_private.application_identities i
         SET display_name = CASE WHEN (a.source_code = 'EMAIL' OR a.candidate_account_id IS NOT NULL)
                                      AND i.display_name IS NOT NULL
@@ -26,7 +28,9 @@ def apply_extracted_identity(db, application_id, display_name, email, phone) -> 
             updated_at = NOW()
         FROM app_private.applications a
         WHERE i.application_id = :application_id AND a.application_id = i.application_id
-    """), {"application_id": application_id, "display_name": display_name, "email": email, "phone": phone})
+    """),
+        {"application_id": application_id, "display_name": display_name, "email": email, "phone": phone},
+    )
 
 
 def _database_error_metadata(exc: BaseException) -> dict:
@@ -57,8 +61,9 @@ DOCUMENT_PROCESSOR_VERSION = "v1.1"
 
 def _numeric_quality(quality: dict) -> dict:
     """Keep only numeric/enumerated diagnostics; never text."""
-    return {key: value for key, value in (quality or {}).items()
-            if isinstance(value, (int, float, bool)) or key == "source"}
+    return {
+        key: value for key, value in (quality or {}).items() if isinstance(value, (int, float, bool)) or key == "source"
+    }
 
 
 class LostOwnership(RuntimeError):
@@ -72,15 +77,23 @@ class FencedSession(Session):
     Before every commit, check both its backend PID and its attempt token so a
     reconnected or superseded worker cannot commit stale results.
     """
+
     def assert_ownership(self):
         owner = self.info.get("owner")
         if not owner:
             return
         try:
-            row = self.execute(text("""
+            row = (
+                self.execute(
+                    text("""
                 SELECT pg_backend_pid() AS pid, worker_token::text AS token
                 FROM app_private.operations WHERE operation_id = :operation_id
-            """), {"operation_id": owner["operation_id"]}).mappings().first()
+            """),
+                    {"operation_id": owner["operation_id"]},
+                )
+                .mappings()
+                .first()
+            )
         except Exception as exc:
             raise LostOwnership("Cannot verify worker ownership") from exc
         if not row or row["pid"] != owner["pid"] or row["token"] != owner["token"]:

@@ -9,6 +9,7 @@ reviews the wording. Terms that commonly appear in legitimate technical JDs
 ("race condition", "single sign-on", "weight" of a criterion, "Việt Nam") are
 deliberately not matched.
 """
+
 from __future__ import annotations
 
 import re
@@ -19,7 +20,10 @@ from typing import Any, Iterable
 _ENGLISH_PATTERNS: list[tuple[str, str]] = [
     ("AGE", r"\bage[sd]?\b|\byears? old\b|\byoung\b|\bdate of birth\b|\bbirth ?year\b"),
     ("GENDER", r"\bgender\b|\bmale\b|\bfemale\b|\bsex\b|\bwoman\b|\bwomen\b|\bpregnan\w*"),
-    ("APPEARANCE", r"\bappearance\b|\bgood[- ]looking\b|\battractive\b|\bphoto\b|\bheight\b|\bbody weight\b|\bbeauty\b|\bpresentable\b"),
+    (
+        "APPEARANCE",
+        r"\bappearance\b|\bgood[- ]looking\b|\battractive\b|\bphoto\b|\bheight\b|\bbody weight\b|\bbeauty\b|\bpresentable\b",
+    ),
     ("MARITAL_STATUS", r"\bmarital\b|\bmarried\b|\bunmarried\b|\bspouse\b|\bchildren\b|\bfamily status\b"),
     ("PERSONALITY", r"\bpersonality\b|\bintrovert\w*|\bextrovert\w*|\btemperament\b"),
     ("CULTURE_FIT", r"\bcultur(?:e|al)[- ]fit\b|\bfits? (?:our|the) culture\b"),
@@ -51,7 +55,10 @@ def _text_of(criterion: dict[str, Any]) -> str:
     if not isinstance(keywords, list):
         keywords = []
     parts: Iterable[Any] = (
-        criterion.get("name"), criterion.get("description"), criterion.get("evidence_guidance"), *keywords,
+        criterion.get("name"),
+        criterion.get("description"),
+        criterion.get("evidence_guidance"),
+        *keywords,
     )
     return _normalise(" \n ".join(str(part) for part in parts if part))
 
@@ -74,9 +81,11 @@ def fairness_warnings(criteria: Iterable[dict[str, Any]]) -> list[dict[str, Any]
     for criterion in criteria:
         attributes = detect_protected_attributes(criterion)
         if attributes:
-            warnings.append({
-                "criterion_id": str(criterion.get("criterion_id")) if criterion.get("criterion_id") else None,
-                "name": criterion.get("name"),
-                "attributes": attributes,
-            })
+            warnings.append(
+                {
+                    "criterion_id": str(criterion.get("criterion_id")) if criterion.get("criterion_id") else None,
+                    "name": criterion.get("name"),
+                    "attributes": attributes,
+                }
+            )
     return warnings

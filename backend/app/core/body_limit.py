@@ -4,6 +4,7 @@ Multipart parsing happens before any route code runs, so a size check inside the
 handler cannot stop a large upload from being buffered first. This wrapper
 refuses on Content-Length and also counts bytes for chunked bodies.
 """
+
 import json
 
 from fastapi import HTTPException
@@ -14,7 +15,11 @@ class PublicBodyLimit:
         self.app, self.prefix, self.max_bytes = app, prefix, max_bytes
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or not scope["path"].startswith(self.prefix) or scope["method"] not in ("POST", "PUT", "PATCH"):
+        if (
+            scope["type"] != "http"
+            or not scope["path"].startswith(self.prefix)
+            or scope["method"] not in ("POST", "PUT", "PATCH")
+        ):
             return await self.app(scope, receive, send)
         limit = self.max_bytes() if callable(self.max_bytes) else self.max_bytes
         declared = dict(scope["headers"]).get(b"content-length")
@@ -43,8 +48,13 @@ class PublicBodyLimit:
     @staticmethod
     async def _refuse(send):
         body = json.dumps({"detail": "Tệp quá lớn."}).encode()
-        await send({"type": "http.response.start", "status": 413,
-                    "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]})
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 413,
+                "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())],
+            }
+        )
         await send({"type": "http.response.body", "body": body})
 
 

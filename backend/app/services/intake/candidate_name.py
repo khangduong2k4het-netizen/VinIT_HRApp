@@ -21,6 +21,7 @@ How a name is found:
    accepted only as the first line of the CV, after headings such as
    "CURRICULUM VITAE".
 """
+
 from __future__ import annotations
 
 import re
@@ -53,15 +54,18 @@ _SIGNATURE = re.compile(
 )
 
 # Vietnamese family names, written without accents (see fold()). Covers almost all people.
-VIETNAMESE_SURNAMES = frozenset("""
+VIETNAMESE_SURNAMES = frozenset(
+    """
 nguyen tran le pham hoang huynh phan vu vo dang bui do ho ngo duong ly truong dinh mai trinh dao doan
 lam luong ha ta cao chu chau quach luu thai kieu la ton tang giang khuc khong kim lac lo mac nghiem ong
 phung tieu to trieu vuong vi ung au bach banh dam diep han hua hong khuu lai lieu lu ninh nong phi sam
 thach than tong tu uong luc man lang cung cu cong nhu hau hoa kha khuat lieu loc nham quang thieu tieu
-""".split())
+""".split()
+)
 
 # Whole words that never belong to a person's name (compared without accents).
-_STOP_WORDS = frozenset("""
+_STOP_WORDS = frozenset(
+    """
 curriculum vitae resume cv profile summary objective objectives contact education experience experiences
 skills skill projects project references reference career history personal information info details about
 overview qualifications qualification certificates certificate certifications awards award interests hobbies
@@ -74,26 +78,42 @@ software data product business hygienist nurse teacher lecturer accountant assis
 marketing customer service technician programmer devops security cloud web mobile email phone address
 platform system systems app application lab labs logistics solutions solution technology technologies tech
 studio network networks digital global international holdings services
-""".split())
+""".split()
+)
 
 # Vietnamese phrases (headings, job titles, places) that look like capitalised words.
 # Compared without accents on whole words, so they never hit a single given name.
-_STOP_PHRASES = tuple(" " + p + " " for p in """
+_STOP_PHRASES = tuple(
+    " " + p + " "
+    for p in """
 kinh nghiem|hoc van|ky nang|muc tieu|thong tin|ca nhan|du an|chung chi|hoat dong|so thich|tham chieu|lien he|
 gioi thieu|ban than|lam viec|nghe nghiep|dao tao|trinh do|ngoai ngu|giai thuong|cong ty|dai hoc|hoc vien|
 truong dai|ky su|lap trinh|chuyen vien|nhan vien|truong phong|pho phong|giam doc|thuc tap|quan ly|ke toan|
 giao vien|giang vien|bac si|ho so|so yeu|ly lich|ung vien|ha noi|ho chi minh|chi minh|da nang|hai phong|
 can tho|viet nam|thanh pho|tp hcm|xin cam doan|cam doan|nguoi khai|ly thuyet|do thi|co so du lieu|
 he thong|phan mem|ung dung|nen tang|giai phap|cong nghe|tri tue
-""".replace("\n", "").split("|"))
+""".replace("\n", "").split("|")
+)
 # Place words that are only stop words with their accents (folded they clash with names: Quận/Quân).
 _STOP_ACCENTED = frozenset({"quận", "phường", "huyện", "tỉnh", "xã", "đường", "phố", "ngõ"})
 
 # Lines skipped when looking for "the first line of the CV".
-_TOP_HEADINGS = frozenset({
-    "curriculum vitae", "cv", "resume", "profile", "personal information", "personal details",
-    "ho so ung vien", "so yeu ly lich", "thong tin ca nhan", "ly lich", "ho so", "ly lich trich ngang",
-})
+_TOP_HEADINGS = frozenset(
+    {
+        "curriculum vitae",
+        "cv",
+        "resume",
+        "profile",
+        "personal information",
+        "personal details",
+        "ho so ung vien",
+        "so yeu ly lich",
+        "thong tin ca nhan",
+        "ly lich",
+        "ho so",
+        "ly lich trich ngang",
+    }
+)
 
 
 def fold(value: str) -> str:
@@ -195,7 +215,7 @@ def find_candidate_names(cv_text: str | None, max_lines: int = 12) -> list[str]:
             continue
         # A signature sits at the end; elsewhere ("Xác nhận yêu cầu ...") only a Vietnamese name counts.
         near_end = i >= len(all_lines) - 6
-        for candidate in [match.group(1)] + all_lines[i + 1:i + 4]:
+        for candidate in [match.group(1)] + all_lines[i + 1 : i + 4]:
             part = _clean(candidate or "")
             if _name_shaped(part) and (near_end or has_vietnamese_surname(part)):
                 add(part)

@@ -4,6 +4,7 @@ Google confirms the email address, so HRA sends no verification mail and stores 
 sign-in the candidate adds a phone number and accepts the consent wording once. A candidate session cannot reach
 any HR endpoint. Off unless CANDIDATE_ACCOUNTS_ENABLED. Never log tokens, codes or cookie values.
 """
+
 import hashlib
 import hmac
 import re
@@ -48,7 +49,10 @@ def _hash(value: str) -> str:
 
 
 def _redirect_uri() -> str:
-    return settings.CANDIDATE_GOOGLE_REDIRECT_URI or settings.APP_PUBLIC_URL.rstrip("/") + "/v1/public/candidate/google/callback"
+    return (
+        settings.CANDIDATE_GOOGLE_REDIRECT_URI
+        or settings.APP_PUBLIC_URL.rstrip("/") + "/v1/public/candidate/google/callback"
+    )
 
 
 def _secure() -> bool:
@@ -80,9 +84,16 @@ def get_candidate_account(request: Request, *, complete_only: bool = True) -> Op
         return None
     db = SessionLocal()
     try:
-        row = db.execute(text("""SELECT a.account_id, a.email, a.display_name, a.phone, a.consent_at
+        row = (
+            db.execute(
+                text("""SELECT a.account_id, a.email, a.display_name, a.phone, a.consent_at
             FROM app_private.candidate_sessions s JOIN app_private.candidate_accounts a USING (account_id)
-            WHERE s.session_hash = :h AND s.revoked_at IS NULL AND s.expires_at > NOW()"""), {"h": _hash(raw)}).mappings().first()
+            WHERE s.session_hash = :h AND s.revoked_at IS NULL AND s.expires_at > NOW()"""),
+                {"h": _hash(raw)},
+            )
+            .mappings()
+            .first()
+        )
         if not row:
             return None
         account = dict(row)
@@ -103,24 +114,50 @@ def google_start(request: Request):
     if not _configured():
         return _back("unavailable")
     from app.api.auth import _limit_public_calls
+
     _limit_public_calls(request)
     state = secrets.token_urlsafe(24)
-    url = AUTH_URL + "?" + urlencode({
-        "client_id": settings.CANDIDATE_GOOGLE_CLIENT_ID, "redirect_uri": _redirect_uri(), "response_type": "code",
-        "scope": "openid email profile", "state": state, "prompt": "select_account"})
+    url = (
+        AUTH_URL
+        + "?"
+        + urlencode(
+            {
+                "client_id": settings.CANDIDATE_GOOGLE_CLIENT_ID,
+                "redirect_uri": _redirect_uri(),
+                "response_type": "code",
+                "scope": "openid email profile",
+                "state": state,
+                "prompt": "select_account",
+            }
+        )
+    )
     response = RedirectResponse(url, status_code=303)
-    response.set_cookie(STATE_COOKIE, _hash(state), max_age=600, httponly=True, samesite="lax", secure=_secure(),
-                        path="/v1/public/candidate")
+    response.set_cookie(
+        STATE_COOKIE,
+        _hash(state),
+        max_age=600,
+        httponly=True,
+        samesite="lax",
+        secure=_secure(),
+        path="/v1/public/candidate",
+    )
     return response
 
 
 def _google_profile(code: str) -> Optional[dict]:
     """Trade the one-time code for the signed-in Google profile. None on any failure."""
     try:
-        token = httpx.post(TOKEN_URL, data={
-            "code": code, "client_id": settings.CANDIDATE_GOOGLE_CLIENT_ID,
-            "client_secret": settings.CANDIDATE_GOOGLE_CLIENT_SECRET,
-            "redirect_uri": _redirect_uri(), "grant_type": "authorization_code"}, timeout=15)
+        token = httpx.post(
+            TOKEN_URL,
+            data={
+                "code": code,
+                "client_id": settings.CANDIDATE_GOOGLE_CLIENT_ID,
+                "client_secret": settings.CANDIDATE_GOOGLE_CLIENT_SECRET,
+                "redirect_uri": _redirect_uri(),
+                "grant_type": "authorization_code",
+            },
+            timeout=15,
+        )
         if token.status_code != 200:
             return None
         info = httpx.get(USERINFO_URL, headers={"Authorization": f"Bearer {token.json()['access_token']}"}, timeout=15)
@@ -131,14 +168,18 @@ def _google_profile(code: str) -> Optional[dict]:
         return None
     if not data.get("sub") or not data.get("email") or data.get("email_verified") is not True:
         return None
-    return {"sub": str(data["sub"]), "email": str(data["email"]).strip().lower(),
-            "name": " ".join(str(data.get("name") or data["email"].split("@")[0]).split())[:120]}
+    return {
+        "sub": str(data["sub"]),
+        "email": str(data["email"]).strip().lower(),
+        "name": " ".join(str(data.get("name") or data["email"].split("@")[0]).split())[:120],
+    }
 
 
 @router.get("/candidate/google/callback")
 def google_callback(request: Request, code: str = "", state: str = "", error: str = ""):
     _require_enabled()
     from app.api.auth import _limit_public_calls
+
     _limit_public_calls(request)
     expected = request.cookies.get(STATE_COOKIE)
     if error or not code or not state or not expected or not hmac.compare_digest(_hash(state), expected):
@@ -153,14 +194,23 @@ def google_callback(request: Request, code: str = "", state: str = "", error: st
     session_token = secrets.token_urlsafe(32)
     db = SessionLocal()
     try:
-        account_id = db.execute(text("""INSERT INTO app_private.candidate_accounts
+        account_id = db.execute(
+            text("""INSERT INTO app_private.candidate_accounts
                 (google_sub, email, display_name, email_verified_at, last_login_at)
             VALUES (:s, :e, :n, NOW(), NOW())
             ON CONFLICT (google_sub) DO UPDATE SET last_login_at = NOW(), email = EXCLUDED.email
-            RETURNING account_id"""), {"s": profile["sub"], "e": profile["email"], "n": profile["name"]}).scalar_one()
-        db.execute(text("""INSERT INTO app_private.candidate_sessions(session_hash, account_id, expires_at)
-            VALUES (:h, :a, :e)"""), {"h": _hash(session_token), "a": account_id,
-                                      "e": datetime.now(timezone.utc) + timedelta(hours=settings.CANDIDATE_SESSION_HOURS)})
+            RETURNING account_id"""),
+            {"s": profile["sub"], "e": profile["email"], "n": profile["name"]},
+        ).scalar_one()
+        db.execute(
+            text("""INSERT INTO app_private.candidate_sessions(session_hash, account_id, expires_at)
+            VALUES (:h, :a, :e)"""),
+            {
+                "h": _hash(session_token),
+                "a": account_id,
+                "e": datetime.now(timezone.utc) + timedelta(hours=settings.CANDIDATE_SESSION_HOURS),
+            },
+        )
         db.execute(text("DELETE FROM app_private.candidate_sessions WHERE expires_at < NOW() - INTERVAL '1 day'"))
         db.commit()
     except Exception as exc:  # e.g. the email already belongs to another Google identity
@@ -172,8 +222,15 @@ def google_callback(request: Request, code: str = "", state: str = "", error: st
     finally:
         db.close()
     response = _back()
-    response.set_cookie(COOKIE, session_token, max_age=settings.CANDIDATE_SESSION_HOURS * 3600, httponly=True,
-                        samesite="lax", secure=_secure(), path="/v1/public")
+    response.set_cookie(
+        COOKIE,
+        session_token,
+        max_age=settings.CANDIDATE_SESSION_HOURS * 3600,
+        httponly=True,
+        samesite="lax",
+        secure=_secure(),
+        path="/v1/public",
+    )
     response.delete_cookie(STATE_COOKIE, path="/v1/public/candidate")
     return response
 
@@ -185,7 +242,10 @@ def logout(request: Request, response: Response):
     if raw:
         db = SessionLocal()
         try:
-            db.execute(text("UPDATE app_private.candidate_sessions SET revoked_at = NOW() WHERE session_hash = :h"), {"h": _hash(raw)})
+            db.execute(
+                text("UPDATE app_private.candidate_sessions SET revoked_at = NOW() WHERE session_hash = :h"),
+                {"h": _hash(raw)},
+            )
             db.commit()
         finally:
             db.close()
@@ -200,8 +260,12 @@ def me(request: Request, response: Response):
     account = get_candidate_account(request, complete_only=False)
     if not account:
         raise HTTPException(status_code=401, detail="Chưa đăng nhập.")
-    return {"display_name": account["display_name"], "email": account["email"], "phone": account["phone"],
-            "profile_complete": account["complete"]}
+    return {
+        "display_name": account["display_name"],
+        "email": account["email"],
+        "phone": account["phone"],
+        "profile_complete": account["complete"],
+    }
 
 
 class ProfileInput(BaseModel):
@@ -229,9 +293,16 @@ def save_profile(body: ProfileInput, request: Request):
         raise HTTPException(status_code=400, detail="Số điện thoại không hợp lệ.")
     db = SessionLocal()
     try:
-        db.execute(text("""UPDATE app_private.candidate_accounts SET display_name = :n, phone = :p,
+        db.execute(
+            text("""UPDATE app_private.candidate_accounts SET display_name = :n, phone = :p,
             notice_version = :v, consent_at = COALESCE(consent_at, NOW()) WHERE account_id = :a"""),
-                   {"n": " ".join(body.display_name.split()), "p": phone, "v": body.notice_version, "a": account["account_id"]})
+            {
+                "n": " ".join(body.display_name.split()),
+                "p": phone,
+                "v": body.notice_version,
+                "a": account["account_id"],
+            },
+        )
         db.commit()
     finally:
         db.close()
@@ -247,14 +318,18 @@ def my_applications(request: Request, response: Response):
         raise HTTPException(status_code=401, detail="Chưa đăng nhập.")
     db = SessionLocal()
     try:
-        rows = db.execute(text("""SELECT p.position_code, p.title, a.created_at
+        rows = db.execute(
+            text("""SELECT p.position_code, p.title, a.created_at
             FROM app_private.applications a JOIN app_private.positions p USING (position_id)
             WHERE a.candidate_account_id = :a ORDER BY a.created_at DESC LIMIT 100"""),
-                          {"a": account["account_id"]}).fetchall()
+            {"a": account["account_id"]},
+        ).fetchall()
         # An application is written on the HR side in the same transaction as the submission, so everything listed
         # here has already reached HR. No screening result, score or internal processing state is exposed:
         # HR decisions are communicated by HR, not by this page.
-        return {"applications": [{"code": r.position_code, "title": r.title, "submitted_at": r.created_at} for r in rows]}
+        return {
+            "applications": [{"code": r.position_code, "title": r.title, "submitted_at": r.created_at} for r in rows]
+        }
     finally:
         db.close()
 
@@ -270,7 +345,9 @@ def delete_account(request: Request, response: Response):
         raise HTTPException(status_code=401, detail="Chưa đăng nhập.")
     db = SessionLocal()
     try:
-        db.execute(text("DELETE FROM app_private.candidate_accounts WHERE account_id = :a"), {"a": account["account_id"]})
+        db.execute(
+            text("DELETE FROM app_private.candidate_accounts WHERE account_id = :a"), {"a": account["account_id"]}
+        )
         audit.record(db, "DELETE_CANDIDATE_ACCOUNT", "CANDIDATE_ACCOUNT", object_id=account["account_id"])
         db.commit()
     finally:

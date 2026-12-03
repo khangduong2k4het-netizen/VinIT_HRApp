@@ -16,11 +16,32 @@ from typing import Any
 
 # Vocabulary lives in vocabulary.py; re-exported because callers and tests import names from here.
 from app.services.matching.vocabulary import (  # noqa: F401
-    CEFR_RANK, CONTRAST_CUES, DEGREE_PATTERNS, FIELD_ABBREVIATIONS, FIELD_FILLER, GENERIC_TERMS,
-    IT_FAMILY_FIELDS, LANGUAGE_NAMES, NEGATION_CUES, QUALITATIVE_LANGUAGE_RANK, RULES_VERSION,
-    SECTION_HEADINGS, STOPWORDS, TERM_ALIASES, UNCERTAIN_CUES, WEAK_FIELD_WORDS, _ABBREVIATION,
-    _ALIAS_TO_CANONICAL, _FIELD_SPLIT, _FIELD_SUFFIXES, _MONTH_NAMES, _accentless_lower, _contains_phrase,
-    _field_stem, _is_abbreviation_period, normalize_text,
+    CEFR_RANK,
+    CONTRAST_CUES,
+    DEGREE_PATTERNS,
+    FIELD_ABBREVIATIONS,
+    FIELD_FILLER,
+    GENERIC_TERMS,
+    IT_FAMILY_FIELDS,
+    LANGUAGE_NAMES,
+    NEGATION_CUES,
+    QUALITATIVE_LANGUAGE_RANK,
+    RULES_VERSION,
+    SECTION_HEADINGS,
+    STOPWORDS,
+    TERM_ALIASES,
+    UNCERTAIN_CUES,
+    WEAK_FIELD_WORDS,
+    _ABBREVIATION,
+    _ALIAS_TO_CANONICAL,
+    _FIELD_SPLIT,
+    _FIELD_SUFFIXES,
+    _MONTH_NAMES,
+    _accentless_lower,
+    _contains_phrase,
+    _field_stem,
+    _is_abbreviation_period,
+    normalize_text,
 )
 
 
@@ -75,10 +96,7 @@ class RequirementSpec:
             "name": self.name,
             "category": self.category,
             "kind": self.kind,
-            "terms": [
-                {"label": term.label, "variants": list(term.variants)}
-                for term in self.terms
-            ],
+            "terms": [{"label": term.label, "variants": list(term.variants)} for term in self.terms],
             "min_years": self.min_years,
             "required_degree_level": self.required_degree_level,
             "required_languages": list(self.required_languages),
@@ -266,11 +284,23 @@ class DeterministicMatchingEngine:
         if len(synonym_labels & set(groups)) < 2 and phrase_label not in groups:
             return groups
         variants = {
-            "container", "containers", "containerised", "containerized",
-            "containerisation", "containerization", "container delivery",
-            "container deployment", "container deployments", "docker",
-            "docker container", "docker containers", "docker delivery",
-            "docker deployment", "docker deployments", "kubernetes", "k8s",
+            "container",
+            "containers",
+            "containerised",
+            "containerized",
+            "containerisation",
+            "containerization",
+            "container delivery",
+            "container deployment",
+            "container deployments",
+            "docker",
+            "docker container",
+            "docker containers",
+            "docker delivery",
+            "docker deployment",
+            "docker deployments",
+            "kubernetes",
+            "k8s",
         }
         for label in synonym_labels | {phrase_label}:
             if label in groups:
@@ -280,8 +310,7 @@ class DeterministicMatchingEngine:
         for label, group in groups.items():
             if label in synonym_labels or label == phrase_label:
                 if not inserted:
-                    merged["docker"] = TermGroup(
-                        label="docker", variants=tuple(sorted(variants)))
+                    merged["docker"] = TermGroup(label="docker", variants=tuple(sorted(variants)))
                     inserted = True
                 continue
             merged[label] = group
@@ -312,14 +341,12 @@ class DeterministicMatchingEngine:
         for label, group in groups.items():
             if label in framework_labels:
                 if not inserted:
-                    merged["python framework"] = TermGroup(
-                        label="python framework", variants=tuple(sorted(variants)))
+                    merged["python framework"] = TermGroup(label="python framework", variants=tuple(sorted(variants)))
                     inserted = True
                 continue
             merged[label] = group
         if not inserted:
-            merged["python framework"] = TermGroup(
-                label="python framework", variants=tuple(sorted(variants)))
+            merged["python framework"] = TermGroup(label="python framework", variants=tuple(sorted(variants)))
         return merged
 
     @staticmethod
@@ -331,16 +358,17 @@ class DeterministicMatchingEngine:
             normalized,
         ):
             values.append(float(match.group(1).replace(",", ".")))
-        for match in re.finditer(
-            r"(\d+(?:[.,]\d+)?)\s*\+?\s*(?:years?|yrs?|nam)\b", normalized
-        ):
+        for match in re.finditer(r"(\d+(?:[.,]\d+)?)\s*\+?\s*(?:years?|yrs?|nam)\b", normalized):
             values.append(float(match.group(1).replace(",", ".")))
         return max(values) if values else None
 
     @staticmethod
     def _required_degree_level(normalized: str) -> int | None:
-        found = [level for level, patterns in DEGREE_PATTERNS
-                 if any(_contains_phrase(normalized, pattern) for pattern in patterns)]
+        found = [
+            level
+            for level, patterns in DEGREE_PATTERNS
+            if any(_contains_phrase(normalized, pattern) for pattern in patterns)
+        ]
         if found:
             # "Bachelor's or Master's degree": any one of the listed levels satisfies it, so the
             # lowest counts. Without "or" the highest named level stays the requirement.
@@ -365,7 +393,9 @@ class DeterministicMatchingEngine:
         return None
 
     @classmethod
-    def _stored_or_inferred_degree_level(cls, stored: Any, inferred: int | None, kind: str, criterion: dict[str, Any]) -> int | None:
+    def _stored_or_inferred_degree_level(
+        cls, stored: Any, inferred: int | None, kind: str, criterion: dict[str, Any]
+    ) -> int | None:
         """A level stored before rules v1.10 may be the highest of "Bachelor's or Master's"; when the criterion text
         offers alternatives the lower inferred level is the real requirement."""
         if stored is None:
@@ -373,7 +403,9 @@ class DeterministicMatchingEngine:
         level = int(stored)
         if kind == "DEGREE" and inferred is not None and inferred < level:
             text = normalize_text(f"{criterion.get('name') or ''}. {criterion.get('description') or ''}")
-            found = [lv for lv, patterns in DEGREE_PATTERNS if any(_contains_phrase(text, pattern) for pattern in patterns)]
+            found = [
+                lv for lv, patterns in DEGREE_PATTERNS if any(_contains_phrase(text, pattern) for pattern in patterns)
+            ]
             if len(found) > 1 and re.search(r"\b(?:or|hoac)\b|/", text):
                 return inferred
         return level
@@ -409,14 +441,28 @@ class DeterministicMatchingEngine:
             category=inferred.category,
             kind=kind,
             terms=terms,
-            min_years=float(pick("min_years", inferred.min_years)) if pick("min_years", inferred.min_years) is not None else None,
+            min_years=float(pick("min_years", inferred.min_years))
+            if pick("min_years", inferred.min_years) is not None
+            else None,
             required_degree_level=self._stored_or_inferred_degree_level(
-                pick("required_degree_level", inferred.required_degree_level), inferred.required_degree_level, kind, criterion),
+                pick("required_degree_level", inferred.required_degree_level),
+                inferred.required_degree_level,
+                kind,
+                criterion,
+            ),
             required_languages=tuple(str(item).lower() for item in languages),
-            required_ielts=float(pick("required_ielts", inferred.required_ielts)) if pick("required_ielts", inferred.required_ielts) is not None else None,
-            required_toeic=int(pick("required_toeic", inferred.required_toeic)) if pick("required_toeic", inferred.required_toeic) is not None else None,
-            required_cefr=str(pick("required_cefr", inferred.required_cefr)).upper() if pick("required_cefr", inferred.required_cefr) else None,
-            required_language_rank=int(pick("required_language_rank", inferred.required_language_rank)) if pick("required_language_rank", inferred.required_language_rank) is not None else None,
+            required_ielts=float(pick("required_ielts", inferred.required_ielts))
+            if pick("required_ielts", inferred.required_ielts) is not None
+            else None,
+            required_toeic=int(pick("required_toeic", inferred.required_toeic))
+            if pick("required_toeic", inferred.required_toeic) is not None
+            else None,
+            required_cefr=str(pick("required_cefr", inferred.required_cefr)).upper()
+            if pick("required_cefr", inferred.required_cefr)
+            else None,
+            required_language_rank=int(pick("required_language_rank", inferred.required_language_rank))
+            if pick("required_language_rank", inferred.required_language_rank) is not None
+            else None,
         )
 
     def _infer_requirement_spec(self, criterion: dict[str, Any]) -> RequirementSpec:
@@ -453,9 +499,7 @@ class DeterministicMatchingEngine:
 
         min_years = self._parse_min_years(combined)
         required_degree = self._required_degree_level(normalized)
-        required_languages = tuple(
-            language for language in LANGUAGE_NAMES if _contains_phrase(normalized, language)
-        )
+        required_languages = tuple(language for language in LANGUAGE_NAMES if _contains_phrase(normalized, language))
         lowered_combined = combined.lower()
         ielts = re.search(r"ielts[^0-9]{0,30}?(\d+(?:[.,]\d+)?)", lowered_combined)
         toeic = re.search(r"toeic[^0-9]{0,30}?(\d{3,4})", lowered_combined)
@@ -465,17 +509,24 @@ class DeterministicMatchingEngine:
             if _contains_phrase(normalized, label):
                 qualitative_rank = rank if qualitative_rank is None else max(qualitative_rank, rank)
 
-        has_certification = any(
-            marker in normalized
-            for marker in ("certif", "licence", "license", "chung chi")
-        )
+        has_certification = any(marker in normalized for marker in ("certif", "licence", "license", "chung chi"))
         has_degree = required_degree is not None or any(
             marker in normalized for marker in ("degree", "bachelor", "master", "phd", "cu nhan", "thac si", "tien si")
         )
         has_language = any(
             marker in normalized
-            for marker in ("language", "ielts", "toeic", "cefr", "fluent", "proficiency",
-                           "communication", "tieng", "ngoai ngu", "giao tiep")
+            for marker in (
+                "language",
+                "ielts",
+                "toeic",
+                "cefr",
+                "fluent",
+                "proficiency",
+                "communication",
+                "tieng",
+                "ngoai ngu",
+                "giao tiep",
+            )
         ) or bool(required_languages and qualitative_rank is not None)
 
         # An inferred kind must carry the threshold its kind needs, otherwise the
@@ -553,8 +604,9 @@ class DeterministicMatchingEngine:
         normalized = normalize_text(text)
         stems = {_field_stem(token) for token in normalized.split()}
         names_it_family = any(" ".join(phrase) in IT_FAMILY_FIELDS or phrase == ("ai",) for phrase in phrases)
-        if names_it_family and (any(_contains_phrase(normalized, form) for form in IT_FAMILY_FIELDS)
-                                or re.search(r"\bIT\b", text or "")):
+        if names_it_family and (
+            any(_contains_phrase(normalized, form) for form in IT_FAMILY_FIELDS) or re.search(r"\bIT\b", text or "")
+        ):
             return True
         for phrase in phrases:
             # Lower-case "it" is a pronoun; only the upper-case abbreviation counts.
@@ -598,12 +650,23 @@ class DeterministicMatchingEngine:
             )
         ]
         number_words = {
-            "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
-            "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
+            "one": 1,
+            "two": 2,
+            "three": 3,
+            "four": 4,
+            "five": 5,
+            "six": 6,
+            "seven": 7,
+            "eight": 8,
+            "nine": 9,
+            "ten": 10,
+            "eleven": 11,
+            "twelve": 12,
         }
         for match in re.finditer(
             r"\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+"
-            r"(?:years?|yrs?)\b", normalized
+            r"(?:years?|yrs?)\b",
+            normalized,
         ):
             values.append(float(number_words[match.group(1)]))
         return values
@@ -614,11 +677,15 @@ class DeterministicMatchingEngine:
         lowered = _accentless_lower(text)
         intervals: list[tuple[int, int]] = []
         # A month is "06/2024", "6.2024" or a name ("Jun 2024", "June 2024", "Sept. 2024").
-        month = (r"(?:(0?[1-9]|1[0-2])\s*[/.]\s*|(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|"
-                 r"aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+)?")
+        month = (
+            r"(?:(0?[1-9]|1[0-2])\s*[/.]\s*|(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|"
+            r"aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+)?"
+        )
         pattern = re.compile(
-            month + r"((?:19|20)\d{2})\s*(?:-|–|—|\bto\b|\buntil\b)\s*"
-            + month + r"((?:19|20)\d{2}|present|now|current|nay|hien nay|hien tai)"
+            month
+            + r"((?:19|20)\d{2})\s*(?:-|–|—|\bto\b|\buntil\b)\s*"
+            + month
+            + r"((?:19|20)\d{2}|present|now|current|nay|hien nay|hien tai)"
         )
         today = date.today()
 
@@ -734,7 +801,8 @@ class DeterministicMatchingEngine:
             reliable_total = True
 
         relevant = [
-            chunk for chunk in chunks
+            chunk
+            for chunk in chunks
             if (relevant_chunk_ids is None or chunk.chunk_id in relevant_chunk_ids)
             and chunk.section in {"WORK", "PROJECT", "SUMMARY"}
         ]
@@ -798,7 +866,8 @@ class DeterministicMatchingEngine:
         if any(f" {cue} " in padded_sentence[term_start:] for cue in UNCERTAIN_CUES):
             return True
         negation_ends = [
-            end for _start, end in cls._cue_positions(padded_sentence, NEGATION_CUES)
+            end
+            for _start, end in cls._cue_positions(padded_sentence, NEGATION_CUES)
             # The cue's trailing space is also the term needle's leading
             # space, so an immediately preceding cue ends at term_start + 1.
             if end <= term_start + 1
@@ -814,7 +883,9 @@ class DeterministicMatchingEngine:
 
     @classmethod
     def _positive_labels_in_sentence(
-        cls, spec: RequirementSpec, sentence: str,
+        cls,
+        spec: RequirementSpec,
+        sentence: str,
     ) -> list[str]:
         """Term labels with at least one non-negated mention in a sentence."""
         padded = f" {normalize_text(sentence)} "
@@ -836,7 +907,9 @@ class DeterministicMatchingEngine:
 
     @classmethod
     def _positive_matched_labels(
-        cls, spec: RequirementSpec, chunk: DocumentChunk,
+        cls,
+        spec: RequirementSpec,
+        chunk: DocumentChunk,
     ) -> list[str]:
         found: set[str] = set()
         for sentence in cls._sentences(chunk.text):
@@ -845,10 +918,7 @@ class DeterministicMatchingEngine:
 
     @classmethod
     def _positive_sentence_count(cls, spec: RequirementSpec, chunk: DocumentChunk) -> int:
-        return sum(
-            1 for sentence in cls._sentences(chunk.text)
-            if cls._positive_labels_in_sentence(spec, sentence)
-        )
+        return sum(1 for sentence in cls._sentences(chunk.text) if cls._positive_labels_in_sentence(spec, sentence))
 
     @staticmethod
     def _section_factor(kind: str, section: str) -> float:
@@ -878,12 +948,14 @@ class DeterministicMatchingEngine:
             strength = 0.30 + 0.62 * coverage * self._section_factor(spec.kind, chunk.section)
             if chunk.section in {"WORK", "PROJECT", "SKILL", "EDUCATION", "CERTIFICATION", "LANGUAGE"}:
                 strength += 0.04
-            candidates.append(_Candidate(
-                chunk=chunk,
-                matched_labels=matched,
-                coverage=round(coverage, 4),
-                strength=round(min(0.97, strength), 4),
-            ))
+            candidates.append(
+                _Candidate(
+                    chunk=chunk,
+                    matched_labels=matched,
+                    coverage=round(coverage, 4),
+                    strength=round(min(0.97, strength), 4),
+                )
+            )
         candidates.sort(key=lambda item: (-item.strength, -item.coverage, item.chunk.chunk_id))
         return candidates
 
@@ -916,10 +988,7 @@ class DeterministicMatchingEngine:
                     chosen.add(chunk.chunk_id)
                     if len(selected) >= limit:
                         break
-        return [
-            {**chunk.to_dict(), "retrieval_strength": strengths.get(chunk.chunk_id)}
-            for chunk in selected[:limit]
-        ]
+        return [{**chunk.to_dict(), "retrieval_strength": strengths.get(chunk.chunk_id)} for chunk in selected[:limit]]
 
     @staticmethod
     def _sentence_spans(text: str) -> list[tuple[int, int]]:
@@ -939,8 +1008,7 @@ class DeterministicMatchingEngine:
 
         while index < len(text):
             char = text[index]
-            if (char == "." and 0 < index < len(text) - 1
-                    and text[index - 1].isdigit() and text[index + 1].isdigit()):
+            if char == "." and 0 < index < len(text) - 1 and text[index - 1].isdigit() and text[index + 1].isdigit():
                 index += 1
                 continue
             if char == "." and _is_abbreviation_period(text, index):
@@ -1045,34 +1113,45 @@ class DeterministicMatchingEngine:
             return None
         evidence_pool = candidates or [
             _Candidate(chunk=chunk, matched_labels=[], coverage=0.0, strength=0.6)
-            for chunk in chunks if chunk.section in {"WORK", "PROJECT"}
+            for chunk in chunks
+            if chunk.section in {"WORK", "PROJECT"}
         ]
         if not evidence_pool:
             return None
 
         def evidence_rank(candidate: _Candidate) -> tuple[int, float, str]:
-            has_duration = 1 if (
-                self._explicit_years_in(candidate.chunk.text)
-                or self._date_intervals_in(candidate.chunk.text, date.today().year)
-            ) else 0
+            has_duration = (
+                1
+                if (
+                    self._explicit_years_in(candidate.chunk.text)
+                    or self._date_intervals_in(candidate.chunk.text, date.today().year)
+                )
+                else 0
+            )
             return has_duration, candidate.strength, candidate.chunk.chunk_id
 
         best = max(evidence_pool, key=evidence_rank)
         matched_text = ", ".join(best.matched_labels) if best.matched_labels else "experience history"
         if years >= spec.min_years:
-            work_texts = [
-                chunk.text for chunk in chunks if chunk.section in {"WORK", "PROJECT", "SUMMARY"}
-            ] + list(self._iter_strings((candidate_profile or {}).get("work_history")))
+            work_texts = [chunk.text for chunk in chunks if chunk.section in {"WORK", "PROJECT", "SUMMARY"}] + list(
+                self._iter_strings((candidate_profile or {}).get("work_history"))
+            )
             if not self._field_evidenced(spec, work_texts):
                 return None
             outcome = "STRONG_MATCH" if years >= spec.min_years + 2 or years >= spec.min_years * 1.5 else "MATCH"
             return self._finding(
-                spec, best, outcome, max(best.strength, 0.88),
+                spec,
+                best,
+                outcome,
+                max(best.strength, 0.88),
                 f"Deterministic years rule: approximately {years:g} years found for "
                 f"{matched_text}; requirement is {spec.min_years:g} years.",
             )
         return self._finding(
-            spec, best, "NO_MATCH", max(best.strength, 0.8),
+            spec,
+            best,
+            "NO_MATCH",
+            max(best.strength, 0.8),
             f"Deterministic years rule: approximately {years:g} years found for "
             f"{matched_text}; requirement is {spec.min_years:g} years.",
         )
@@ -1108,7 +1187,8 @@ class DeterministicMatchingEngine:
             return None
 
         profile_levels = [
-            level for value in self._iter_strings((candidate_profile or {}).get("education"))
+            level
+            for value in self._iter_strings((candidate_profile or {}).get("education"))
             if (level := self._degree_level_in(normalize_text(value))) is not None
         ]
         if profile_levels and max(profile_levels) > highest:
@@ -1117,25 +1197,35 @@ class DeterministicMatchingEngine:
             return None
 
         candidate = _Candidate(
-            chunk=best_chunk, matched_labels=self._matched_labels(spec, best_chunk.normalized),
-            coverage=1.0, strength=0.9,
+            chunk=best_chunk,
+            matched_labels=self._matched_labels(spec, best_chunk.normalized),
+            coverage=1.0,
+            strength=0.9,
         )
         if highest >= required:
-            education_texts = [best_chunk.text] + [
-                chunk.text for chunk in education_chunks
-            ] + list(self._iter_strings((candidate_profile or {}).get("education")))
+            education_texts = (
+                [best_chunk.text]
+                + [chunk.text for chunk in education_chunks]
+                + list(self._iter_strings((candidate_profile or {}).get("education")))
+            )
             if not self._field_evidenced(spec, education_texts):
                 return None
             outcome = "STRONG_MATCH" if highest > required else "MATCH"
             return self._finding(
-                spec, candidate, outcome, 0.92,
+                spec,
+                candidate,
+                outcome,
+                0.92,
                 f"Deterministic degree rule: education evidence reaches level {highest}; "
                 f"requirement level is {required}.",
             )
         if not allow_no_match:
             return None
         return self._finding(
-            spec, candidate, "NO_MATCH", 0.78,
+            spec,
+            candidate,
+            "NO_MATCH",
+            0.78,
             f"Deterministic degree rule: highest education evidence is level {highest}; "
             f"requirement level is {required}.",
         )
@@ -1165,10 +1255,13 @@ class DeterministicMatchingEngine:
         chunks: list[DocumentChunk],
     ) -> dict[str, Any] | None:
         candidates = [
-            candidate for candidate in self._candidates(spec, chunks)
+            candidate
+            for candidate in self._candidates(spec, chunks)
             if not spec.required_languages
-            or any(language in candidate.matched_labels or _contains_phrase(candidate.chunk.normalized, language)
-                   for language in spec.required_languages)
+            or any(
+                language in candidate.matched_labels or _contains_phrase(candidate.chunk.normalized, language)
+                for language in spec.required_languages
+            )
         ]
         # IELTS/TOEIC evidence may appear without repeating the language name
         # (for example under an Education heading).  Scan those chunks too.
@@ -1176,15 +1269,18 @@ class DeterministicMatchingEngine:
         for chunk in chunks:
             if chunk.chunk_id in known_ids:
                 continue
-            if (self._language_level_in(chunk.text)
-                    or any(marker in chunk.normalized for marker in ("ielts", "toeic", "cefr"))):
+            if self._language_level_in(chunk.text) or any(
+                marker in chunk.normalized for marker in ("ielts", "toeic", "cefr")
+            ):
                 labels = self._matched_labels(spec, chunk.normalized)
-                candidates.append(_Candidate(
-                    chunk=chunk,
-                    matched_labels=labels,
-                    coverage=1.0 if labels else 0.5,
-                    strength=0.78,
-                ))
+                candidates.append(
+                    _Candidate(
+                        chunk=chunk,
+                        matched_labels=labels,
+                        coverage=1.0 if labels else 0.5,
+                        strength=0.78,
+                    )
+                )
         if not candidates:
             return None
         language_text = ", ".join(spec.required_languages) or "the required language"
@@ -1197,12 +1293,14 @@ class DeterministicMatchingEngine:
             for sentence in self._sentences(candidate.chunk.text):
                 levels = self._language_level_in(sentence)
                 for metric, value in levels.items():
-                    observations.append({
-                        "candidate": candidate,
-                        "quote": sentence,
-                        "metric": metric,
-                        "value": value,
-                    })
+                    observations.append(
+                        {
+                            "candidate": candidate,
+                            "quote": sentence,
+                            "metric": metric,
+                            "value": value,
+                        }
+                    )
 
         required: list[tuple[str, float]] = []
         if spec.required_ielts is not None:
@@ -1217,7 +1315,10 @@ class DeterministicMatchingEngine:
         if not required:
             best = candidates[0]
             return self._finding(
-                spec, best, "MATCH", max(best.strength, 0.8),
+                spec,
+                best,
+                "MATCH",
+                max(best.strength, 0.8),
                 f"Deterministic language rule: {language_text} is evidenced in the CV.",
             )
 
@@ -1245,7 +1346,9 @@ class DeterministicMatchingEngine:
         if satisfied:
             observation = satisfied[0]
             return self._finding(
-                spec, observation["candidate"], "MATCH",
+                spec,
+                observation["candidate"],
+                "MATCH",
                 max(observation["candidate"].strength, 0.86),
                 f"Deterministic language rule: {language_text} level evidence meets the requirement.",
                 quote_override=observation["quote"],
@@ -1253,7 +1356,9 @@ class DeterministicMatchingEngine:
         if below and len(metrics_with_values) == len(required):
             observation = below[0]
             return self._finding(
-                spec, observation["candidate"], "NO_MATCH",
+                spec,
+                observation["candidate"],
+                "NO_MATCH",
                 max(observation["candidate"].strength, 0.78),
                 f"Deterministic language rule: {language_text} level evidence is below the requirement.",
                 quote_override=observation["quote"],
@@ -1275,19 +1380,23 @@ class DeterministicMatchingEngine:
         duration_years = self._explicit_years_in(quote)
         strong = (
             (duration_years and max(duration_years) >= 3)
-            or (len(best.matched_labels) >= 2 and best.coverage >= 0.8
-                and best.chunk.section in {"WORK", "PROJECT"})
+            or (len(best.matched_labels) >= 2 and best.coverage >= 0.8 and best.chunk.section in {"WORK", "PROJECT"})
             # A single-concept rubric (e.g. Docker delivery after synonym
             # grouping) can still be strong when work evidence repeats it in
             # independent sentences.
-            or (best.coverage >= 0.8
+            or (
+                best.coverage >= 0.8
                 and self._positive_sentence_count(spec, best.chunk) >= 2
-                and best.chunk.section in {"WORK", "PROJECT"})
+                and best.chunk.section in {"WORK", "PROJECT"}
+            )
         )
         outcome = "STRONG_MATCH" if strong else "MATCH"
         kind_label = "certification" if spec.kind == "CERTIFICATION" else "skill"
         return self._finding(
-            spec, best, outcome, best.strength,
+            spec,
+            best,
+            outcome,
+            best.strength,
             f"Deterministic {kind_label} rule: matched {', '.join(best.matched_labels)} "
             f"in {best.chunk.section} evidence ({best.chunk.chunk_id}).",
         )
@@ -1320,10 +1429,7 @@ class DeterministicMatchingEngine:
                 finding = {
                     **finding,
                     "outcome": "STRONG_MATCH",
-                    "reasoning": (
-                        finding["reasoning"]
-                        + " Skill terms are also fully covered in WORK evidence."
-                    ),
+                    "reasoning": (finding["reasoning"] + " Skill terms are also fully covered in WORK evidence."),
                 }
             return finding
         if spec.kind == "DEGREE":

@@ -3,6 +3,7 @@
 They document the shape in OpenAPI so the frontend types can be generated from it. Every model allows
 extra keys: a field the endpoint returns but this file does not list is passed through, never dropped.
 """
+
 from datetime import datetime
 from typing import Any, Optional
 from uuid import UUID
@@ -143,6 +144,7 @@ class OverrideCheck(Open):
 
 class CVAccess(Open):
     """``file_url`` with local storage, ``signed_url`` with Supabase; only one is present."""
+
     filename: Optional[str] = None
     source: str
     file_url: Optional[str] = None

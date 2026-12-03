@@ -1,4 +1,5 @@
 """Safety checks for the interactive DEP-02 generate-only helper."""
+
 import importlib.util
 from pathlib import Path
 from unittest.mock import patch
@@ -13,9 +14,7 @@ spec.loader.exec_module(helper)
 
 @pytest.fixture
 def config_dir(tmp_path, monkeypatch):
-    (tmp_path / ".env").write_text(
-        f"SUPABASE_URL=https://{helper.PROJECT}\nSUPABASE_ANON_KEY=test-public-key\n"
-    )
+    (tmp_path / ".env").write_text(f"SUPABASE_URL=https://{helper.PROJECT}\nSUPABASE_ANON_KEY=test-public-key\n")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(helper.sys.stdin, "isatty", lambda: True)
 
@@ -24,12 +23,20 @@ def test_generate_only_and_no_secrets_printed(config_dir, capsys):
     responses = [
         (200, {"access_token": "test-token"}),
         (200, {"created_count": 0, "due_date": "2027-11-11", "cases": []}),
-        (200, {"created_count": 1, "due_date": "2026-10-11", "cases": [
-            {"retention_case_id": "case-1", "status": "PENDING"}]}),
+        (
+            200,
+            {
+                "created_count": 1,
+                "due_date": "2026-10-11",
+                "cases": [{"retention_case_id": "case-1", "status": "PENDING"}],
+            },
+        ),
     ]
-    with patch("builtins.input", return_value="test@example.com"), patch.object(
-        helper.getpass, "getpass", return_value="test-password"
-    ), patch.object(helper, "request", side_effect=responses) as request:
+    with (
+        patch("builtins.input", return_value="test@example.com"),
+        patch.object(helper.getpass, "getpass", return_value="test-password"),
+        patch.object(helper, "request", side_effect=responses) as request,
+    ):
         assert helper.main() == 0
     paths = [call.args[1] for call in request.call_args_list]
     assert len(paths) == 3
@@ -40,12 +47,17 @@ def test_generate_only_and_no_secrets_printed(config_dir, capsys):
 
 
 def test_existing_case_reported_not_claimed_as_new(config_dir, capsys):
-    responses = [(200, {"access_token": "test-token"}),
-                 (200, {"created_count": 0}), (200, {"created_count": 0}),
-                 (200, [{"retention_case_id": "existing", "status": "PENDING"}])]
-    with patch("builtins.input", return_value="test@example.com"), patch.object(
-        helper.getpass, "getpass", return_value="test-password"
-    ), patch.object(helper, "request", side_effect=responses):
+    responses = [
+        (200, {"access_token": "test-token"}),
+        (200, {"created_count": 0}),
+        (200, {"created_count": 0}),
+        (200, [{"retention_case_id": "existing", "status": "PENDING"}]),
+    ]
+    with (
+        patch("builtins.input", return_value="test@example.com"),
+        patch.object(helper.getpass, "getpass", return_value="test-password"),
+        patch.object(helper, "request", side_effect=responses),
+    ):
         assert helper.main() == 1
     assert "case da co: existing, status=PENDING" in capsys.readouterr().out
 

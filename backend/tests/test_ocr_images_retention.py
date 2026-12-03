@@ -4,6 +4,7 @@ Unit tests use synthetic images and documents only. Tests that need the
 Tesseract binary are skipped when it is not installed. Integration tests use
 the disposable PostgreSQL database from TEST_DATABASE_URL (see README).
 """
+
 import asyncio
 import io
 import os
@@ -30,8 +31,10 @@ LINES = [
 
 
 def _font(size):
-    for path in ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-                 "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"):
+    for path in (
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+    ):
         if os.path.exists(path):
             return ImageFont.truetype(path, size)
     return ImageFont.load_default()
@@ -68,11 +71,14 @@ def test_validate_accepts_png_and_jpeg_by_magic_bytes():
     assert run(dp.document_processor.validate_file(to_bytes(page, "JPEG"), "cv.jpeg", "x")) == "image/jpeg"
 
 
-@pytest.mark.parametrize("name,payload", [
-    ("cv.png", b"\xff\xd8\xff" + b"0" * 100),        # JPEG bytes with a PNG name
-    ("cv.jpg", b"\x89PNG\r\n\x1a\n" + b"0" * 100),    # PNG bytes with a JPG name
-    ("cv.gif", b"GIF89a" + b"0" * 100),
-])
+@pytest.mark.parametrize(
+    "name,payload",
+    [
+        ("cv.png", b"\xff\xd8\xff" + b"0" * 100),  # JPEG bytes with a PNG name
+        ("cv.jpg", b"\x89PNG\r\n\x1a\n" + b"0" * 100),  # PNG bytes with a JPG name
+        ("cv.gif", b"GIF89a" + b"0" * 100),
+    ],
+)
 def test_validate_rejects_mismatched_or_unsupported_images(name, payload):
     with pytest.raises(FileValidationError):
         run(dp.document_processor.validate_file(payload, name, "image/png"))
@@ -127,8 +133,12 @@ def test_docx_reads_tables_in_body_order_and_skips_small_images():
     document.save(buffer)
 
     text, pages = run(dp.document_processor.extract_text_from_docx(buffer.getvalue()))
-    assert text.splitlines() == ["Synthetic Candidate summary paragraph", "Skill | Level",
-                                 "IFRS reporting | Advanced", "Closing paragraph after the table"]
+    assert text.splitlines() == [
+        "Synthetic Candidate summary paragraph",
+        "Skill | Level",
+        "IFRS reporting | Advanced",
+        "Closing paragraph after the table",
+    ]
     assert len(pages) == 1
     assert pages[0]["docx_stats"]["embedded_images"] == 1 and pages[0]["docx_stats"]["skipped_small"] == 1
     summary = dp.document_quality_summary(pages)
@@ -147,9 +157,22 @@ def test_image_only_docx_with_blurry_scan_needs_hr_review():
 
 
 def test_quality_summary_is_numeric_only():
-    pages = [{"page_number": 1, "content": "Synthetic secret text", "ocr_confidence": {"conf": [90]},
-              "image_quality": {"source": "IMAGE", "width": 10, "height": 20, "estimated_dpi": 300.0,
-                                "sharpness": 50.0, "orientation_rotation": 0, "deskew_degrees": 0.0}}]
+    pages = [
+        {
+            "page_number": 1,
+            "content": "Synthetic secret text",
+            "ocr_confidence": {"conf": [90]},
+            "image_quality": {
+                "source": "IMAGE",
+                "width": 10,
+                "height": 20,
+                "estimated_dpi": 300.0,
+                "sharpness": 50.0,
+                "orientation_rotation": 0,
+                "deskew_degrees": 0.0,
+            },
+        }
+    ]
     summary = dp.document_quality_summary(pages)
     assert "Synthetic" not in str(summary) and summary["images"][0]["estimated_dpi"] == 300.0
 
@@ -180,8 +203,10 @@ def test_docx_embedded_scan_becomes_an_extra_page():
 
 # ------------------------------------------------------- F2.07 integration
 
-integration = pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"),
-                                 reason="Set TEST_DATABASE_URL to a disposable local migrated *_test database")
+integration = pytest.mark.skipif(
+    not os.environ.get("TEST_DATABASE_URL"),
+    reason="Set TEST_DATABASE_URL to a disposable local migrated *_test database",
+)
 
 if os.environ.get("TEST_DATABASE_URL"):
     from sqlalchemy import text
@@ -198,17 +223,32 @@ def _twelve_month_policy():
         yield
         return
     with engine.begin() as conn:
-        approved = list(conn.execute(text(
-            "SELECT policy_version FROM app_private.retention_policy_versions WHERE status = 'APPROVED'")).scalars())
-        conn.execute(text("""INSERT INTO app_private.retention_policy_versions (policy_version, retention_months, trigger_event, status)
-            VALUES ('v1.0-12month', 12, 'POSITION_CLOSED', 'APPROVED') ON CONFLICT (policy_version) DO NOTHING"""))
-        conn.execute(text("UPDATE app_private.retention_policy_versions SET status = 'SUPERSEDED' WHERE status = 'APPROVED'"))
-        conn.execute(text("UPDATE app_private.retention_policy_versions SET status = 'APPROVED' WHERE policy_version = 'v1.0-12month'"))
+        approved = list(
+            conn.execute(
+                text("SELECT policy_version FROM app_private.retention_policy_versions WHERE status = 'APPROVED'")
+            ).scalars()
+        )
+        conn.execute(
+            text("""INSERT INTO app_private.retention_policy_versions (policy_version, retention_months, trigger_event, status)
+            VALUES ('v1.0-12month', 12, 'POSITION_CLOSED', 'APPROVED') ON CONFLICT (policy_version) DO NOTHING""")
+        )
+        conn.execute(
+            text("UPDATE app_private.retention_policy_versions SET status = 'SUPERSEDED' WHERE status = 'APPROVED'")
+        )
+        conn.execute(
+            text(
+                "UPDATE app_private.retention_policy_versions SET status = 'APPROVED' WHERE policy_version = 'v1.0-12month'"
+            )
+        )
     yield
     with engine.begin() as conn:
-        conn.execute(text("UPDATE app_private.retention_policy_versions SET status = 'SUPERSEDED' WHERE status = 'APPROVED'"))
-        conn.execute(text("UPDATE app_private.retention_policy_versions SET status = 'APPROVED' WHERE policy_version = ANY(:v)"),
-                     {"v": approved or ["v1.0-12month"]})
+        conn.execute(
+            text("UPDATE app_private.retention_policy_versions SET status = 'SUPERSEDED' WHERE status = 'APPROVED'")
+        )
+        conn.execute(
+            text("UPDATE app_private.retention_policy_versions SET status = 'APPROVED' WHERE policy_version = ANY(:v)"),
+            {"v": approved or ["v1.0-12month"]},
+        )
 
 
 def _close(seed, *, months_ago=None, days_until_due=None, position="pos"):
@@ -221,24 +261,32 @@ def _close(seed, *, months_ago=None, days_until_due=None, position="pos"):
     else:
         closed_at = now.replace(year=now.year - 1) - timedelta(days=30 * (months_ago - 12))
     with engine.begin() as conn:
-        conn.execute(text("""
+        conn.execute(
+            text("""
             UPDATE app_private.positions SET status = 'CLOSED', closed_at = :closed WHERE position_id = :p
-        """), {"closed": closed_at, "p": seed[position]})
+        """),
+            {"closed": closed_at, "p": seed[position]},
+        )
     return closed_at
 
 
 def _grant_lead(seed, user="hr", position="pos"):
     with engine.begin() as conn:
-        conn.execute(text("""
+        conn.execute(
+            text("""
             INSERT INTO app_private.position_access_grants (position_id, user_id, permission_code)
             VALUES (:p, :u, 'CONFIRM_DELETION') ON CONFLICT DO NOTHING
-        """), {"p": seed[position], "u": seed[user]})
+        """),
+            {"p": seed[position], "u": seed[user]},
+        )
 
 
 def _make_global_lead(seed, user="other"):
     with engine.begin() as conn:
-        conn.execute(text("INSERT INTO app_private.user_role_assignments(user_id, role_code) VALUES (:u, 'HR_LEAD')"),
-                     {"u": seed[user]})
+        conn.execute(
+            text("INSERT INTO app_private.user_role_assignments(user_id, role_code) VALUES (:u, 'HR_LEAD')"),
+            {"u": seed[user]},
+        )
 
 
 @integration
@@ -266,12 +314,18 @@ def test_cycle_creates_upcoming_cases_and_one_reminder_per_milestone(client, see
     assert client.get("/v1/retention/notifications", headers=headers(seed["hm"])).json() == []
     read = client.post(f"/v1/retention/notifications/{notes[0]['notification_id']}/read", headers=headers(seed["hr"]))
     assert read.status_code == 200
-    assert client.get("/v1/retention/notifications", headers=headers(seed["hr"]),
-                      params={"unread_only": True}).json() == []
+    assert (
+        client.get("/v1/retention/notifications", headers=headers(seed["hr"]), params={"unread_only": True}).json()
+        == []
+    )
     # Not due yet: confirmation is still refused.
     _grant_lead(seed)
-    assert client.post(f"/v1/retention/cases/{case['retention_case_id']}/confirm",
-                       headers=headers(seed["hr"]), json={}).status_code == 422
+    assert (
+        client.post(
+            f"/v1/retention/cases/{case['retention_case_id']}/confirm", headers=headers(seed["hr"]), json={}
+        ).status_code
+        == 422
+    )
 
 
 @integration
@@ -279,10 +333,13 @@ def test_late_cycle_sends_only_the_most_urgent_milestone(seed):
     _close(seed, days_until_due=5)
     automation.run_retention_cycle()
     with engine.connect() as conn:
-        rows = conn.execute(text("""
+        rows = conn.execute(
+            text("""
             SELECT milestone_days, status FROM app_private.retention_notifications
             WHERE recipient_user_id = :u ORDER BY milestone_days
-        """), {"u": seed["hr"]}).all()
+        """),
+            {"u": seed["hr"]},
+        ).all()
     assert [tuple(row) for row in rows] == [(7, "SENT"), (15, "SKIPPED"), (30, "SKIPPED")]
 
 
@@ -292,15 +349,22 @@ def test_reopening_position_cancels_open_cases_and_restarts_cycle(client, seed):
     _grant_lead(seed)
     generated = client.post(f"/v1/retention/positions/{seed['pos']}/cases/generate", headers=headers(seed["hr"]))
     case_id = generated.json()["cases"][0]["retention_case_id"]
-    assert client.post(f"/v1/retention/cases/{case_id}/confirm", headers=headers(seed["hr"]), json={}).status_code == 200
+    assert (
+        client.post(f"/v1/retention/cases/{case_id}/confirm", headers=headers(seed["hr"]), json={}).status_code == 200
+    )
 
     reopened = client.patch(f"/v1/positions/{seed['pos']}", headers=headers(seed["hr"]), json={"status": "OPEN"})
     assert reopened.status_code == 200, reopened.text
     listed = client.get(f"/v1/retention/positions/{seed['pos']}/cases", headers=headers(seed["hr"])).json()
     assert [(c["status"], c["cancel_reason"]) for c in listed] == [("CANCELLED", "POSITION_REOPENED")]
     with engine.connect() as conn:
-        job = conn.execute(text("SELECT status, error FROM app_private.deletion_jobs WHERE retention_case_id = :c"),
-                           {"c": case_id}).mappings().one()
+        job = (
+            conn.execute(
+                text("SELECT status, error FROM app_private.deletion_jobs WHERE retention_case_id = :c"), {"c": case_id}
+            )
+            .mappings()
+            .one()
+        )
     assert job["status"] == "FAILED" and job["error"] == "CANCELLED_POSITION_REOPENED"
 
     # Closing again starts a new 12-month period: nothing is due now.
@@ -317,23 +381,40 @@ def test_extending_retention_to_five_years_cancels_cases_of_the_old_policy(clien
     _grant_lead(seed)
     generated = client.post(f"/v1/retention/positions/{seed['pos']}/cases/generate", headers=headers(seed["hr"]))
     case_id = generated.json()["cases"][0]["retention_case_id"]
-    assert client.post(f"/v1/retention/cases/{case_id}/confirm", headers=headers(seed["hr"]), json={}).status_code == 200
+    assert (
+        client.post(f"/v1/retention/cases/{case_id}/confirm", headers=headers(seed["hr"]), json={}).status_code == 200
+    )
     with engine.begin() as conn:
-        old = conn.execute(text("""SELECT policy_version FROM app_private.retention_policy_versions
-            WHERE status = 'APPROVED' ORDER BY created_at DESC LIMIT 1""")).scalar_one()
-        conn.execute(text("UPDATE app_private.retention_policy_versions SET status = 'SUPERSEDED' WHERE policy_version = :v"), {"v": old})
-        conn.execute(text("""INSERT INTO app_private.retention_policy_versions (policy_version, retention_months, trigger_event, status)
-            VALUES ('test-60month', 60, 'POSITION_CLOSED', 'APPROVED')"""))
+        old = conn.execute(
+            text("""SELECT policy_version FROM app_private.retention_policy_versions
+            WHERE status = 'APPROVED' ORDER BY created_at DESC LIMIT 1""")
+        ).scalar_one()
+        conn.execute(
+            text("UPDATE app_private.retention_policy_versions SET status = 'SUPERSEDED' WHERE policy_version = :v"),
+            {"v": old},
+        )
+        conn.execute(
+            text("""INSERT INTO app_private.retention_policy_versions (policy_version, retention_months, trigger_event, status)
+            VALUES ('test-60month', 60, 'POSITION_CLOSED', 'APPROVED')""")
+        )
     try:
         summary = automation.run_retention_cycle()
         assert summary["cases_cancelled_policy_extended"] == 1 and summary["cases_created"] == 0
         listed = client.get(f"/v1/retention/positions/{seed['pos']}/cases", headers=headers(seed["hr"])).json()
         assert [(c["status"], c["cancel_reason"]) for c in listed] == [("CANCELLED", "POLICY_EXTENDED")]
         with engine.connect() as conn:
-            job = conn.execute(text("SELECT status, error FROM app_private.deletion_jobs WHERE retention_case_id = :c"),
-                               {"c": case_id}).mappings().one()
-            audited = conn.execute(text("""SELECT COUNT(*) FROM app_private.audit_events
-                WHERE action_type = 'CANCEL_RETENTION_CASES_POLICY_EXTENDED'""")).scalar_one()
+            job = (
+                conn.execute(
+                    text("SELECT status, error FROM app_private.deletion_jobs WHERE retention_case_id = :c"),
+                    {"c": case_id},
+                )
+                .mappings()
+                .one()
+            )
+            audited = conn.execute(
+                text("""SELECT COUNT(*) FROM app_private.audit_events
+                WHERE action_type = 'CANCEL_RETENTION_CASES_POLICY_EXTENDED'""")
+            ).scalar_one()
         assert job["status"] == "FAILED" and job["error"] == "CANCELLED_POLICY_EXTENDED" and audited == 1
         # 13 months after closing is far from the 5-year due date: nothing new, and a rerun is a no-op.
         regenerated = client.post(f"/v1/retention/positions/{seed['pos']}/cases/generate", headers=headers(seed["hr"]))
@@ -341,22 +422,34 @@ def test_extending_retention_to_five_years_cancels_cases_of_the_old_policy(clien
         assert automation.run_retention_cycle()["cases_cancelled_policy_extended"] == 0
     finally:
         with engine.begin() as conn:
-            conn.execute(text("UPDATE app_private.retention_policy_versions SET status = 'APPROVED' WHERE policy_version = :v"), {"v": old})
-            conn.execute(text("UPDATE app_private.application_retention_cases SET policy_version = :v WHERE policy_version = 'test-60month'"),
-                         {"v": old})
-            conn.execute(text("DELETE FROM app_private.retention_policy_versions WHERE policy_version = 'test-60month'"))
+            conn.execute(
+                text("UPDATE app_private.retention_policy_versions SET status = 'APPROVED' WHERE policy_version = :v"),
+                {"v": old},
+            )
+            conn.execute(
+                text(
+                    "UPDATE app_private.application_retention_cases SET policy_version = :v WHERE policy_version = 'test-60month'"
+                ),
+                {"v": old},
+            )
+            conn.execute(
+                text("DELETE FROM app_private.retention_policy_versions WHERE policy_version = 'test-60month'")
+            )
 
 
 @integration
 def test_stale_case_of_an_earlier_closure_cannot_be_purged(client, seed):
     _close(seed, months_ago=13)
     _grant_lead(seed)
-    case_id = client.post(f"/v1/retention/positions/{seed['pos']}/cases/generate",
-                          headers=headers(seed["hr"])).json()["cases"][0]["retention_case_id"]
+    case_id = client.post(f"/v1/retention/positions/{seed['pos']}/cases/generate", headers=headers(seed["hr"])).json()[
+        "cases"
+    ][0]["retention_case_id"]
     client.post(f"/v1/retention/cases/{case_id}/confirm", headers=headers(seed["hr"]), json={})
     # Reopened and re-closed outside the API (e.g. a data fix): the guard still holds.
     with engine.begin() as conn:
-        conn.execute(text("UPDATE app_private.positions SET closed_at = NOW() WHERE position_id = :p"), {"p": seed["pos"]})
+        conn.execute(
+            text("UPDATE app_private.positions SET closed_at = NOW() WHERE position_id = :p"), {"p": seed["pos"]}
+        )
     settings.RETENTION_OTP_DEV_ECHO = True
     try:
         response = client.post(f"/v1/retention/cases/{case_id}/purge-otp", headers=headers(seed["hr"]))
@@ -364,30 +457,52 @@ def test_stale_case_of_an_earlier_closure_cannot_be_purged(client, seed):
         settings.RETENTION_OTP_DEV_ECHO = False
     assert response.status_code == 409
     with engine.connect() as conn:
-        assert conn.execute(text("SELECT COUNT(*) FROM app_private.applications WHERE application_id = :a"),
-                            {"a": seed["app"]}).scalar_one() == 1
+        assert (
+            conn.execute(
+                text("SELECT COUNT(*) FROM app_private.applications WHERE application_id = :a"), {"a": seed["app"]}
+            ).scalar_one()
+            == 1
+        )
 
 
 @integration
 def test_hold_blocks_deletion_until_released(client, seed):
     _close(seed, months_ago=13)
     _grant_lead(seed)
-    case_id = client.post(f"/v1/retention/positions/{seed['pos']}/cases/generate",
-                          headers=headers(seed["hr"])).json()["cases"][0]["retention_case_id"]
+    case_id = client.post(f"/v1/retention/positions/{seed['pos']}/cases/generate", headers=headers(seed["hr"])).json()[
+        "cases"
+    ][0]["retention_case_id"]
     client.post(f"/v1/retention/cases/{case_id}/confirm", headers=headers(seed["hr"]), json={})
 
-    bad = client.post(f"/v1/retention/cases/{case_id}/hold", headers=headers(seed["hr"]),
-                      json={"reason_code": "COMPLAINT", "legal_approval_reference": "Nguyen Van A complained!"})
+    bad = client.post(
+        f"/v1/retention/cases/{case_id}/hold",
+        headers=headers(seed["hr"]),
+        json={"reason_code": "COMPLAINT", "legal_approval_reference": "Nguyen Van A complained!"},
+    )
     assert bad.status_code == 422  # free text with punctuation is refused
-    assert client.post(f"/v1/retention/cases/{case_id}/hold", headers=headers(seed["hm"]),
-                       json={"reason_code": "COMPLAINT", "legal_approval_reference": "PC-2026/015"}).status_code == 403
-    held = client.post(f"/v1/retention/cases/{case_id}/hold", headers=headers(seed["hr"]), json={
-        "reason_code": "COMPLAINT", "legal_approval_reference": "PC-2026/015",
-        "hold_until": (date.today() + timedelta(days=60)).isoformat()})
+    assert (
+        client.post(
+            f"/v1/retention/cases/{case_id}/hold",
+            headers=headers(seed["hm"]),
+            json={"reason_code": "COMPLAINT", "legal_approval_reference": "PC-2026/015"},
+        ).status_code
+        == 403
+    )
+    held = client.post(
+        f"/v1/retention/cases/{case_id}/hold",
+        headers=headers(seed["hr"]),
+        json={
+            "reason_code": "COMPLAINT",
+            "legal_approval_reference": "PC-2026/015",
+            "hold_until": (date.today() + timedelta(days=60)).isoformat(),
+        },
+    )
     assert held.status_code == 200, held.text
     assert held.json()["status"] == "ON_HOLD" and held.json()["hold"]["legal_approval_reference"] == "PC-2026/015"
 
-    assert client.post(f"/v1/retention/cases/{case_id}/confirm", headers=headers(seed["hr"]), json={}).status_code == 409
+    assert (
+        client.post(f"/v1/retention/cases/{case_id}/confirm", headers=headers(seed["hr"]), json={}).status_code == 409
+    )
     settings.RETENTION_OTP_DEV_ECHO = True
     try:
         assert client.post(f"/v1/retention/cases/{case_id}/purge-otp", headers=headers(seed["hr"])).status_code == 409
@@ -399,9 +514,16 @@ def test_hold_blocks_deletion_until_released(client, seed):
     released = client.post(f"/v1/retention/cases/{case_id}/release-hold", headers=headers(seed["hr"]))
     assert released.status_code == 200 and released.json()["status"] == "PENDING"
     with engine.connect() as conn:
-        actions = conn.execute(text("""
+        actions = (
+            conn.execute(
+                text("""
             SELECT action_type FROM app_private.audit_events WHERE object_id = :c ORDER BY chain_sequence
-        """), {"c": case_id}).scalars().all()
+        """),
+                {"c": case_id},
+            )
+            .scalars()
+            .all()
+        )
     assert "PLACE_RETENTION_HOLD" in actions and "RELEASE_RETENTION_HOLD" in actions
 
 
@@ -409,8 +531,9 @@ def test_hold_blocks_deletion_until_released(client, seed):
 def test_purge_otp_is_single_use_and_limits_attempts(client, seed, monkeypatch):
     _close(seed, months_ago=13)
     _grant_lead(seed)
-    case_id = client.post(f"/v1/retention/positions/{seed['pos']}/cases/generate",
-                          headers=headers(seed["hr"])).json()["cases"][0]["retention_case_id"]
+    case_id = client.post(f"/v1/retention/positions/{seed['pos']}/cases/generate", headers=headers(seed["hr"])).json()[
+        "cases"
+    ][0]["retention_case_id"]
     client.post(f"/v1/retention/cases/{case_id}/confirm", headers=headers(seed["hr"]), json={})
 
     # Production without SMTP: no channel to send the code, purge is refused.
@@ -428,8 +551,12 @@ def test_purge_otp_is_single_use_and_limits_attempts(client, seed, monkeypatch):
     body["otp"] = challenge["dev_code"]
     assert client.post(url, headers=headers(seed["hr"]), json=body).status_code == 429
     with engine.connect() as conn:
-        assert conn.execute(text("SELECT COUNT(*) FROM app_private.applications WHERE application_id = :a"),
-                            {"a": seed["app"]}).scalar_one() == 1
+        assert (
+            conn.execute(
+                text("SELECT COUNT(*) FROM app_private.applications WHERE application_id = :a"), {"a": seed["app"]}
+            ).scalar_one()
+            == 1
+        )
 
     executed = purge_with_otp(client, case_id, seed["hr"])
     assert executed.status_code == 200 and executed.json()["status"] == "DELETED"
@@ -449,23 +576,35 @@ def test_cycle_endpoint_is_limited_to_admin_and_hr_lead(client, seed):
 @integration
 def test_low_resolution_image_upload_lands_in_manual_queue(client, seed, tmp_path, monkeypatch):
     from app.workers.processor import worker
+
     monkeypatch.setattr(settings, "LOCAL_STORAGE_PATH", str(tmp_path))
     with engine.begin() as conn:
-        conn.execute(text("UPDATE app_private.criteria_versions SET status='APPROVED' WHERE criteria_version_id=:id"),
-                     {"id": seed["cv"]})
+        conn.execute(
+            text("UPDATE app_private.criteria_versions SET status='APPROVED' WHERE criteria_version_id=:id"),
+            {"id": seed["cv"]},
+        )
     small = to_bytes(synthetic_page().resize((827, 1170)))
-    response = client.post(f"/v1/applications/upload-batch/{seed['pos']}", headers=headers(seed["hr"]),
-                           files={"files": ("candidate.png", small, "image/png")})
+    response = client.post(
+        f"/v1/applications/upload-batch/{seed['pos']}",
+        headers=headers(seed["hr"]),
+        files={"files": ("candidate.png", small, "image/png")},
+    )
     assert response.status_code == 202, response.text
     worker._process_pending_operations()
     with engine.connect() as conn:
-        document = conn.execute(text("""
+        document = (
+            conn.execute(
+                text("""
             SELECT d.mime_type, d.storage_path, d.file_processing_status, d.processing_error,
                    r.error_code, r.image_quality
             FROM app_private.application_documents d
             JOIN app_private.document_processing_runs r ON r.document_id = d.document_id
             WHERE d.original_filename = 'candidate.png'
-        """)).mappings().one()
+        """)
+            )
+            .mappings()
+            .one()
+        )
     assert document["mime_type"] == "image/png" and document["storage_path"].endswith(".png")
     assert document["file_processing_status"] == "NEEDS_HR_REVIEW"
     assert document["error_code"] == "IMAGE_LOW_RESOLUTION"

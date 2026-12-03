@@ -1,4 +1,5 @@
 """Import a JD draft from a public job-posting link: URL safety, page extraction and the API."""
+
 import json
 import os
 import socket
@@ -38,10 +39,17 @@ def public_dns(monkeypatch):
 
 # ------------------------------------------------------------------ URL safety
 
-@pytest.mark.parametrize("url", [
-    "ftp://example.com/job", "javascript:alert(1)", "https://user:pw@example.com/job",
-    "https://example.com:8080/job", "example.com/job",
-])
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "ftp://example.com/job",
+        "javascript:alert(1)",
+        "https://user:pw@example.com/job",
+        "https://example.com:8080/job",
+        "example.com/job",
+    ],
+)
 def test_rejects_unsupported_urls(url, public_dns):
     with pytest.raises(JDImportError) as exc:
         validate_url(url)
@@ -101,6 +109,7 @@ async def test_fetch_follows_safe_redirect_and_checks_type_and_size(public_dns, 
 
 # -------------------------------------------------------------- extraction
 
+
 def test_extracts_json_ld_job_posting_despite_raw_newlines_and_trailing_junk():
     job = extract_job_page(LD_PAGE, "https://jobs.example/new")
     assert job.source == "JSON_LD"
@@ -113,8 +122,10 @@ def test_extracts_json_ld_job_posting_despite_raw_newlines_and_trailing_junk():
 
 def test_falls_back_to_visible_article_text_without_scripts():
     body = "<p>Requirements: 5 years of Python and PostgreSQL.</p>" * 10
-    page = (f"<html><head><title>Backend Engineer</title><script>steal()</script></head><body>"
-            f"<nav>Home Jobs</nav><article><h1>Backend Engineer</h1>{body}</article><footer>Copyright</footer></body></html>")
+    page = (
+        f"<html><head><title>Backend Engineer</title><script>steal()</script></head><body>"
+        f"<nav>Home Jobs</nav><article><h1>Backend Engineer</h1>{body}</article><footer>Copyright</footer></body></html>"
+    )
     job = extract_job_page(page, "https://jobs.example/b")
     assert job.source == "HTML_TEXT" and job.title == "Backend Engineer"
     assert "5 years of Python" in job.text
@@ -129,8 +140,10 @@ def test_page_without_job_content_is_refused():
 
 # -------------------------------------------------------------------- API
 
-integration = pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"),
-                                 reason="Set TEST_DATABASE_URL to a disposable local migrated *_test database")
+integration = pytest.mark.skipif(
+    not os.environ.get("TEST_DATABASE_URL"),
+    reason="Set TEST_DATABASE_URL to a disposable local migrated *_test database",
+)
 
 if os.environ.get("TEST_DATABASE_URL"):
     from app.db.database import engine
@@ -148,9 +161,15 @@ def test_api_returns_a_reviewable_draft_and_audits_only_metadata(client, seed, m
 
     async def fake_ai(page_text, title_hint, *, source_host):
         calls["host"] = source_host
-        return {"is_job_posting": True, "title": "QA/QC Engineer", "level": "Senior", "language_code": "en",
-                "jd_content": "Requirements\n- 3+ years in medical device quality", "notes": ["No salary listed"],
-                "posting_content": "Benefits\n- Health insurance"}
+        return {
+            "is_job_posting": True,
+            "title": "QA/QC Engineer",
+            "level": "Senior",
+            "language_code": "en",
+            "jd_content": "Requirements\n- 3+ years in medical device quality",
+            "notes": ["No salary listed"],
+            "posting_content": "Benefits\n- Health insurance",
+        }
 
     monkeypatch.setattr(jd_import, "fetch_page", fake_fetch)
     monkeypatch.setattr(llm_client, "extract_jd_from_page", fake_ai)
@@ -167,10 +186,12 @@ def test_api_returns_a_reviewable_draft_and_audits_only_metadata(client, seed, m
     assert data["posting_content"] == "Benefits\n- Health insurance"  # candidate-facing text, kept apart from the JD
     assert data["level"] == "Senior"  # prefilled in the form; HR can still change it
     with engine.connect() as conn:
-        meta = conn.execute(text("""
+        meta = conn.execute(
+            text("""
             SELECT metadata FROM app_private.audit_events WHERE action_type = 'IMPORT_JD_FROM_URL'
             ORDER BY created_at DESC LIMIT 1
-        """)).scalar_one()
+        """)
+        ).scalar_one()
     assert meta["host"] == "vinuni.talent.vn" and meta["ai_used"] is True
     assert "medical device" not in json.dumps(meta)  # page content is never audited
 
@@ -199,16 +220,32 @@ def test_api_returns_a_reviewable_draft_and_audits_only_metadata(client, seed, m
 
 def test_sectioned_ai_output_is_flattened_to_plain_text():
     from app.services.ai.llm_client import _jd_sections_to_text
-    text = _jd_sections_to_text({"Summary": "QA engineer for 3D medical devices",
-                                 "Requirements": ["Bachelor in Engineering", "ISO 13485 knowledge"]})
-    assert text == "Summary\nQA engineer for 3D medical devices\n\nRequirements\n- Bachelor in Engineering\n- ISO 13485 knowledge"
+
+    text = _jd_sections_to_text(
+        {
+            "Summary": "QA engineer for 3D medical devices",
+            "Requirements": ["Bachelor in Engineering", "ISO 13485 knowledge"],
+        }
+    )
+    assert (
+        text
+        == "Summary\nQA engineer for 3D medical devices\n\nRequirements\n- Bachelor in Engineering\n- ISO 13485 knowledge"
+    )
     assert _jd_sections_to_text(None) == "" and _jd_sections_to_text("plain") == "plain"
 
 
 def test_level_is_one_of_the_standard_levels_or_empty():
     from app.services.intake.jd_import import guess_level_from_title, normalize_level
-    assert [normalize_level(v) for v in ("senior", "Sr.", "Mid-level", "Trưởng nhóm", "Rockstar", "", None)] == \
-        ["Senior", "Senior", "Middle", "Lead", "", "", ""]
+
+    assert [normalize_level(v) for v in ("senior", "Sr.", "Mid-level", "Trưởng nhóm", "Rockstar", "", None)] == [
+        "Senior",
+        "Senior",
+        "Middle",
+        "Lead",
+        "",
+        "",
+        "",
+    ]
     assert guess_level_from_title("Senior Data Engineer") == "Senior"
     assert guess_level_from_title("Thực tập sinh Marketing") == "Intern"
     assert guess_level_from_title("Engineer (QA/QC and Standardization)") == ""
@@ -221,8 +258,15 @@ def test_model_output_with_a_made_up_level_is_cleaned(monkeypatch):
     from app.services.ai.llm_client import llm_client
 
     async def fake_call(**kwargs):
-        return {"is_job_posting": True, "title": "Data Engineer", "level": "Ninja", "jd_content": "Requirements",
-                "posting_content": "", "language_code": "en", "notes": []}
+        return {
+            "is_job_posting": True,
+            "title": "Data Engineer",
+            "level": "Ninja",
+            "jd_content": "Requirements",
+            "posting_content": "",
+            "language_code": "en",
+            "notes": [],
+        }
 
     monkeypatch.setattr(llm_client, "_call_llm", fake_call)
     out = asyncio.run(llm_client.extract_jd_from_page("x" * 300, "Data Engineer", source_host="example.org"))
@@ -232,18 +276,32 @@ def test_model_output_with_a_made_up_level_is_cleaned(monkeypatch):
 def test_level_basis_marks_inferred_levels(monkeypatch):
     import asyncio
     from app.services.ai.llm_client import llm_client
-    replies = iter([
-        {"level": "Middle", "level_basis": "INFERRED"},
-        {"level": "senior", "level_basis": "stated"},
-        {"level": "Middle"},  # basis missing: treated as inferred so HR is asked to check
-        {"level": "", "level_basis": "STATED"},
-    ])
+
+    replies = iter(
+        [
+            {"level": "Middle", "level_basis": "INFERRED"},
+            {"level": "senior", "level_basis": "stated"},
+            {"level": "Middle"},  # basis missing: treated as inferred so HR is asked to check
+            {"level": "", "level_basis": "STATED"},
+        ]
+    )
 
     async def fake_call(**kwargs):
-        return {"is_job_posting": True, "title": "Data Engineer", "jd_content": "Requirements",
-                "posting_content": "", "language_code": "en", "notes": [], **next(replies)}
+        return {
+            "is_job_posting": True,
+            "title": "Data Engineer",
+            "jd_content": "Requirements",
+            "posting_content": "",
+            "language_code": "en",
+            "notes": [],
+            **next(replies),
+        }
 
     monkeypatch.setattr(llm_client, "_call_llm", fake_call)
     run = lambda: asyncio.run(llm_client.extract_jd_from_page("x" * 300, "", source_host="example.org"))
-    assert [(o["level"], o["level_basis"]) for o in (run(), run(), run(), run())] == \
-        [("Middle", "INFERRED"), ("Senior", "STATED"), ("Middle", "INFERRED"), ("", "")]
+    assert [(o["level"], o["level_basis"]) for o in (run(), run(), run(), run())] == [
+        ("Middle", "INFERRED"),
+        ("Senior", "STATED"),
+        ("Middle", "INFERRED"),
+        ("", ""),
+    ]

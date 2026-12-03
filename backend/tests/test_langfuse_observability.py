@@ -86,19 +86,21 @@ def test_disabled_observability_is_noop():
 def test_sanitize_metadata_drops_secrets_and_candidate_content():
     from app.services.ai.langfuse_observability import sanitize_metadata
 
-    clean = sanitize_metadata({
-        "operation_id": "op-1",
-        "application_id": "app-1",
-        "api_key": "secret-value",
-        "cv_text": "candidate content",
-        "cv_text_sha256": "a" * 64,
-        "prompt_version": "matching-prompt-v2.0",
-        "user_prompt": "do not export",
-        "candidate_name": "Synthetic Person",
-        "criterion_count": 3,
-        "tags": ["staging", "synthetic"],
-        "nested": {"hidden": True},
-    })
+    clean = sanitize_metadata(
+        {
+            "operation_id": "op-1",
+            "application_id": "app-1",
+            "api_key": "secret-value",
+            "cv_text": "candidate content",
+            "cv_text_sha256": "a" * 64,
+            "prompt_version": "matching-prompt-v2.0",
+            "user_prompt": "do not export",
+            "candidate_name": "Synthetic Person",
+            "criterion_count": 3,
+            "tags": ["staging", "synthetic"],
+            "nested": {"hidden": True},
+        }
+    )
 
     assert clean["operation_id"] == "op-1"
     assert clean["application_id"] == "app-1"
@@ -197,12 +199,14 @@ def test_status_never_returns_keys_or_host(monkeypatch):
 def test_llm_output_summary_contains_counts_not_reasoning_or_quotes():
     from app.services.ai.llm_client import _parsed_output_summary, _usage_details
 
-    summary = _parsed_output_summary({
-        "findings": [
-            {"outcome": "MATCH", "reasoning": "private reasoning", "evidence": {"verbatim_quote": "private quote"}},
-            {"outcome": "UNCLEAR", "requires_verification": True},
-        ]
-    })
+    summary = _parsed_output_summary(
+        {
+            "findings": [
+                {"outcome": "MATCH", "reasoning": "private reasoning", "evidence": {"verbatim_quote": "private quote"}},
+                {"outcome": "UNCLEAR", "requires_verification": True},
+            ]
+        }
+    )
     rendered = json.dumps(summary)
 
     assert summary["findings_count"] == 2

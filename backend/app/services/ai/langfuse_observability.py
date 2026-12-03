@@ -163,9 +163,7 @@ def _is_sensitive_key(key: str) -> bool:
     normalized = key.strip().lower().replace("-", "_")
     if normalized.endswith("_sha256"):
         return False  # hashes are correlation metadata, not content
-    return normalized in _SENSITIVE_EXACT_KEYS or any(
-        fragment in normalized for fragment in _SENSITIVE_KEY_FRAGMENTS
-    )
+    return normalized in _SENSITIVE_EXACT_KEYS or any(fragment in normalized for fragment in _SENSITIVE_KEY_FRAGMENTS)
 
 
 def sanitize_metadata(metadata: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -336,7 +334,8 @@ def observation(
         kwargs["model"] = model
     if model_parameters:
         kwargs["model_parameters"] = {
-            str(key): value for key, value in model_parameters.items()
+            str(key): value
+            for key, value in model_parameters.items()
             if isinstance(value, (str, int, float, bool)) or value is None
         }
     if version:

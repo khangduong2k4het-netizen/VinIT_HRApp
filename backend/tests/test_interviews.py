@@ -1,4 +1,5 @@
 """Interview Coordination, panelist conflict checks, RFC 5545 .ics export & AI Prep Brief."""
+
 import os
 from uuid import uuid4
 from datetime import datetime, timedelta, timezone
@@ -9,8 +10,10 @@ from sqlalchemy import text
 from app.db.database import engine
 from app.services.candidates.interview_calendar import build_ics, build_prep_brief, format_vn_slot
 
-pytestmark = pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"),
-                                reason="Set TEST_DATABASE_URL to a disposable local migrated *_test database")
+pytestmark = pytest.mark.skipif(
+    not os.environ.get("TEST_DATABASE_URL"),
+    reason="Set TEST_DATABASE_URL to a disposable local migrated *_test database",
+)
 
 if os.environ.get("TEST_DATABASE_URL"):
     from test_phase1_integration import client, headers, seed  # noqa: F401
@@ -18,21 +21,53 @@ if os.environ.get("TEST_DATABASE_URL"):
 
 def test_calendar_ics_and_prep_brief_helpers_are_pii_free_and_ordered():
     start = datetime(2026, 12, 1, 2, 0, tzinfo=timezone.utc)  # 09:00 GMT+7
-    end = datetime(2026, 12, 1, 3, 0, tzinfo=timezone.utc)    # 10:00 GMT+7
+    end = datetime(2026, 12, 1, 3, 0, tzinfo=timezone.utc)  # 10:00 GMT+7
     assert format_vn_slot(start, end) == "09:00 - 10:00, 01/12/2026 (GMT+7)"
     ics = build_ics(
-        session_id="sess-1", position_code="REQ-IT-101", position_title="Backend Engineer",
-        round_no=1, title="Phỏng vấn kỹ thuật", starts_at=start, ends_at=end,
-        fmt="ONLINE", location_or_link="https://meet.vinuni.edu.vn/room-1",
+        session_id="sess-1",
+        position_code="REQ-IT-101",
+        position_title="Backend Engineer",
+        round_no=1,
+        title="Phỏng vấn kỹ thuật",
+        starts_at=start,
+        ends_at=end,
+        fmt="ONLINE",
+        location_or_link="https://meet.vinuni.edu.vn/room-1",
     ).decode("utf-8")
     assert "BEGIN:VCALENDAR" in ics and "DTSTART:20261201T020000Z" in ics and "DTEND:20261201T030000Z" in ics
     assert "REQ-IT-101" in ics and "https://meet.vinuni.edu.vn/room-1" in ics
 
-    brief = build_prep_brief([
-        {"criterion_id": "c1", "criterion_name": "Python", "category": "MUST_HAVE", "outcome": "STRONG_MATCH", "requires_verification": False, "quote": "5 years Python", "page_number": 1},
-        {"criterion_id": "c2", "criterion_name": "Kubernetes", "category": "NICE_TO_HAVE", "outcome": "UNCLEAR", "requires_verification": False, "quote": None, "page_number": None},
-        {"criterion_id": "c3", "criterion_name": "PostgreSQL", "category": "MUST_HAVE", "outcome": "UNCLEAR", "requires_verification": True, "quote": "Worked with SQL", "page_number": 2},
-    ])
+    brief = build_prep_brief(
+        [
+            {
+                "criterion_id": "c1",
+                "criterion_name": "Python",
+                "category": "MUST_HAVE",
+                "outcome": "STRONG_MATCH",
+                "requires_verification": False,
+                "quote": "5 years Python",
+                "page_number": 1,
+            },
+            {
+                "criterion_id": "c2",
+                "criterion_name": "Kubernetes",
+                "category": "NICE_TO_HAVE",
+                "outcome": "UNCLEAR",
+                "requires_verification": False,
+                "quote": None,
+                "page_number": None,
+            },
+            {
+                "criterion_id": "c3",
+                "criterion_name": "PostgreSQL",
+                "category": "MUST_HAVE",
+                "outcome": "UNCLEAR",
+                "requires_verification": True,
+                "quote": "Worked with SQL",
+                "page_number": 2,
+            },
+        ]
+    )
     assert brief["probe_count"] == 2 and brief["strength_count"] == 1
     assert brief["probe_points"][0]["criterion_name"] == "PostgreSQL"  # MUST_HAVE high priority first
     assert brief["strengths"][0]["criterion_name"] == "Python"
@@ -40,13 +75,20 @@ def test_calendar_ics_and_prep_brief_helpers_are_pii_free_and_ordered():
 
 def test_schedule_conflict_detection_rbac_ics_and_status_update(client, seed):
     with engine.begin() as conn:
-        conn.execute(text("UPDATE app_private.positions SET position_code = 'REQ-IT-888', title = 'AI Engineer' WHERE position_id = :p"),
-                     {"p": seed["pos"]})
+        conn.execute(
+            text(
+                "UPDATE app_private.positions SET position_code = 'REQ-IT-888', title = 'AI Engineer' WHERE position_id = :p"
+            ),
+            {"p": seed["pos"]},
+        )
         # Add a second application in pos so we can test panelist conflict across candidates.
-        app2 = conn.execute(text("""
+        app2 = conn.execute(
+            text("""
             INSERT INTO app_private.applications (position_id, application_status, source_code)
             VALUES (:p, 'SHORTLIST', 'MANUAL') RETURNING application_id
-        """), {"p": seed["pos"]}).scalar_one()
+        """),
+            {"p": seed["pos"]},
+        ).scalar_one()
 
     start = (datetime.now(timezone.utc) + timedelta(days=2)).replace(hour=2, minute=0, second=0, microsecond=0)
     end = start + timedelta(hours=1)
@@ -61,8 +103,16 @@ def test_schedule_conflict_detection_rbac_ics_and_status_update(client, seed):
     }
 
     # Hiring Manager and unrelated HR cannot schedule.
-    assert client.post(f"/v1/interviews/applications/{seed['app']}", headers=headers(seed["hm"]), json=payload).status_code == 403
-    assert client.post(f"/v1/interviews/applications/{seed['app']}", headers=headers(seed["hr2"]), json=payload).status_code == 403
+    assert (
+        client.post(f"/v1/interviews/applications/{seed['app']}", headers=headers(seed["hm"]), json=payload).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            f"/v1/interviews/applications/{seed['app']}", headers=headers(seed["hr2"]), json=payload
+        ).status_code
+        == 403
+    )
 
     # Position HR schedules round 1.
     created = client.post(f"/v1/interviews/applications/{seed['app']}", headers=headers(seed["hr"]), json=payload)
@@ -71,9 +121,15 @@ def test_schedule_conflict_detection_rbac_ics_and_status_update(client, seed):
     assert created.json()["round_no"] == 1 and len(created.json()["panelists"]) == 1
 
     # Duplicate active round 1 on the same application -> 409.
-    dup = client.post(f"/v1/interviews/applications/{seed['app']}", headers=headers(seed["hr"]), json={
-        **payload, "starts_at": (start + timedelta(hours=3)).isoformat(), "ends_at": (end + timedelta(hours=3)).isoformat(),
-    })
+    dup = client.post(
+        f"/v1/interviews/applications/{seed['app']}",
+        headers=headers(seed["hr"]),
+        json={
+            **payload,
+            "starts_at": (start + timedelta(hours=3)).isoformat(),
+            "ends_at": (end + timedelta(hours=3)).isoformat(),
+        },
+    )
     assert dup.status_code == 409
 
     # Overlapping panelist on another application -> 409 with structured conflict details (no candidate PII).
@@ -82,15 +138,23 @@ def test_schedule_conflict_detection_rbac_ics_and_status_update(client, seed):
     assert isinstance(conflict.json()["detail"], dict) and len(conflict.json()["detail"]["conflicts"]) == 1
 
     # Explicit allow_conflict=True succeeds.
-    forced = client.post(f"/v1/interviews/applications/{app2}", headers=headers(seed["hr"]), json={**payload, "allow_conflict": True})
+    forced = client.post(
+        f"/v1/interviews/applications/{app2}", headers=headers(seed["hr"]), json={**payload, "allow_conflict": True}
+    )
     assert forced.status_code == 201 and len(forced.json()["conflicts"]) == 1
 
     # HM (panelist) sees the interview in /my-schedule and can download .ics; unrelated hr2 sees nothing and gets 403 on .ics.
-    hm_sched = client.get("/v1/interviews/my-schedule", headers=headers(seed["hm"]),
-                          params={"from_date": (start - timedelta(days=1)).isoformat(), "to_date": (end + timedelta(days=1)).isoformat()})
+    hm_sched = client.get(
+        "/v1/interviews/my-schedule",
+        headers=headers(seed["hm"]),
+        params={"from_date": (start - timedelta(days=1)).isoformat(), "to_date": (end + timedelta(days=1)).isoformat()},
+    )
     assert hm_sched.status_code == 200 and any(item["session_id"] == sid for item in hm_sched.json()["items"])
-    hr2_sched = client.get("/v1/interviews/my-schedule", headers=headers(seed["hr2"]),
-                           params={"from_date": (start - timedelta(days=1)).isoformat(), "to_date": (end + timedelta(days=1)).isoformat()})
+    hr2_sched = client.get(
+        "/v1/interviews/my-schedule",
+        headers=headers(seed["hr2"]),
+        params={"from_date": (start - timedelta(days=1)).isoformat(), "to_date": (end + timedelta(days=1)).isoformat()},
+    )
     assert hr2_sched.status_code == 200 and hr2_sched.json()["items"] == []
 
     ics_ok = client.get(f"/v1/interviews/{sid}/calendar.ics", headers=headers(seed["hm"]))
@@ -119,42 +183,63 @@ def test_panelist_must_be_active_and_position_eligible_and_prep_brief_queries_ev
         ).scalar_one_or_none()
         if not cid:
             cid = str(uuid4())
-            conn.execute(text("""
+            conn.execute(
+                text("""
                 INSERT INTO app_private.criteria_items
                     (criterion_id, criteria_version_id, name, description, category, weight_in_group, display_order)
                 VALUES (:c, :cv, 'System Design', 'Distributed systems', 'MUST_HAVE', 100, 1)
-            """), {"c": cid, "cv": seed["cv"]})
-        rid = conn.execute(text("""
+            """),
+                {"c": cid, "cv": seed["cv"]},
+            )
+        rid = conn.execute(
+            text("""
             INSERT INTO app_private.criterion_assessment_results
                 (assessment_id, criterion_id, outcome, score, confidence, reasoning, requires_hr_verification)
             VALUES (:a, :c, 'UNCLEAR', 40, 0.5, 'Need interview check', TRUE)
             RETURNING result_id
-        """), {"a": aid, "c": cid}).scalar_one()
-        doc_id = conn.execute(text("""
+        """),
+            {"a": aid, "c": cid},
+        ).scalar_one()
+        doc_id = conn.execute(
+            text("""
             INSERT INTO app_private.application_documents
                 (application_id, document_type, bucket, storage_path, original_filename, mime_type, size_bytes, file_processing_status)
             VALUES (:a, 'CV', 'cv', 'test/brief.pdf', 'brief.pdf', 'application/pdf', 1024, 'COMPLETED')
             RETURNING document_id
-        """), {"a": app_id}).scalar_one()
-        conn.execute(text("""
+        """),
+            {"a": app_id},
+        ).scalar_one()
+        conn.execute(
+            text("""
             INSERT INTO app_private.evidence_items
                 (criterion_result_id, source_document_id, verbatim_quote, page_number, verification_status)
             VALUES (:r, :d, 'Built internal API gateway', 1, 'VERIFIED')
-        """), {"r": rid, "d": doc_id})
+        """),
+            {"r": rid, "d": doc_id},
+        )
 
         # Create a disabled user who even has a position assignment — must still be rejected.
         inactive_uid = str(uuid4())
-        conn.execute(text("""
+        conn.execute(
+            text("""
             INSERT INTO auth.users (id, email) VALUES (:u, :email)
-        """), {"u": inactive_uid, "email": f"disabled-panelist-{inactive_uid}@example.com"})
-        conn.execute(text("""
+        """),
+            {"u": inactive_uid, "email": f"disabled-panelist-{inactive_uid}@example.com"},
+        )
+        conn.execute(
+            text("""
             INSERT INTO app_private.user_profiles (user_id, display_name, account_status)
             VALUES (:u, 'Suspended Reviewer', 'SUSPENDED')
-        """), {"u": inactive_uid})
-        conn.execute(text("""
+        """),
+            {"u": inactive_uid},
+        )
+        conn.execute(
+            text("""
             INSERT INTO app_private.position_assignments (position_id, user_id, position_role)
             VALUES (:p, :u, 'HIRING_MANAGER')
-        """), {"p": seed["pos"], "u": inactive_uid})
+        """),
+            {"p": seed["pos"], "u": inactive_uid},
+        )
 
     start = (datetime.now(timezone.utc) + timedelta(days=5)).replace(hour=2, minute=0, second=0, microsecond=0)
     end = start + timedelta(hours=1)
@@ -214,20 +299,46 @@ def test_panelist_must_be_active_and_position_eligible_and_prep_brief_queries_ev
     assert brief["probe_points"][0]["page_number"] == 1
 
 
-def _row(cid, name, outcome, *, category="MUST_HAVE", quote=None, verified=False, page=None, needs_verify=False, signoff=None):
+def _row(
+    cid, name, outcome, *, category="MUST_HAVE", quote=None, verified=False, page=None, needs_verify=False, signoff=None
+):
     return {
-        "criterion_id": cid, "criterion_name": name, "category": category, "outcome": outcome,
-        "requires_verification": needs_verify, "quote": quote, "quote_verified": verified,
-        "page_number": page, "signoff": signoff,
+        "criterion_id": cid,
+        "criterion_name": name,
+        "category": category,
+        "outcome": outcome,
+        "requires_verification": needs_verify,
+        "quote": quote,
+        "quote_verified": verified,
+        "page_number": page,
+        "signoff": signoff,
     }
 
 
 def test_prep_brief_questions_cite_verified_evidence_and_fill_gaps():
-    brief = build_prep_brief([
-        _row("c1", "Strong proficiency in Python", "MATCH", quote="Engineering: Python, PyTorch, ROS 2", verified=True, page=1),
-        _row("c2", "Experience with FastAPI", "UNCLEAR"),
-        _row("c3", "Docker deployment", "MATCH", category="NICE_TO_HAVE", quote="Docker in CI", verified=True, page=2, needs_verify=True),
-    ])
+    brief = build_prep_brief(
+        [
+            _row(
+                "c1",
+                "Strong proficiency in Python",
+                "MATCH",
+                quote="Engineering: Python, PyTorch, ROS 2",
+                verified=True,
+                page=1,
+            ),
+            _row("c2", "Experience with FastAPI", "UNCLEAR"),
+            _row(
+                "c3",
+                "Docker deployment",
+                "MATCH",
+                category="NICE_TO_HAVE",
+                quote="Docker in CI",
+                verified=True,
+                page=2,
+                needs_verify=True,
+            ),
+        ]
+    )
     questions = brief["questions"]
     assert questions, "questions must be generated"
     # Must-have criteria come before nice-to-have ones.
@@ -246,11 +357,29 @@ def test_prep_brief_questions_cite_verified_evidence_and_fill_gaps():
 
 
 def test_prep_brief_does_not_cite_unverified_or_disputed_quotes():
-    brief = build_prep_brief([
-        _row("c1", "Strong proficiency in Python", "MATCH", quote="Unverified claim text", verified=False, page=1),
-        _row("c2", "Experience with FastAPI", "MATCH", quote="Disputed claim text", verified=True, page=1, signoff="DISPUTED"),
-        _row("c3", "Bachelor's degree in Computer Science", "MATCH", quote="BSc Computer Science 2020", verified=True, page=1, signoff="CONFIRMED"),
-    ])
+    brief = build_prep_brief(
+        [
+            _row("c1", "Strong proficiency in Python", "MATCH", quote="Unverified claim text", verified=False, page=1),
+            _row(
+                "c2",
+                "Experience with FastAPI",
+                "MATCH",
+                quote="Disputed claim text",
+                verified=True,
+                page=1,
+                signoff="DISPUTED",
+            ),
+            _row(
+                "c3",
+                "Bachelor's degree in Computer Science",
+                "MATCH",
+                quote="BSc Computer Science 2020",
+                verified=True,
+                page=1,
+                signoff="CONFIRMED",
+            ),
+        ]
+    )
     questions = brief["questions"]
     text = " ".join(q["question"] for q in questions)
     assert "Unverified claim text" not in text and "Disputed claim text" not in text
@@ -264,18 +393,33 @@ def test_prep_brief_does_not_cite_unverified_or_disputed_quotes():
 
 def test_prep_brief_questions_are_pii_free_and_quotes_are_sanitised():
     long_quote = "Led platform migration " + "x" * 400
-    brief = build_prep_brief([
-        _row("c1", "Backend engineering experience", "MATCH",
-             quote="Contact jane.doe@example.com or +84 912 345 678 https://linkedin.com/in/jane\x07 led \"API\" work",
-             verified=True, page=1),
-        _row("c2", "Strong problem-solving skills", "MATCH", quote=long_quote, verified=True, page=3),
-    ])
+    brief = build_prep_brief(
+        [
+            _row(
+                "c1",
+                "Backend engineering experience",
+                "MATCH",
+                quote='Contact jane.doe@example.com or +84 912 345 678 https://linkedin.com/in/jane\x07 led "API" work',
+                verified=True,
+                page=1,
+            ),
+            _row("c2", "Strong problem-solving skills", "MATCH", quote=long_quote, verified=True, page=3),
+        ]
+    )
     joined = " ".join(q["question"] + " " + (q["evidence_quote"] or "") for q in brief["questions"])
     assert "jane.doe@example.com" not in joined and "912 345 678" not in joined and "linkedin.com" not in joined
     assert "\x07" not in joined and '"' not in joined
     assert all(len(q["evidence_quote"] or "") <= 160 for q in brief["questions"])
     # Question templates must never embed any candidate-identifying field.
-    assert set(brief["questions"][0].keys()) >= {"criterion_id", "criterion_name", "kind", "question", "listen_for", "evidence_quote", "page_number"}
+    assert set(brief["questions"][0].keys()) >= {
+        "criterion_id",
+        "criterion_name",
+        "kind",
+        "question",
+        "listen_for",
+        "evidence_quote",
+        "page_number",
+    }
 
 
 def test_prep_brief_questions_sound_natural_for_real_english_criteria():
@@ -289,8 +433,16 @@ def test_prep_brief_questions_sound_natural_for_real_english_criteria():
         "What You Will Learn & Build",
     ]
     rows = [_row(f"c{i}", n, "UNCLEAR") for i, n in enumerate(names)]
-    rows.append(_row("c8", "Strong proficiency in Python and at least one", "MATCH",
-                     quote="Engineering: Python, PyTorch, ROS 2, Isaac Sim", verified=True, page=1))
+    rows.append(
+        _row(
+            "c8",
+            "Strong proficiency in Python and at least one",
+            "MATCH",
+            quote="Engineering: Python, PyTorch, ROS 2, Isaac Sim",
+            verified=True,
+            page=1,
+        )
+    )
     questions = build_prep_brief(rows)["questions"]
     assert questions
     for q in questions:
@@ -312,9 +464,12 @@ def test_prep_brief_questions_sound_natural_for_real_english_criteria():
 def test_question_notes_permissions_limits_audit_and_not_in_ics(client, seed):
     start = (datetime.now(timezone.utc) + timedelta(days=5)).replace(hour=2, minute=0, second=0, microsecond=0)
     payload = {
-        "round_no": 1, "title": "Phỏng vấn vòng 1",
-        "starts_at": start.isoformat(), "ends_at": (start + timedelta(hours=1)).isoformat(),
-        "format": "ONLINE", "location_or_link": "https://teams.microsoft.com/l/meetup-join/notes",
+        "round_no": 1,
+        "title": "Phỏng vấn vòng 1",
+        "starts_at": start.isoformat(),
+        "ends_at": (start + timedelta(hours=1)).isoformat(),
+        "format": "ONLINE",
+        "location_or_link": "https://teams.microsoft.com/l/meetup-join/notes",
         "panelists": [{"user_id": seed["hm"], "panel_role": "LEAD_INTERVIEWER"}],
     }
     created = client.post(f"/v1/interviews/applications/{seed['app']}", headers=headers(seed["hr"]), json=payload)
@@ -327,8 +482,13 @@ def test_question_notes_permissions_limits_audit_and_not_in_ics(client, seed):
 
     # Only HR who manage the position may edit: the panelist and unrelated HR may not.
     assert client.put(f"/v1/interviews/{sid}/question-notes", headers=headers(seed["hm"]), json=body).status_code == 403
-    assert client.put(f"/v1/interviews/{sid}/question-notes", headers=headers(seed["hr2"]), json=body).status_code == 403
-    assert client.put(f"/v1/interviews/{uuid4()}/question-notes", headers=headers(seed["hr"]), json=body).status_code == 404
+    assert (
+        client.put(f"/v1/interviews/{sid}/question-notes", headers=headers(seed["hr2"]), json=body).status_code == 403
+    )
+    assert (
+        client.put(f"/v1/interviews/{uuid4()}/question-notes", headers=headers(seed["hr"]), json=body).status_code
+        == 404
+    )
 
     saved = client.put(f"/v1/interviews/{sid}/question-notes", headers=headers(seed["hr"]), json=body)
     assert saved.status_code == 200, saved.text
@@ -342,16 +502,37 @@ def test_question_notes_permissions_limits_audit_and_not_in_ics(client, seed):
         row = next(x for x in listed.json()["sessions"] if x["session_id"] == sid)
         assert row["question_notes"].startswith("1. ") and row["can_view_question_notes"] is True
     assert client.get(f"/v1/interviews/applications/{seed['app']}", headers=headers(seed["hr2"])).status_code == 403
-    mine = client.get("/v1/interviews/my-schedule", headers=headers(seed["hm"]),
-                      params={"from_date": (start - timedelta(days=1)).isoformat(), "to_date": (start + timedelta(days=1)).isoformat()})
+    mine = client.get(
+        "/v1/interviews/my-schedule",
+        headers=headers(seed["hm"]),
+        params={
+            "from_date": (start - timedelta(days=1)).isoformat(),
+            "to_date": (start + timedelta(days=1)).isoformat(),
+        },
+    )
     assert any(i["session_id"] == sid and i["question_notes"] for i in mine.json()["items"])
 
     # Length limit is enforced by the server; an empty sheet clears the column.
-    assert client.put(f"/v1/interviews/{sid}/question-notes", headers=headers(seed["hr"]),
-                      json={"question_notes": "x" * 8001}).status_code == 422
-    assert client.put(f"/v1/interviews/{sid}/question-notes", headers=headers(seed["hr"]),
-                      json={"question_notes": "x" * 8000}).status_code == 200
-    assert client.put(f"/v1/interviews/{sid}/question-notes", headers=headers(seed["hr"]), json={"question_notes": body["question_notes"]}).status_code == 200
+    assert (
+        client.put(
+            f"/v1/interviews/{sid}/question-notes", headers=headers(seed["hr"]), json={"question_notes": "x" * 8001}
+        ).status_code
+        == 422
+    )
+    assert (
+        client.put(
+            f"/v1/interviews/{sid}/question-notes", headers=headers(seed["hr"]), json={"question_notes": "x" * 8000}
+        ).status_code
+        == 200
+    )
+    assert (
+        client.put(
+            f"/v1/interviews/{sid}/question-notes",
+            headers=headers(seed["hr"]),
+            json={"question_notes": body["question_notes"]},
+        ).status_code
+        == 200
+    )
 
     # The sheet never reaches the .ics file.
     ics = client.get(f"/v1/interviews/{sid}/calendar.ics", headers=headers(seed["hm"]))
@@ -359,26 +540,45 @@ def test_question_notes_permissions_limits_audit_and_not_in_ics(client, seed):
 
     # Audit keeps the session id and the length only, never the text.
     with engine.begin() as conn:
-        rows = conn.execute(text("""
+        rows = (
+            conn.execute(
+                text("""
             SELECT metadata::text FROM app_private.audit_events
             WHERE action_type = 'UPDATE_INTERVIEW_QUESTION_NOTES' AND object_id = :sid
-        """), {"sid": sid}).scalars().all()
+        """),
+                {"sid": sid},
+            )
+            .scalars()
+            .all()
+        )
     assert len(rows) == 3
     assert all("SECRET-QUESTION-42" not in r and "length" in r for r in rows)
 
-    cleared = client.put(f"/v1/interviews/{sid}/question-notes", headers=headers(seed["hr"]), json={"question_notes": "  \n "})
+    cleared = client.put(
+        f"/v1/interviews/{sid}/question-notes", headers=headers(seed["hr"]), json={"question_notes": "  \n "}
+    )
     assert cleared.status_code == 200 and cleared.json()["question_notes"] is None
 
 
 def test_editing_an_interview_can_clear_prep_notes_and_keeps_panel_roles(client, seed):
     start = (datetime.now(timezone.utc) + timedelta(days=9)).replace(hour=2, minute=0, second=0, microsecond=0)
-    created = client.post(f"/v1/interviews/applications/{seed['app']}", headers=headers(seed["hr"]), json={
-        "round_no": 1, "title": "Vòng 1", "starts_at": start.isoformat(), "ends_at": (start + timedelta(hours=1)).isoformat(),
-        "format": "ONLINE", "location_or_link": "https://teams.microsoft.com/l/meetup-join/edit",
-        "prep_notes": "Ghi chú chuẩn bị ban đầu",
-        "panelists": [{"user_id": seed["hm"], "panel_role": "LEAD_INTERVIEWER"},
-                      {"user_id": seed["hr"], "panel_role": "OBSERVER"}],
-    })
+    created = client.post(
+        f"/v1/interviews/applications/{seed['app']}",
+        headers=headers(seed["hr"]),
+        json={
+            "round_no": 1,
+            "title": "Vòng 1",
+            "starts_at": start.isoformat(),
+            "ends_at": (start + timedelta(hours=1)).isoformat(),
+            "format": "ONLINE",
+            "location_or_link": "https://teams.microsoft.com/l/meetup-join/edit",
+            "prep_notes": "Ghi chú chuẩn bị ban đầu",
+            "panelists": [
+                {"user_id": seed["hm"], "panel_role": "LEAD_INTERVIEWER"},
+                {"user_id": seed["hr"], "panel_role": "OBSERVER"},
+            ],
+        },
+    )
     assert created.status_code == 201, created.text
     sid = created.json()["session_id"]
     assert created.json()["prep_notes"] == "Ghi chú chuẩn bị ban đầu"
@@ -396,7 +596,9 @@ def test_editing_an_interview_can_clear_prep_notes_and_keeps_panel_roles(client,
     assert row["prep_notes"] == "Ghi chú chuẩn bị ban đầu"
 
     # An explicit null means "leave unchanged"; an empty string clears the notes.
-    assert client.patch(f"/v1/interviews/{sid}", headers=headers(seed["hr"]), json={"prep_notes": None}).status_code == 200
+    assert (
+        client.patch(f"/v1/interviews/{sid}", headers=headers(seed["hr"]), json={"prep_notes": None}).status_code == 200
+    )
     assert roles()[1]["prep_notes"] == "Ghi chú chuẩn bị ban đầu"
     cleared = client.patch(f"/v1/interviews/{sid}", headers=headers(seed["hr"]), json={"prep_notes": "   "})
     assert cleared.status_code == 200 and cleared.json()["prep_notes"] is None
@@ -404,7 +606,14 @@ def test_editing_an_interview_can_clear_prep_notes_and_keeps_panel_roles(client,
     assert row["prep_notes"] is None and panel[seed["hr"]] == "OBSERVER"
 
     # Sending the panel with roles keeps exactly what was sent.
-    resent = client.patch(f"/v1/interviews/{sid}", headers=headers(seed["hr"]), json={
-        "panelists": [{"user_id": seed["hm"], "panel_role": "LEAD_INTERVIEWER"},
-                      {"user_id": seed["hr"], "panel_role": "OBSERVER"}]})
+    resent = client.patch(
+        f"/v1/interviews/{sid}",
+        headers=headers(seed["hr"]),
+        json={
+            "panelists": [
+                {"user_id": seed["hm"], "panel_role": "LEAD_INTERVIEWER"},
+                {"user_id": seed["hr"], "panel_role": "OBSERVER"},
+            ]
+        },
+    )
     assert resent.status_code == 200 and roles()[0][seed["hr"]] == "OBSERVER"

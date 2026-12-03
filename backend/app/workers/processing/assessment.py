@@ -1,6 +1,7 @@
 """Assess every CV of a position against its approved criteria.
 
 Mixed into ``ProcessingWorker`` (see ``loop.py``); methods use ``self`` like before the split."""
+
 import asyncio
 import json
 import hashlib
@@ -20,7 +21,8 @@ from app.services.matching.embedding import (
 )
 from app.services.intake.redaction import redact_text
 from app.services.ai.ai_config import (
-    runtime_context, runtime_snapshot,
+    runtime_context,
+    runtime_snapshot,
 )
 from datetime import date
 from app.workers.processing.common import LostOwnership, logger
@@ -28,8 +30,10 @@ from app.workers.processing.common import LostOwnership, logger
 
 class AssessmentMixin:
     def _operation_position(self, operation_id: UUID, db) -> str:
-        position_id = db.execute(text("SELECT position_id FROM app_private.operations WHERE operation_id = :operation_id"),
-                                 {"operation_id": str(operation_id)}).scalar_one_or_none()
+        position_id = db.execute(
+            text("SELECT position_id FROM app_private.operations WHERE operation_id = :operation_id"),
+            {"operation_id": str(operation_id)},
+        ).scalar_one_or_none()
         if not position_id:
             raise RuntimeError("Operation has no associated position; cannot process safely")
         return str(position_id)
@@ -37,24 +41,41 @@ class AssessmentMixin:
     def _run_assessments(self, operation_id: UUID, db):
         """Assess only the position explicitly associated with this operation."""
         position_id = self._operation_position(operation_id, db)
-        cv = db.execute(text("""
+        cv = (
+            db.execute(
+                text("""
             SELECT criteria_version_id, jd_version_id, mandatory_weight_total, nice_to_have_weight_total
             FROM app_private.criteria_versions WHERE position_id = :position_id AND status = 'APPROVED'
               AND jd_version_id = (SELECT jd_version_id FROM app_private.jd_versions WHERE position_id = :position_id ORDER BY version_number DESC LIMIT 1)
             ORDER BY version_number DESC LIMIT 1
-        """), {"position_id": position_id}).mappings().first()
+        """),
+                {"position_id": position_id},
+            )
+            .mappings()
+            .first()
+        )
         if not cv:
             raise RuntimeError("Không có bộ tiêu chí đã duyệt cho vị trí này")
         criteria_version_id = str(cv["criteria_version_id"])
-        criteria_rows = db.execute(text("""
+        criteria_rows = (
+            db.execute(
+                text("""
             SELECT criterion_id, name, description, category, weight_in_group, expected_evidence_keywords,
                    requirement_spec
             FROM app_private.criteria_items WHERE criteria_version_id = :criteria_version_id ORDER BY display_order
-        """), {"criteria_version_id": criteria_version_id}).mappings().all()
+        """),
+                {"criteria_version_id": criteria_version_id},
+            )
+            .mappings()
+            .all()
+        )
         criteria_items = []
         for row in criteria_rows:
-            item = {**dict(row), "criterion_id": str(row["criterion_id"]),
-                    "weight_in_group": float(row["weight_in_group"])}
+            item = {
+                **dict(row),
+                "criterion_id": str(row["criterion_id"]),
+                "weight_in_group": float(row["weight_in_group"]),
+            }
             spec = item.get("requirement_spec")
             if isinstance(spec, str):
                 try:
@@ -65,7 +86,9 @@ class AssessmentMixin:
         if not criteria_items:
             raise RuntimeError("Bộ tiêu chí đã duyệt không có tiêu chí nào")
 
-        applications = db.execute(text("""
+        applications = (
+            db.execute(
+                text("""
             SELECT DISTINCT ON (a.application_id) a.application_id, d.document_id,
                    processing.extracted_text_storage_path, profile.profile_version_id
             FROM app_private.applications a
@@ -84,7 +107,12 @@ class AssessmentMixin:
               AND d.file_processing_status = 'COMPLETED'
               AND a.application_status IN ('NEW', 'IN_REVIEW', 'SHORTLIST')
             ORDER BY a.application_id, d.created_at DESC
-        """), {"position_id": position_id, "criteria_version_id": criteria_version_id}).mappings().all()
+        """),
+                {"position_id": position_id, "criteria_version_id": criteria_version_id},
+            )
+            .mappings()
+            .all()
+        )
         failed_count = 0
         loop = asyncio.new_event_loop()
         try:
@@ -97,31 +125,43 @@ class AssessmentMixin:
                 verification_observation = None
                 try:
                     assessment_stack = ExitStack()
-                    assessment_observation = assessment_stack.enter_context(observability.span(
-                        "hra.assessment",
-                        metadata={
-                            "operation_id": str(operation_id),
-                            "position_id": position_id,
-                            "application_id": application_id,
-                            "document_id": document_id,
-                            "profile_version_id": str(app["profile_version_id"]) if app["profile_version_id"] else None,
-                            "criteria_version_id": criteria_version_id,
-                            "jd_version_id": str(cv["jd_version_id"]),
-                            "matching_policy_version": matching_engine.POLICY_VERSION,
-                            "deterministic_rules_version": settings.DETERMINISTIC_RULES_VERSION,
-                            "prompt_version": settings.MATCHING_PROMPT_VERSION,
-                        },
-                    ))
+                    assessment_observation = assessment_stack.enter_context(
+                        observability.span(
+                            "hra.assessment",
+                            metadata={
+                                "operation_id": str(operation_id),
+                                "position_id": position_id,
+                                "application_id": application_id,
+                                "document_id": document_id,
+                                "profile_version_id": str(app["profile_version_id"])
+                                if app["profile_version_id"]
+                                else None,
+                                "criteria_version_id": criteria_version_id,
+                                "jd_version_id": str(cv["jd_version_id"]),
+                                "matching_policy_version": matching_engine.POLICY_VERSION,
+                                "deterministic_rules_version": settings.DETERMINISTIC_RULES_VERSION,
+                                "prompt_version": settings.MATCHING_PROMPT_VERSION,
+                            },
+                        )
+                    )
                     if not app["profile_version_id"] or not app["extracted_text_storage_path"]:
                         raise RuntimeError("Thiếu hồ sơ trích xuất hoặc văn bản CV")
                     # Old extracted files may predate minimisation. Redact again
                     # before both the AI call and exact-quote verification.
-                    cv_text = redact_text(self._load_extracted_text(app["extracted_text_storage_path"]),
-                                          detect_first_line_name=True)
-                    facts = db.execute(text("""
+                    cv_text = redact_text(
+                        self._load_extracted_text(app["extracted_text_storage_path"]), detect_first_line_name=True
+                    )
+                    facts = (
+                        db.execute(
+                            text("""
                         SELECT fact_type, fact_value FROM app_private.profile_facts
                         WHERE profile_version_id = :profile_version_id
-                    """), {"profile_version_id": str(app["profile_version_id"])}).mappings().all()
+                    """),
+                            {"profile_version_id": str(app["profile_version_id"])},
+                        )
+                        .mappings()
+                        .all()
+                    )
                     candidate_profile = {
                         "candidate_identifier": application_id,
                         "total_years_experience": 0,
@@ -133,8 +173,10 @@ class AssessmentMixin:
                         "projects": [f["fact_value"] for f in facts if f["fact_type"] == "PROJECT"],
                     }
                     runtime_public = runtime_snapshot(runtime_context.get() or {})
-                    group_weights = {"MUST_HAVE": float(cv["mandatory_weight_total"]) / 100,
-                                     "NICE_TO_HAVE": float(cv["nice_to_have_weight_total"]) / 100}
+                    group_weights = {
+                        "MUST_HAVE": float(cv["mandatory_weight_total"]) / 100,
+                        "NICE_TO_HAVE": float(cv["nice_to_have_weight_total"]) / 100,
+                    }
                     fingerprint_payload = {
                         "version": "assessment-fingerprint-v1",
                         "application_id": application_id,
@@ -174,21 +216,26 @@ class AssessmentMixin:
                         },
                         "semantic_retrieval": semantic_config_fingerprint(),
                     }
-                    assessment_fingerprint = hashlib.sha256(json.dumps(
-                        fingerprint_payload, sort_keys=True, ensure_ascii=False, default=str
-                    ).encode("utf-8")).hexdigest()
+                    assessment_fingerprint = hashlib.sha256(
+                        json.dumps(fingerprint_payload, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
+                    ).hexdigest()
                     if assessment_observation is not None:
-                        assessment_observation.update(metadata={
-                            "assessment_fingerprint": assessment_fingerprint,
-                            "cv_text_sha256": fingerprint_payload["cv_text_sha256"],
-                            "profile_fact_count": len(facts),
-                            "criterion_count": len(criteria_items),
-                        })
-                    existing_assessment = db.execute(text("""
+                        assessment_observation.update(
+                            metadata={
+                                "assessment_fingerprint": assessment_fingerprint,
+                                "cv_text_sha256": fingerprint_payload["cv_text_sha256"],
+                                "profile_fact_count": len(facts),
+                                "criterion_count": len(criteria_items),
+                            }
+                        )
+                    existing_assessment = db.execute(
+                        text("""
                         SELECT assessment_id FROM app_private.assessment_runs
                         WHERE assessment_fingerprint = :fingerprint AND status = 'COMPLETED'
                         LIMIT 1
-                    """), {"fingerprint": assessment_fingerprint}).scalar_one_or_none()
+                    """),
+                        {"fingerprint": assessment_fingerprint},
+                    ).scalar_one_or_none()
                     if existing_assessment:
                         continue
                     provider_snapshot = {
@@ -196,7 +243,8 @@ class AssessmentMixin:
                         "provider_returned_model": None,
                         "system_fingerprint": None,
                     }
-                    assessment_id = db.execute(text("""
+                    assessment_id = db.execute(
+                        text("""
                         INSERT INTO app_private.assessment_runs
                             (position_id, application_id, jd_version_id, criteria_version_id, profile_version_id,
                              policy_version, operation_id, ai_config_id, status, assessment_fingerprint,
@@ -206,8 +254,12 @@ class AssessmentMixin:
                                 :fingerprint, :matching_policy_version, :prompt_version,
                                 CAST(:provider_snapshot AS jsonb))
                         RETURNING assessment_id
-                    """), {"position_id": position_id, "application_id": application_id,
-                            "jd_version_id": str(cv["jd_version_id"]), "criteria_version_id": criteria_version_id,
+                    """),
+                        {
+                            "position_id": position_id,
+                            "application_id": application_id,
+                            "jd_version_id": str(cv["jd_version_id"]),
+                            "criteria_version_id": criteria_version_id,
                             "profile_version_id": str(app["profile_version_id"]),
                             "policy_version": settings.ASSESSMENT_POLICY_VERSION,
                             "operation_id": str(operation_id),
@@ -215,7 +267,9 @@ class AssessmentMixin:
                             "fingerprint": assessment_fingerprint,
                             "matching_policy_version": matching_engine.POLICY_VERSION,
                             "prompt_version": settings.MATCHING_PROMPT_VERSION,
-                            "provider_snapshot": json.dumps(provider_snapshot)}).scalar_one()
+                            "provider_snapshot": json.dumps(provider_snapshot),
+                        },
+                    ).scalar_one()
                     db.commit()
                     if assessment_observation is not None:
                         assessment_observation.update(metadata={"assessment_id": str(assessment_id)})
@@ -232,20 +286,28 @@ class AssessmentMixin:
                         },
                     ) as deterministic_observation:
                         deterministic_result = deterministic_matcher.evaluate_criteria(
-                            cv_text, criteria_items, candidate_profile)
-                        deterministic_observation.update(output={
-                            "rule_finding_count": len(deterministic_result.get("findings", [])),
-                            "unresolved_criterion_count": len(deterministic_result.get("unresolved_criterion_ids", [])),
-                            "chunk_count": len(deterministic_result.get("chunks", [])),
-                            "candidate_years_experience_present": deterministic_result.get("candidate_years_experience") is not None,
-                        })
+                            cv_text, criteria_items, candidate_profile
+                        )
+                        deterministic_observation.update(
+                            output={
+                                "rule_finding_count": len(deterministic_result.get("findings", [])),
+                                "unresolved_criterion_count": len(
+                                    deterministic_result.get("unresolved_criterion_ids", [])
+                                ),
+                                "chunk_count": len(deterministic_result.get("chunks", [])),
+                                "candidate_years_experience_present": deterministic_result.get(
+                                    "candidate_years_experience"
+                                )
+                                is not None,
+                            }
+                        )
                     if deterministic_result.get("candidate_years_experience"):
-                        candidate_profile["total_years_experience"] = deterministic_result[
-                            "candidate_years_experience"]
+                        candidate_profile["total_years_experience"] = deterministic_result["candidate_years_experience"]
                     raw_findings = list(deterministic_result.get("findings", []))
                     unresolved_ids = set(deterministic_result.get("unresolved_criterion_ids", []))
                     unresolved_criteria = [
-                        criterion for criterion in criteria_items
+                        criterion
+                        for criterion in criteria_items
                         if str(criterion.get("criterion_id")) in unresolved_ids
                     ]
                     provider_metadata: dict = {}
@@ -265,27 +327,37 @@ class AssessmentMixin:
                             },
                         ) as semantic_observation:
                             fallback_chunks = self._semantic_fallback_chunks(
-                                db, loop, application_id=application_id, document_id=document_id,
+                                db,
+                                loop,
+                                application_id=application_id,
+                                document_id=document_id,
                                 deterministic_result=deterministic_result,
-                                unresolved_criteria=unresolved_criteria)
-                            semantic_observation.update(output={
-                                "fallback_criterion_count": len(fallback_chunks or {}),
-                                "fallback_chunk_count": sum(
-                                    len(chunks) for chunks in (fallback_chunks or {}).values()
-                                    if isinstance(chunks, list)
-                                ),
-                            })
+                                unresolved_criteria=unresolved_criteria,
+                            )
+                            semantic_observation.update(
+                                output={
+                                    "fallback_criterion_count": len(fallback_chunks or {}),
+                                    "fallback_chunk_count": sum(
+                                        len(chunks)
+                                        for chunks in (fallback_chunks or {}).values()
+                                        if isinstance(chunks, list)
+                                    ),
+                                }
+                            )
                     if unresolved_criteria:
-                        findings = loop.run_until_complete(llm_client.match_criterion_evidence(
-                            cv_text=cv_text, candidate_profile=candidate_profile,
-                            rubric=unresolved_criteria,
-                            candidate_identifier=application_id,
-                            rubric_version=criteria_version_id,
-                            candidate_chunks=fallback_chunks))
+                        findings = loop.run_until_complete(
+                            llm_client.match_criterion_evidence(
+                                cv_text=cv_text,
+                                candidate_profile=candidate_profile,
+                                rubric=unresolved_criteria,
+                                candidate_identifier=application_id,
+                                rubric_version=criteria_version_id,
+                                candidate_chunks=fallback_chunks,
+                            )
+                        )
                         if isinstance(findings, dict):
                             provider_metadata = findings.pop("_provider_metadata", {}) or {}
-                            prompt_version = findings.pop(
-                                "_prompt_version", settings.MATCHING_PROMPT_VERSION)
+                            prompt_version = findings.pop("_prompt_version", settings.MATCHING_PROMPT_VERSION)
                             raw_findings.extend(findings.get("findings", []))
                     provider_snapshot.update(provider_metadata)
                     chunk_by_id = {
@@ -294,22 +366,26 @@ class AssessmentMixin:
                         if isinstance(chunk, dict) and chunk.get("chunk_id")
                     }
                     verification_stack = ExitStack()
-                    verification_observation = verification_stack.enter_context(observability.span(
-                        "hra.assessment.evidence_verification",
-                        metadata={
-                            "assessment_id": str(assessment_id),
-                            "assessment_fingerprint": assessment_fingerprint,
-                            "raw_finding_count": len(raw_findings),
-                            "criterion_count": len(criteria_items),
-                        },
-                    ))
+                    verification_observation = verification_stack.enter_context(
+                        observability.span(
+                            "hra.assessment.evidence_verification",
+                            metadata={
+                                "assessment_id": str(assessment_id),
+                                "assessment_fingerprint": assessment_fingerprint,
+                                "raw_finding_count": len(raw_findings),
+                                "criterion_count": len(criteria_items),
+                            },
+                        )
+                    )
                     validated = []
-                    for finding in matching_engine.canonicalize_findings(
-                            criteria_items, raw_findings):
+                    for finding in matching_engine.canonicalize_findings(criteria_items, raw_findings):
                         evidence = finding.get("evidence") or {}
                         quote = evidence.get("verbatim_quote") or ""
-                        chunk_id = (evidence.get("chunk_id") or evidence.get("evidence_chunk_id")
-                                    or finding.get("evidence_chunk_id"))
+                        chunk_id = (
+                            evidence.get("chunk_id")
+                            or evidence.get("evidence_chunk_id")
+                            or finding.get("evidence_chunk_id")
+                        )
                         chunk = chunk_by_id.get(str(chunk_id)) if chunk_id else None
                         if chunk is not None:
                             finding["evidence_chunk_id"] = str(chunk_id)
@@ -324,7 +400,8 @@ class AssessmentMixin:
                             preferred_start = chunk.get("char_start", preferred_start)
                             preferred_end = chunk.get("char_end", preferred_end)
                         span = matching_engine.find_quote_span(
-                            quote, cv_text,
+                            quote,
+                            cv_text,
                             preferred_page=evidence.get("page_number"),
                             preferred_start=preferred_start,
                             preferred_end=preferred_end,
@@ -332,14 +409,16 @@ class AssessmentMixin:
                         verified = span is not None
                         finding["evidence_verified"] = verified
                         if verified:
-                            quote = cv_text[span[0]:span[1]]
+                            quote = cv_text[span[0] : span[1]]
                             evidence["verbatim_quote"] = quote
                             evidence["position_in_text"] = span[0]
                         # Page numbers are verified against extracted page text;
                         # DOCX has no reliable page boundaries and remains unpaged.
                         pages = matching_engine.quote_pages(quote, cv_text, span) if verified else []
                         suggested_page = evidence.get("page_number")
-                        evidence["page_number"] = suggested_page if suggested_page in pages else (pages[0] if pages else None)
+                        evidence["page_number"] = (
+                            suggested_page if suggested_page in pages else (pages[0] if pages else None)
+                        )
                         finding["evidence"] = evidence
                         if not verified and finding.get("outcome") != "UNCLEAR":
                             finding["outcome"] = "UNCLEAR"
@@ -354,23 +433,33 @@ class AssessmentMixin:
                             "matching_policy_version": matching_engine.POLICY_VERSION,
                         },
                     ) as scoring_observation:
-                        score, coverage, match_status, results, needs_verification = matching_engine.calculate_assessment_scores(
-                            criteria_items, validated, group_weights=group_weights)
-                        scoring_observation.update(output={
-                            "matching_status": match_status,
-                            "evidence_coverage": coverage,
-                            "needs_verification": needs_verification,
-                            "result_count": len(results),
-                        })
+                        score, coverage, match_status, results, needs_verification = (
+                            matching_engine.calculate_assessment_scores(
+                                criteria_items, validated, group_weights=group_weights
+                            )
+                        )
+                        scoring_observation.update(
+                            output={
+                                "matching_status": match_status,
+                                "evidence_coverage": coverage,
+                                "needs_verification": needs_verification,
+                                "result_count": len(results),
+                            }
+                        )
                     if verification_observation is not None:
-                        verification_observation.update(output={
-                            "validated_finding_count": len(validated),
-                            "evidence_verified_count": sum(
-                                1 for finding in validated if finding.get("evidence_verified")),
-                            "downgraded_to_unclear_count": sum(
-                                1 for finding in validated
-                                if finding.get("outcome") == "UNCLEAR" and finding.get("requires_verification")),
-                        })
+                        verification_observation.update(
+                            output={
+                                "validated_finding_count": len(validated),
+                                "evidence_verified_count": sum(
+                                    1 for finding in validated if finding.get("evidence_verified")
+                                ),
+                                "downgraded_to_unclear_count": sum(
+                                    1
+                                    for finding in validated
+                                    if finding.get("outcome") == "UNCLEAR" and finding.get("requires_verification")
+                                ),
+                            }
+                        )
                     if verification_stack is not None:
                         verification_stack.close()
                         verification_stack = None
@@ -397,25 +486,46 @@ class AssessmentMixin:
                         )
                         if score is not None:
                             assessment_observation.score(
-                                name="matching_score", value=float(score), data_type="NUMERIC", metadata=score_metadata)
+                                name="matching_score", value=float(score), data_type="NUMERIC", metadata=score_metadata
+                            )
                         assessment_observation.score(
-                            name="evidence_coverage", value=float(coverage), data_type="NUMERIC", metadata=score_metadata)
+                            name="evidence_coverage",
+                            value=float(coverage),
+                            data_type="NUMERIC",
+                            metadata=score_metadata,
+                        )
                         assessment_observation.score(
-                            name="needs_verification", value=bool(needs_verification), data_type="BOOLEAN", metadata=score_metadata)
+                            name="needs_verification",
+                            value=bool(needs_verification),
+                            data_type="BOOLEAN",
+                            metadata=score_metadata,
+                        )
                         assessment_observation.score(
-                            name="unclear_criterion_count", value=int(outcome_counts.get("UNCLEAR", 0)),
-                            data_type="NUMERIC", metadata=score_metadata)
+                            name="unclear_criterion_count",
+                            value=int(outcome_counts.get("UNCLEAR", 0)),
+                            data_type="NUMERIC",
+                            metadata=score_metadata,
+                        )
                         assessment_observation.score(
-                            name="rule_decided_count", value=int(source_counts.get("RULE", 0)),
-                            data_type="NUMERIC", metadata=score_metadata)
+                            name="rule_decided_count",
+                            value=int(source_counts.get("RULE", 0)),
+                            data_type="NUMERIC",
+                            metadata=score_metadata,
+                        )
                         assessment_observation.score(
-                            name="llm_decided_count", value=int(source_counts.get("LLM", 0)),
-                            data_type="NUMERIC", metadata=score_metadata)
+                            name="llm_decided_count",
+                            value=int(source_counts.get("LLM", 0)),
+                            data_type="NUMERIC",
+                            metadata=score_metadata,
+                        )
                         assessment_observation.score(
                             name="evidence_verified_rate",
                             value=(verified_count / len(results) if results else 0.0),
-                            data_type="NUMERIC", metadata=score_metadata)
-                    db.execute(text("""
+                            data_type="NUMERIC",
+                            metadata=score_metadata,
+                        )
+                    db.execute(
+                        text("""
                         UPDATE app_private.assessment_runs
                         SET status = 'COMPLETED', matching_status = :matching_status, matching_score = :score,
                             evidence_coverage = :coverage, completed_at = NOW(),
@@ -423,12 +533,20 @@ class AssessmentMixin:
                             prompt_version = :prompt_version,
                             provider_model_snapshot = CAST(:provider_snapshot AS jsonb)
                         WHERE assessment_id = :assessment_id
-                    """), {"assessment_id": assessment_id, "matching_status": match_status,
-                            "score": score, "coverage": coverage, "prompt_version": prompt_version,
-                            "source_text_path": app['extracted_text_storage_path'],
-                            "provider_snapshot": json.dumps(provider_snapshot)})
+                    """),
+                        {
+                            "assessment_id": assessment_id,
+                            "matching_status": match_status,
+                            "score": score,
+                            "coverage": coverage,
+                            "prompt_version": prompt_version,
+                            "source_text_path": app["extracted_text_storage_path"],
+                            "provider_snapshot": json.dumps(provider_snapshot),
+                        },
+                    )
                     for result in results:
-                        result_id = db.execute(text("""
+                        result_id = db.execute(
+                            text("""
                             INSERT INTO app_private.criterion_assessment_results
                                 (assessment_id, criterion_id, outcome, score, confidence, confidence_band,
                                  requires_hr_verification, reasoning, decision_source, evidence_strength,
@@ -436,48 +554,69 @@ class AssessmentMixin:
                             VALUES (:assessment_id, :criterion_id, :outcome, :score, :confidence, :confidence_band,
                                     :requires_verification, :reasoning, :decision_source, :evidence_strength,
                                     :evidence_chunk_id, :rule_version) RETURNING result_id
-                        """), {"assessment_id": assessment_id, "criterion_id": result["criterion_id"],
+                        """),
+                            {
+                                "assessment_id": assessment_id,
+                                "criterion_id": result["criterion_id"],
                                 "outcome": result["outcome"],
                                 "score": result.get("score"),
                                 "confidence": result.get("confidence", 0),
                                 "confidence_band": result.get("confidence_band", "LOW"),
-                                "requires_verification": result.get("requires_verification", result["outcome"] == "UNCLEAR"),
+                                "requires_verification": result.get(
+                                    "requires_verification", result["outcome"] == "UNCLEAR"
+                                ),
                                 "reasoning": result.get("reasoning"),
                                 "decision_source": result.get("decision_source") or "LLM",
                                 "evidence_strength": result.get("evidence_strength"),
                                 "evidence_chunk_id": result.get("evidence_chunk_id"),
-                                "rule_version": result.get("rule_version")}).scalar_one()
+                                "rule_version": result.get("rule_version"),
+                            },
+                        ).scalar_one()
                         evidence = result.get("evidence") or {}
                         if evidence.get("verbatim_quote"):
-                            db.execute(text("""
+                            db.execute(
+                                text("""
                                 INSERT INTO app_private.evidence_items
                                     (criterion_result_id, source_document_id, verbatim_quote, page_number,
                                      position_in_text, verification_status)
                                 VALUES (:result_id, :document_id, :quote, :page_number, :position_in_text,
                                         :verification_status)
-                            """), {"result_id": result_id, "document_id": document_id,
-                                    "quote": evidence["verbatim_quote"], "page_number": evidence.get("page_number"),
+                            """),
+                                {
+                                    "result_id": result_id,
+                                    "document_id": document_id,
+                                    "quote": evidence["verbatim_quote"],
+                                    "page_number": evidence.get("page_number"),
                                     "position_in_text": evidence.get("position_in_text"),
-                                    "verification_status": "VERIFIED" if result.get("evidence_verified") else "FAILED"})
+                                    "verification_status": "VERIFIED" if result.get("evidence_verified") else "FAILED",
+                                },
+                            )
                     db.commit()
                 except LostOwnership:
                     if assessment_observation is not None:
                         assessment_observation.update(
-                            output={"status": "LOST_OWNERSHIP"}, level="WARNING", status_message="LostOwnership")
+                            output={"status": "LOST_OWNERSHIP"}, level="WARNING", status_message="LostOwnership"
+                        )
                     db.rollback()
                     raise
                 except Exception as e:
                     if assessment_observation is not None:
                         assessment_observation.update(
-                            output={"status": "FAILED"}, level="ERROR", status_message=type(e).__name__)
+                            output={"status": "FAILED"}, level="ERROR", status_message=type(e).__name__
+                        )
                     db.rollback()
                     failed_count += 1
-                    logger.error("Assessment failed for application", application_id=application_id, error_type=type(e).__name__)
+                    logger.error(
+                        "Assessment failed for application", application_id=application_id, error_type=type(e).__name__
+                    )
                     if assessment_id:
-                        db.execute(text("""
+                        db.execute(
+                            text("""
                             UPDATE app_private.assessment_runs SET status = 'FAILED', completed_at = NOW()
                             WHERE assessment_id = :assessment_id
-                        """), {"assessment_id": assessment_id})
+                        """),
+                            {"assessment_id": assessment_id},
+                        )
                         db.commit()
                 finally:
                     if verification_stack is not None:

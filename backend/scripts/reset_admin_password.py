@@ -16,6 +16,7 @@ Usage (from backend/, uses DATABASE_URL from the environment/.env):
 Without --password a random temporary password is generated and printed once. Give it to the person through a
 trusted channel; they must change it on first sign-in.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -53,17 +54,22 @@ def list_admins() -> list[tuple[str, str, str]]:
         raise ValueError("Chỉ dùng được khi AUTH_BACKEND=local.")
     db = SessionLocal()
     try:
-        rows = db.execute(text("""
+        rows = db.execute(
+            text("""
             SELECT u.email, p.display_name, p.account_status FROM auth.users u
             JOIN app_private.user_profiles p ON p.user_id = u.id
             WHERE EXISTS (SELECT 1 FROM app_private.user_role_assignments r
                           WHERE r.user_id = u.id AND r.role_code = 'ADMIN' AND r.revoked_at IS NULL)
             ORDER BY p.account_status, u.email
-        """)).all()
-        db.execute(text("""
+        """)
+        ).all()
+        db.execute(
+            text("""
             INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, outcome, metadata)
             VALUES (NULL, 'ADMIN_LIST_VIEWED', 'USER', 'SUCCESS', CAST(:m AS jsonb))
-        """), {"m": '{"actor": "operator-cli", "via": "server_script", "count": %d}' % len(rows)})
+        """),
+            {"m": '{"actor": "operator-cli", "via": "server_script", "count": %d}' % len(rows)},
+        )
         db.commit()
         return [(r[0], r[1], r[2]) for r in rows]
     finally:
@@ -80,31 +86,46 @@ def reset(email: str, password: str | None = None, force: bool = False) -> tuple
         raise ValueError(problem)
     db = SessionLocal()
     try:
-        row = db.execute(text("""
+        row = (
+            db.execute(
+                text("""
             SELECT u.id AS user_id, p.account_status,
                    EXISTS (SELECT 1 FROM app_private.user_role_assignments r
                            WHERE r.user_id = u.id AND r.role_code = 'ADMIN' AND r.revoked_at IS NULL) AS is_admin
             FROM auth.users u JOIN app_private.user_profiles p ON p.user_id = u.id
             WHERE lower(u.email) = lower(:email) FOR UPDATE OF p
-        """), {"email": email.strip()}).mappings().first()
+        """),
+                {"email": email.strip()},
+            )
+            .mappings()
+            .first()
+        )
         if not row:
             raise ValueError("Không tìm thấy tài khoản với email này.")
         if row["account_status"] != "ACTIVE":
             raise ValueError(f"Tài khoản đang ở trạng thái {row['account_status']}; chỉ đặt lại cho tài khoản ACTIVE.")
         if not row["is_admin"] and not force:
-            raise ValueError("Tài khoản này không phải Admin. Admin đặt lại trong app (Quản lý tài khoản), "
-                             "hoặc thêm --force nếu thật sự cần.")
+            raise ValueError(
+                "Tài khoản này không phải Admin. Admin đặt lại trong app (Quản lý tài khoản), "
+                "hoặc thêm --force nếu thật sự cần."
+            )
         user_id = str(row["user_id"])
         local_auth.set_password(db, user_id, chosen)  # also clears failed attempts and the temporary lock
-        db.execute(text("""
+        db.execute(
+            text("""
             UPDATE app_private.user_profiles SET must_change_password = TRUE,
                 tokens_valid_after = clock_timestamp(), updated_at = NOW() WHERE user_id = :id
-        """), {"id": user_id})
-        db.execute(text("""
+        """),
+            {"id": user_id},
+        )
+        db.execute(
+            text("""
             INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, outcome, metadata)
             VALUES (NULL, 'EMERGENCY_RESET_PASSWORD', 'USER', :id, 'SUCCESS',
                     CAST('{"actor": "operator-cli", "via": "server_script"}' AS jsonb))
-        """), {"id": user_id})
+        """),
+            {"id": user_id},
+        )
         db.commit()
         return user_id, chosen
     except Exception:
@@ -120,7 +141,9 @@ def main() -> int:
         stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description="Emergency password reset for an Admin (AUTH_BACKEND=local).")
     parser.add_argument("--email")
-    parser.add_argument("--list-admins", action="store_true", help="list the Admin accounts (email, name, status) and exit")
+    parser.add_argument(
+        "--list-admins", action="store_true", help="list the Admin accounts (email, name, status) and exit"
+    )
     parser.add_argument("--password", help="temporary password (12+ characters); generated when omitted")
     parser.add_argument("--force", action="store_true", help="also allow an account that is not an Admin")
     args = parser.parse_args()

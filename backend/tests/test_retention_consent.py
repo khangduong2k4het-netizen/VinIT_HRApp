@@ -4,6 +4,7 @@
 Talent Pool consent is in force (not from the moment the box was ticked);
 otherwise 12 months after the position closes.
 """
+
 from __future__ import annotations
 
 import contextlib
@@ -41,8 +42,10 @@ def test_policy_without_the_column_keeps_the_old_rule():
     assert earliest_retention_months(LEGACY) == 60 and earliest_retention_months(POLICY) == 12
 
 
-integration = pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"),
-                                 reason="Set TEST_DATABASE_URL to a disposable local migrated *_test database")
+integration = pytest.mark.skipif(
+    not os.environ.get("TEST_DATABASE_URL"),
+    reason="Set TEST_DATABASE_URL to a disposable local migrated *_test database",
+)
 
 if os.environ.get("TEST_DATABASE_URL"):
     from sqlalchemy import text
@@ -56,43 +59,69 @@ if os.environ.get("TEST_DATABASE_URL"):
 @contextlib.contextmanager
 def _policy(version, months, without_consent):
     with engine.begin() as conn:
-        approved = list(conn.execute(text(
-            "SELECT policy_version FROM app_private.retention_policy_versions WHERE status = 'APPROVED'")).scalars())
-        conn.execute(text("UPDATE app_private.retention_policy_versions SET status = 'SUPERSEDED' WHERE status = 'APPROVED'"))
-        conn.execute(text("""INSERT INTO app_private.retention_policy_versions
+        approved = list(
+            conn.execute(
+                text("SELECT policy_version FROM app_private.retention_policy_versions WHERE status = 'APPROVED'")
+            ).scalars()
+        )
+        conn.execute(
+            text("UPDATE app_private.retention_policy_versions SET status = 'SUPERSEDED' WHERE status = 'APPROVED'")
+        )
+        conn.execute(
+            text("""INSERT INTO app_private.retention_policy_versions
                 (policy_version, retention_months, retention_months_without_consent, trigger_event, status)
             VALUES (:v, :m, :b, 'POSITION_CLOSED', 'APPROVED')
             ON CONFLICT (policy_version) DO UPDATE SET status = 'APPROVED'"""),
-                     {"v": version, "m": months, "b": without_consent})
+            {"v": version, "m": months, "b": without_consent},
+        )
     try:
         yield
     finally:
         with engine.begin() as conn:
-            conn.execute(text("UPDATE app_private.retention_policy_versions SET status = 'SUPERSEDED' WHERE status = 'APPROVED'"))
-            conn.execute(text("UPDATE app_private.retention_policy_versions SET status = 'APPROVED' WHERE policy_version = ANY(:v)"),
-                         {"v": approved})
+            conn.execute(
+                text("UPDATE app_private.retention_policy_versions SET status = 'SUPERSEDED' WHERE status = 'APPROVED'")
+            )
+            conn.execute(
+                text(
+                    "UPDATE app_private.retention_policy_versions SET status = 'APPROVED' WHERE policy_version = ANY(:v)"
+                ),
+                {"v": approved},
+            )
             fallback = approved[0] if approved else "v1.0-12month"
-            conn.execute(text("UPDATE app_private.application_retention_cases SET policy_version = :f WHERE policy_version = :v"),
-                         {"f": fallback, "v": version})
-            conn.execute(text("DELETE FROM app_private.retention_policy_versions WHERE policy_version = :v"), {"v": version})
+            conn.execute(
+                text(
+                    "UPDATE app_private.application_retention_cases SET policy_version = :f WHERE policy_version = :v"
+                ),
+                {"f": fallback, "v": version},
+            )
+            conn.execute(
+                text("DELETE FROM app_private.retention_policy_versions WHERE policy_version = :v"), {"v": version}
+            )
 
 
 def _consent(seed, *, months_ago, app="app", consent_months_ago=None):
     with engine.begin() as conn:
-        conn.execute(text("""INSERT INTO app_private.application_data_consents
+        conn.execute(
+            text("""INSERT INTO app_private.application_data_consents
                 (application_id, purpose, notice_version, channel, granted_at)
             VALUES (:a, 'TALENT_POOL', 'v2', 'PORTAL', NOW() - make_interval(months => :m))"""),
-                     {"a": seed[app], "m": months_ago if consent_months_ago is None else consent_months_ago})
+            {"a": seed[app], "m": months_ago if consent_months_ago is None else consent_months_ago},
+        )
         # The 5 years run from receipt of the application, not from the tick.
-        conn.execute(text("""UPDATE app_private.applications
+        conn.execute(
+            text("""UPDATE app_private.applications
             SET created_at = NOW() - make_interval(months => :m) WHERE application_id = :a"""),
-                     {"a": seed[app], "m": months_ago})
+            {"a": seed[app], "m": months_ago},
+        )
 
 
 def _withdraw(seed, app="app"):
     with engine.begin() as conn:
-        conn.execute(text("""UPDATE app_private.application_data_consents SET withdrawn_at = NOW()
-            WHERE application_id = :a AND purpose = 'TALENT_POOL'"""), {"a": seed[app]})
+        conn.execute(
+            text("""UPDATE app_private.application_data_consents SET withdrawn_at = NOW()
+            WHERE application_id = :a AND purpose = 'TALENT_POOL'"""),
+            {"a": seed[app]},
+        )
 
 
 def _generate(client, seed):
@@ -138,8 +167,13 @@ def test_switching_policy_cancels_only_cases_of_consented_applications(client, s
         summary = automation.run_retention_cycle()
         assert summary["cases_cancelled_policy_extended"] == 1
         with engine.connect() as conn:
-            rows = dict(conn.execute(text("""SELECT application_id::text, status FROM app_private.application_retention_cases
-                WHERE application_id IN (:a, :b)"""), {"a": seed["app"], "b": seed["app2"]}).all())
+            rows = dict(
+                conn.execute(
+                    text("""SELECT application_id::text, status FROM app_private.application_retention_cases
+                WHERE application_id IN (:a, :b)"""),
+                    {"a": seed["app"], "b": seed["app2"]},
+                ).all()
+            )
         assert rows == {seed["app"]: "CANCELLED", seed["app2"]: "PENDING"}
         assert automation.run_retention_cycle()["cases_cancelled_policy_extended"] == 0
 
@@ -148,24 +182,40 @@ def test_switching_policy_cancels_only_cases_of_consented_applications(client, s
 def test_reminders_fire_for_both_12month_and_5year_due_dates_in_same_position(client, seed):
     """Reminders for 12-month cases must not silence reminders for 5-year Talent Pool cases of the same position."""
     from datetime import timedelta
+
     now = datetime.now(timezone.utc)
     closed_at = now - timedelta(days=355)  # 12-month case due in ~10 days
     consented_at = now - timedelta(days=365 * 5 - 20)  # 5-year case due in ~20 days (different calendar day)
     second_app = uid()
     with engine.begin() as conn:
-        conn.execute(text("UPDATE app_private.positions SET status = 'CLOSED', closed_at = :c WHERE position_id = :p"),
-                     {"c": closed_at, "p": seed["pos"]})
-        conn.execute(text("INSERT INTO app_private.applications(application_id, position_id, source_code, created_at) VALUES (:a, :p, 'PORTAL', :g)"),
-                     {"a": second_app, "p": seed["pos"], "g": consented_at})
-        conn.execute(text("""INSERT INTO app_private.application_data_consents(application_id, purpose, notice_version, channel)
-            VALUES (:a, 'TALENT_POOL', 'v2', 'PORTAL')"""), {"a": second_app})
+        conn.execute(
+            text("UPDATE app_private.positions SET status = 'CLOSED', closed_at = :c WHERE position_id = :p"),
+            {"c": closed_at, "p": seed["pos"]},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO app_private.applications(application_id, position_id, source_code, created_at) VALUES (:a, :p, 'PORTAL', :g)"
+            ),
+            {"a": second_app, "p": seed["pos"], "g": consented_at},
+        )
+        conn.execute(
+            text("""INSERT INTO app_private.application_data_consents(application_id, purpose, notice_version, channel)
+            VALUES (:a, 'TALENT_POOL', 'v2', 'PORTAL')"""),
+            {"a": second_app},
+        )
     with _policy("test-consent", 60, 12):
         summary = automation.run_retention_cycle(now=now)
         assert summary["cases_created"] == 2
         with engine.connect() as conn:
-            due_days = conn.execute(text("""SELECT DISTINCT due_on FROM app_private.retention_notifications
+            due_days = (
+                conn.execute(
+                    text("""SELECT DISTINCT due_on FROM app_private.retention_notifications
                 WHERE position_id = :p AND recipient_user_id = :u AND channel = 'IN_APP' AND status = 'SENT'"""),
-                                    {"p": seed["pos"], "u": seed["hr"]}).scalars().all()
+                    {"p": seed["pos"], "u": seed["hr"]},
+                )
+                .scalars()
+                .all()
+            )
         assert len(due_days) == 2
         # Running again is idempotent for both due dates.
         assert automation.run_retention_cycle(now=now)["in_app_reminders_sent"] == 0

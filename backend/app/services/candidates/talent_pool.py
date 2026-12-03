@@ -6,6 +6,7 @@ counted from the day the CV was received (not from the moment the consent
 was ticked), is not queued for deletion, and was
 marked by HR. The same query is used before every scan and before showing results.
 """
+
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -27,8 +28,15 @@ def pool_expiry(received_at: datetime, months: Optional[int] = None) -> datetime
     return add_months(received_at, months if months is not None else settings.TALENT_POOL_RETENTION_MONTHS)
 
 
-def ineligibility_reason(*, status: str, consent_present: bool, consent_withdrawn: bool, received_at: Optional[datetime],
-                         open_retention_status: Optional[str], now: Optional[datetime] = None) -> Optional[str]:
+def ineligibility_reason(
+    *,
+    status: str,
+    consent_present: bool,
+    consent_withdrawn: bool,
+    received_at: Optional[datetime],
+    open_retention_status: Optional[str],
+    now: Optional[datetime] = None,
+) -> Optional[str]:
     """First reason the application cannot enter or stay in the pool, else None."""
     now = now or datetime.now(timezone.utc)
     if not consent_present:
@@ -61,8 +69,10 @@ ELIGIBLE_POOL_SQL = """
 
 def eligible_pool(db, now: Optional[datetime] = None) -> list:
     """Applications that may be scanned right now (unscoped; callers add position access)."""
-    rows = db.execute(text(ELIGIBLE_POOL_SQL), {"now": now or datetime.now(timezone.utc),
-                                                "months": settings.TALENT_POOL_RETENTION_MONTHS})
+    rows = db.execute(
+        text(ELIGIBLE_POOL_SQL),
+        {"now": now or datetime.now(timezone.utc), "months": settings.TALENT_POOL_RETENTION_MONTHS},
+    )
     return [dict(r._mapping) for r in rows]
 
 
@@ -83,7 +93,8 @@ def pool_block_message(db, application_id: str) -> str:
 
 
 def application_pool_state(db, application_id: str, now: Optional[datetime] = None) -> Optional[dict]:
-    row = db.execute(text("""
+    row = db.execute(
+        text("""
         SELECT a.position_id, a.application_status, a.created_at,
                c.consent_id IS NOT NULL AS consent_present, c.withdrawn_at IS NOT NULL AS consent_withdrawn,
                a.created_at AS received_at,
@@ -94,14 +105,23 @@ def application_pool_state(db, application_id: str, now: Optional[datetime] = No
         LEFT JOIN app_private.application_data_consents c
           ON c.application_id = a.application_id AND c.purpose = 'TALENT_POOL'
         WHERE a.application_id = :id
-    """), {"id": application_id}).first()
+    """),
+        {"id": application_id},
+    ).first()
     if row is None:
         return None
     r = row._mapping
     reason = ineligibility_reason(
-        status=r["application_status"], consent_present=bool(r["consent_present"]),
-        consent_withdrawn=bool(r["consent_withdrawn"]), received_at=r["received_at"],
-        open_retention_status=r["retention_status"], now=now)
-    return {"position_id": str(r["position_id"]), "eligible": reason is None, "reason": reason,
-            "expires_on": (pool_expiry(r["received_at"]).date().isoformat()
-                           if r["received_at"] is not None else None)}
+        status=r["application_status"],
+        consent_present=bool(r["consent_present"]),
+        consent_withdrawn=bool(r["consent_withdrawn"]),
+        received_at=r["received_at"],
+        open_retention_status=r["retention_status"],
+        now=now,
+    )
+    return {
+        "position_id": str(r["position_id"]),
+        "eligible": reason is None,
+        "reason": reason,
+        "expires_on": (pool_expiry(r["received_at"]).date().isoformat() if r["received_at"] is not None else None),
+    }

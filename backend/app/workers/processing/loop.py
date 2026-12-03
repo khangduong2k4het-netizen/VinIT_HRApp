@@ -1,4 +1,5 @@
 """Worker loop: poll the operations queue, take the advisory lock, heartbeat, dispatch to each stage."""
+
 import time
 import threading
 import os
@@ -12,7 +13,10 @@ from app.services.ai import langfuse_observability as observability
 from app.services.candidates.portal_dispatch import dispatch_held_portal_cvs
 from app.services.candidates.talent_pool_scan import ScanError, mark_scan_failed, run_scan_for_operation
 from app.services.ai.ai_config import (
-    get_active_runtime, hydrate_runtime_secret, runtime_context, runtime_snapshot,
+    get_active_runtime,
+    hydrate_runtime_secret,
+    runtime_context,
+    runtime_snapshot,
 )
 from app.workers.processing.common import LostOwnership, FencedSession, logger, POLL_INTERVAL_SECONDS, HEARTBEAT_SECONDS
 from app.workers.processing.extraction import ExtractionMixin
@@ -73,10 +77,13 @@ class ProcessingWorker(ExtractionMixin, SemanticMixin, AssessmentMixin, RankingM
         while not stop.wait(HEARTBEAT_SECONDS):
             db = SessionLocal()
             try:
-                db.execute(text("""
+                db.execute(
+                    text("""
                     UPDATE app_private.operations SET heartbeat_at = NOW()
                     WHERE operation_id = :id AND worker_token = :token AND status = 'PROCESSING'
-                """), {"id": operation_id, "token": token})
+                """),
+                    {"id": operation_id, "token": token},
+                )
                 db.commit()
             except Exception as exc:
                 db.rollback()
@@ -103,13 +110,19 @@ class ProcessingWorker(ExtractionMixin, SemanticMixin, AssessmentMixin, RankingM
         observability_stack: ExitStack | None = None
         operation_observation = None
         try:
-            cursor_filter = "" if self._queue_cursor is None else (
-                "AND (created_at, operation_id) > (:cursor_time, CAST(:cursor_id AS uuid))"
+            cursor_filter = (
+                ""
+                if self._queue_cursor is None
+                else ("AND (created_at, operation_id) > (:cursor_time, CAST(:cursor_id AS uuid))")
             )
-            cursor_params = {} if self._queue_cursor is None else {
-                "cursor_time": self._queue_cursor[0], "cursor_id": str(self._queue_cursor[1])
-            }
-            rows = db.execute(text(f"""
+            cursor_params = (
+                {}
+                if self._queue_cursor is None
+                else {"cursor_time": self._queue_cursor[0], "cursor_id": str(self._queue_cursor[1])}
+            )
+            rows = (
+                db.execute(
+                    text(f"""
                 SELECT operation_id, capability, status, ai_config_id, ai_config_snapshot, created_at
                 FROM app_private.operations
                 WHERE status IN ('PENDING', 'PROCESSING')
@@ -117,12 +130,20 @@ class ProcessingWorker(ExtractionMixin, SemanticMixin, AssessmentMixin, RankingM
                   {cursor_filter}
                 ORDER BY created_at, operation_id
                 LIMIT 100 FOR UPDATE SKIP LOCKED
-            """), cursor_params).mappings().all()
+            """),
+                    cursor_params,
+                )
+                .mappings()
+                .all()
+            )
             chosen = None
             for row in rows:
-                got_lock = db.execute(text("""
+                got_lock = db.execute(
+                    text("""
                     SELECT pg_try_advisory_lock(hashtextextended(:id, 418630021))
-                """), {"id": str(row["operation_id"])}).scalar_one()
+                """),
+                    {"id": str(row["operation_id"])},
+                ).scalar_one()
                 if got_lock:
                     chosen = row
                     lock_owned = True
@@ -144,7 +165,8 @@ class ProcessingWorker(ExtractionMixin, SemanticMixin, AssessmentMixin, RankingM
                 # back into ai_config_snapshot below.
                 runtime = hydrate_runtime_secret(db, runtime)
             snapshot = runtime_snapshot(runtime)
-            db.execute(text("""
+            db.execute(
+                text("""
                 UPDATE app_private.operations
                 SET status = 'PROCESSING', started_at = COALESCE(started_at, NOW()),
                     attempt_started_at = NOW(), heartbeat_at = NOW(), worker_token = :token,
@@ -153,48 +175,70 @@ class ProcessingWorker(ExtractionMixin, SemanticMixin, AssessmentMixin, RankingM
                     ai_config_id = :config_id, ai_config_snapshot = CAST(:snapshot AS jsonb),
                     error_code = NULL, error_message = NULL
                 WHERE operation_id = :operation_id
-            """), {"operation_id": operation_id, "token": token, "recovered": was_processing,
-                    "config_id": runtime.get("config_id"), "snapshot": json.dumps(snapshot)})
+            """),
+                {
+                    "operation_id": operation_id,
+                    "token": token,
+                    "recovered": was_processing,
+                    "config_id": runtime.get("config_id"),
+                    "snapshot": json.dumps(snapshot),
+                },
+            )
             if was_processing:
-                db.execute(text("""
+                db.execute(
+                    text("""
                     INSERT INTO app_private.operation_recovery_events(operation_id) VALUES (:operation_id)
-                """), {"operation_id": operation_id})
+                """),
+                    {"operation_id": operation_id},
+                )
             db.commit()
             context_token = runtime_context.set(runtime)
             db.info["owner"] = {"operation_id": operation_id, "pid": backend_pid, "token": token}
-            logger.info("Worker claimed operation", operation_id=operation_id, capability=capability, recovered=was_processing)
-            heartbeat = threading.Thread(target=self._heartbeat, args=(operation_id, token, heartbeat_stop), daemon=True)
+            logger.info(
+                "Worker claimed operation", operation_id=operation_id, capability=capability, recovered=was_processing
+            )
+            heartbeat = threading.Thread(
+                target=self._heartbeat, args=(operation_id, token, heartbeat_stop), daemon=True
+            )
             heartbeat.start()
             observability_stack = ExitStack()
-            operation_observation = observability_stack.enter_context(observability.span(
-                "hra.worker.operation",
-                metadata={
-                    "operation_id": operation_id,
-                    "capability": capability,
-                    "recovered": was_processing,
-                    "ai_config_id": snapshot.get("config_id"),
-                    "ai_provider": snapshot.get("provider"),
-                    "ai_model": snapshot.get("model_name"),
-                    "runtime_source": snapshot.get("source"),
-                },
-            ))
+            operation_observation = observability_stack.enter_context(
+                observability.span(
+                    "hra.worker.operation",
+                    metadata={
+                        "operation_id": operation_id,
+                        "capability": capability,
+                        "recovered": was_processing,
+                        "ai_config_id": snapshot.get("config_id"),
+                        "ai_provider": snapshot.get("provider"),
+                        "ai_model": snapshot.get("model_name"),
+                        "runtime_source": snapshot.get("source"),
+                    },
+                )
+            )
 
             try:
                 if was_processing:
                     # Only this fenced owner may reset unfinished child work.
-                    db.execute(text("""
+                    db.execute(
+                        text("""
                         UPDATE app_private.assessment_runs SET status = 'FAILED', completed_at = NOW()
                         WHERE operation_id = :operation_id AND status = 'PROCESSING'
-                    """), {"operation_id": operation_id})
+                    """),
+                        {"operation_id": operation_id},
+                    )
                     if capability == "CV_PROCESSING":
-                        db.execute(text("""
+                        db.execute(
+                            text("""
                             UPDATE app_private.application_documents d
                             SET file_processing_status = 'RECEIVED', processing_error = NULL
                             FROM app_private.cv_batch_items bi
                             JOIN app_private.cv_batches b ON b.batch_id = bi.batch_id
                             WHERE b.operation_id = :operation_id AND d.application_id = bi.application_id
                               AND d.file_processing_status = 'PROCESSING'
-                        """), {"operation_id": operation_id})
+                        """),
+                            {"operation_id": operation_id},
+                        )
                     db.commit()
 
                 if capability == "CV_PROCESSING":
@@ -206,10 +250,13 @@ class ProcessingWorker(ExtractionMixin, SemanticMixin, AssessmentMixin, RankingM
                 else:
                     self._generate_ranking(UUID(operation_id), db)
 
-                db.execute(text("""
+                db.execute(
+                    text("""
                     UPDATE app_private.operations SET status = 'COMPLETED', completed_at = NOW(), heartbeat_at = NOW()
                     WHERE operation_id = :operation_id AND worker_token = :token
-                """), {"operation_id": operation_id, "token": token})
+                """),
+                    {"operation_id": operation_id, "token": token},
+                )
                 db.commit()
                 if operation_observation is not None:
                     operation_observation.update(output={"status": "COMPLETED"})
@@ -218,12 +265,14 @@ class ProcessingWorker(ExtractionMixin, SemanticMixin, AssessmentMixin, RankingM
                 db.rollback()
                 if operation_observation is not None:
                     operation_observation.update(
-                        output={"status": "LOST_OWNERSHIP"}, level="WARNING", status_message="LostOwnership")
+                        output={"status": "LOST_OWNERSHIP"}, level="WARNING", status_message="LostOwnership"
+                    )
                 logger.warning("Worker lost operation ownership; no further writes", operation_id=operation_id)
             except Exception as exc:
                 if operation_observation is not None:
                     operation_observation.update(
-                        output={"status": "FAILED"}, level="ERROR", status_message=type(exc).__name__)
+                        output={"status": "FAILED"}, level="ERROR", status_message=type(exc).__name__
+                    )
                 logger.error("Operation failed", operation_id=operation_id, error_type=type(exc).__name__)
                 db.rollback()
                 # A connection may have been replaced after the original error.
@@ -231,26 +280,38 @@ class ProcessingWorker(ExtractionMixin, SemanticMixin, AssessmentMixin, RankingM
                 try:
                     db.assert_ownership()
                     if capability == "CV_PROCESSING":
-                        db.execute(text("""
+                        db.execute(
+                            text("""
                             UPDATE app_private.application_documents d
                             SET file_processing_status = 'NEEDS_HR_REVIEW', processing_error = 'Lô xử lý thất bại'
                             FROM app_private.cv_batch_items bi JOIN app_private.cv_batches b ON b.batch_id = bi.batch_id
                             WHERE b.operation_id = :operation_id AND bi.application_id = d.application_id
                               AND d.file_processing_status IN ('RECEIVED', 'PROCESSING')
-                        """), {"operation_id": operation_id})
-                        db.execute(text("""
+                        """),
+                            {"operation_id": operation_id},
+                        )
+                        db.execute(
+                            text("""
                             UPDATE app_private.cv_batches SET status = 'FAILED', completed_at = NOW()
                             WHERE operation_id = :operation_id AND status = 'PROCESSING'
-                        """), {"operation_id": operation_id})
+                        """),
+                            {"operation_id": operation_id},
+                        )
                     if capability == "TALENT_POOL_SCAN":
-                        mark_scan_failed(db, operation_id, str(exc) if isinstance(exc, ScanError)
-                                         else "Không thể quét Talent Pool; vui lòng thử lại.")
-                    db.execute(text("""
+                        mark_scan_failed(
+                            db,
+                            operation_id,
+                            str(exc) if isinstance(exc, ScanError) else "Không thể quét Talent Pool; vui lòng thử lại.",
+                        )
+                    db.execute(
+                        text("""
                         UPDATE app_private.operations
                         SET status = 'FAILED', error_code = 'PROCESSING_ERROR',
                             error_message = 'Không thể xử lý tác vụ; vui lòng kiểm tra và thử lại.', completed_at = NOW()
                         WHERE operation_id = :operation_id AND worker_token = :token
-                    """), {"operation_id": operation_id, "token": token})
+                    """),
+                        {"operation_id": operation_id, "token": token},
+                    )
                     db.commit()
                 except LostOwnership:
                     db.rollback()
@@ -267,8 +328,9 @@ class ProcessingWorker(ExtractionMixin, SemanticMixin, AssessmentMixin, RankingM
             db.close()  # rollback any unfinished transaction before unlocking
             if lock_owned:
                 try:
-                    connection.execute(text("SELECT pg_advisory_unlock(hashtextextended(:id, 418630021))"),
-                                       {"id": operation_id})
+                    connection.execute(
+                        text("SELECT pg_advisory_unlock(hashtextextended(:id, 418630021))"), {"id": operation_id}
+                    )
                     connection.commit()
                 except Exception:
                     # Never return a session with a possibly-held advisory lock

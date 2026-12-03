@@ -1,4 +1,5 @@
 """What the AI is asked and what it must answer: guardrails, prompt versions and response schemas."""
+
 from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field
@@ -26,6 +27,7 @@ MATCHING_PROMPT_VERSION = settings.MATCHING_PROMPT_VERSION
 
 class LLMError(Exception):
     """Base exception for LLM operations"""
+
     pass
 
 

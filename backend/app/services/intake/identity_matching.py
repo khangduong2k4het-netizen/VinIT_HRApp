@@ -1,4 +1,5 @@
 """Conservative identity signals; never merges candidates or strips email aliases."""
+
 import re
 import unicodedata
 from difflib import SequenceMatcher
