@@ -54,6 +54,9 @@ jobs:
       - name: OpenAPI document used by the frontend is up to date
         run: python backend/scripts/export_openapi.py --check
 
+      - name: docs/CONFIG.md matches app/core/config.py
+        run: python backend/scripts/generate_config_doc.py --check
+
   frontend:
     name: Frontend checks
     runs-on: ubuntu-latest
