@@ -4,8 +4,8 @@ import pytest
 from docx import Document
 
 from app.core.exceptions import FileValidationError
-from app.services.document_processor import document_processor
-from app.services.matching import matching_engine
+from app.services.intake.document_processor import document_processor
+from app.services.matching.matching import matching_engine
 
 
 def test_matching_uses_weights_confidence_and_coverage():
@@ -116,7 +116,7 @@ async def test_validates_file_signature_and_does_not_trust_filename():
 
 def test_llm_external_endpoint_policy_fails_closed(monkeypatch):
     from app.core.config import settings
-    from app.services.llm_client import LLMClient, LLMError
+    from app.services.ai.llm_client import LLMClient, LLMError
     instance = LLMClient()
     monkeypatch.setattr(settings, "ALLOW_EXTERNAL_API", False)
     instance.base_url = "http://127.0.0.1:11434/v1"
@@ -139,7 +139,7 @@ def test_llm_external_endpoint_policy_fails_closed(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_blank_scanned_pdf_page_markers_do_not_count_as_cv_text(monkeypatch):
-    from app.services.document_processor import DocumentType
+    from app.services.intake.document_processor import DocumentType
     async def validate(*args):
         return "application/pdf"
     async def detect(*args):
@@ -193,7 +193,7 @@ def test_integration_database_guard_rejects_libpq_overrides():
 
 @pytest.mark.asyncio
 async def test_llm_client_does_not_route_cv_through_environment_proxy(monkeypatch):
-    from app.services.llm_client import LLMClient
+    from app.services.ai.llm_client import LLMClient
     from app.core.config import settings
     captured = {}
     class FakeResponse:
@@ -210,10 +210,10 @@ async def test_llm_client_does_not_route_cv_through_environment_proxy(monkeypatc
             pass
         async def post(self, *args, **kwargs):
             return FakeResponse()
-    monkeypatch.setattr("app.services.llm_client.httpx.AsyncClient", FakeClient)
+    monkeypatch.setattr("app.services.ai.llm_client.httpx.AsyncClient", FakeClient)
     monkeypatch.setattr(settings, "ALLOW_EXTERNAL_API", False)
     monkeypatch.setattr(settings, "LLM_API_BASE", "http://127.0.0.1:11434/v1")
-    monkeypatch.setattr("app.services.llm_client.get_active_runtime", lambda db: {
+    monkeypatch.setattr("app.services.ai.llm_client.get_active_runtime", lambda db: {
         "provider": "local", "model_name": settings.LLM_MODEL_NAME, "api_base": settings.LLM_API_BASE, "temperature_default": .1})
     llm = LLMClient(); llm.base_url = "http://127.0.0.1:11434/v1"
     assert await llm._call_llm("system", "test") == {"ok": True}
@@ -271,7 +271,7 @@ def test_login_distinguishes_invalid_credentials_from_unavailable_service(monkey
 
 
 def test_redaction_minimises_common_vietnamese_and_english_identifiers():
-    from app.services.redaction import redact_text, redact_payload, redact_professional_profile
+    from app.services.intake.redaction import redact_text, redact_payload, redact_professional_profile
     raw = """--- Page 1 ---
 Nguyễn Văn An
 Email: an.synthetic@example.test
@@ -308,7 +308,7 @@ Professional experience: 2015 - 2024.
 
 
 def test_profile_page_numbers_are_sanitized_before_database_insert():
-    from app.services.llm_client import normalize_profile_page_number, sanitize_profile_page_numbers
+    from app.services.ai.llm_client import normalize_profile_page_number, sanitize_profile_page_numbers
 
     assert normalize_profile_page_number(1) == 1
     assert normalize_profile_page_number("2") == 2
@@ -367,7 +367,7 @@ def test_criteria_direct_approval_roles():
 @pytest.mark.asyncio
 async def test_profile_accepts_certifications_returned_as_plain_names(monkeypatch):
     """gpt-4o-mini lists certifications as strings; that must not fail the CV."""
-    from app.services.llm_client import LLMClient
+    from app.services.ai.llm_client import LLMClient
     class FakeResponse:
         def raise_for_status(self): pass
         def json(self): return {"choices": [{"message": {"content": __import__("json").dumps({
@@ -379,10 +379,10 @@ async def test_profile_accepts_certifications_returned_as_plain_names(monkeypatc
         async def __aenter__(self): return self
         async def __aexit__(self, *args): pass
         async def post(self, url, **kwargs): return FakeResponse()
-    monkeypatch.setattr("app.services.llm_client.httpx.AsyncClient", FakeClient)
+    monkeypatch.setattr("app.services.ai.llm_client.httpx.AsyncClient", FakeClient)
     from app.core.config import settings
     monkeypatch.setattr(settings, "LLM_API_BASE", "http://127.0.0.1:11434/v1")
-    monkeypatch.setattr("app.services.llm_client.get_active_runtime", lambda db: {
+    monkeypatch.setattr("app.services.ai.llm_client.get_active_runtime", lambda db: {
         "provider": "local", "model_name": settings.LLM_MODEL_NAME, "api_base": settings.LLM_API_BASE, "temperature_default": .1})
     llm = LLMClient(); llm.base_url = "http://127.0.0.1:11434/v1"
     profile = await llm.extract_candidate_profile("Synthetic CV with AWS and CCNA certificates.", "synthetic-id")
@@ -391,7 +391,7 @@ async def test_profile_accepts_certifications_returned_as_plain_names(monkeypatc
 
 @pytest.mark.asyncio
 async def test_real_llm_boundary_redacts_cv_profile_and_rubric_and_sets_guardrails(monkeypatch):
-    from app.services.llm_client import LLMClient
+    from app.services.ai.llm_client import LLMClient
     captured = []
     class FakeResponse:
         def __init__(self, payload): self.payload = payload
@@ -408,10 +408,10 @@ async def test_real_llm_boundary_redacts_cv_profile_and_rubric_and_sets_guardrai
                                      "education": [], "work_history": [], "skills": ["Python"],
                                      "certifications": [{"name": "Cloud Practitioner", "email": "x@example.test"}]})
             return FakeResponse({"candidate_identifier": "fake", "rubric_version": "fake", "findings": []})
-    monkeypatch.setattr("app.services.llm_client.httpx.AsyncClient", FakeClient)
+    monkeypatch.setattr("app.services.ai.llm_client.httpx.AsyncClient", FakeClient)
     from app.core.config import settings
     monkeypatch.setattr(settings, "LLM_API_BASE", "http://127.0.0.1:11434/v1")
-    monkeypatch.setattr("app.services.llm_client.get_active_runtime", lambda db: {
+    monkeypatch.setattr("app.services.ai.llm_client.get_active_runtime", lambda db: {
         "provider": "local", "model_name": settings.LLM_MODEL_NAME, "api_base": settings.LLM_API_BASE, "temperature_default": .1})
     llm = LLMClient(); llm.base_url = "http://127.0.0.1:11434/v1"
     cv = "Nguyễn Văn An\nEmail: an.synthetic@example.test\nPhone: +84 912 345 678\nBuilt Python services for two years."

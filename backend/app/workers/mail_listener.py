@@ -13,8 +13,8 @@ import time
 
 from app.core.config import settings
 from app.core.logging import get_logger
-from app.services import gmail_client
-from app.services.mail_intake import pull_notifications, sync_mailbox
+from app.services.intake import gmail_client
+from app.services.intake.mail_intake import pull_notifications, sync_mailbox
 
 logger = get_logger(__name__)
 

@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import text
 
 from app.db.database import engine
-from app.services.interview_calendar import build_ics, build_prep_brief, format_vn_slot
+from app.services.candidates.interview_calendar import build_ics, build_prep_brief, format_vn_slot
 
 pytestmark = pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"),
                                 reason="Set TEST_DATABASE_URL to a disposable local migrated *_test database")

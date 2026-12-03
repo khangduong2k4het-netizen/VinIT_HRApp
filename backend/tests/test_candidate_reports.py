@@ -5,7 +5,7 @@ import os
 import pytest
 from sqlalchemy import text
 
-from app.services.candidate_report import _fact_label, best_by_criterion, safe_cell
+from app.services.candidates.candidate_report import _fact_label, best_by_criterion, safe_cell
 
 
 # ------------------------------------------------------------------ unit

@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.services import langfuse_observability as observability
+from app.services.ai import langfuse_observability as observability
 
 
 def main() -> int:

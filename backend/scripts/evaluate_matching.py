@@ -24,14 +24,14 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.services.evaluation import build_repeatability_report, compare_rankings
+from app.services.matching.evaluation import build_repeatability_report, compare_rankings
 
 
 def _derived_ranking(runs: list[dict[str, Any]], *, latest: bool) -> list[str]:
     # Runs are ordered explicitly by run_index/created_at before choosing
     # the first (baseline) or latest (candidate) run per application.  The
     # raw file order is only a final tie-breaker, never the chronology.
-    from app.services.evaluation import _chronologically_ordered
+    from app.services.matching.evaluation import _chronologically_ordered
 
     selected: dict[str, dict[str, Any]] = {}
     for run in _chronologically_ordered(runs):

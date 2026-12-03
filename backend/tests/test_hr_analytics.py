@@ -5,8 +5,8 @@ from datetime import date
 import pytest
 from sqlalchemy import text
 
-from app.services.analytics import AnalyticsError, resolve_range
-from app.services.override_rules import classify_override, override_reason_error
+from app.services.quality.analytics import AnalyticsError, resolve_range
+from app.services.matching.override_rules import classify_override, override_reason_error
 
 
 # ---------------------------------------------------------------- unit tests

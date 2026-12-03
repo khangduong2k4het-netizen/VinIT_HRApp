@@ -45,26 +45,11 @@ jobs:
       - name: Run backend tests without integration database
         run: python -m pytest backend/tests -q
 
-      - name: Ruff on upgraded matching, semantic and LTR surfaces
-        run: >-
-          python -m ruff check --select F
-          backend/app/services/embedding.py
-          backend/app/services/semantic_diagnostics.py
-          backend/app/services/ltr.py
-          backend/app/services/matching.py
-          backend/app/services/retention.py
-          backend/app/services/audit_integrity.py
-          backend/app/workers/processor.py
-          backend/app/api/admin.py
-          backend/app/api/retention.py
-          backend/app/api/quality.py
-          backend/app/api/cross_duplicates.py
-          backend/app/services/quality.py
-          backend/app/services/cross_duplicates.py
-          backend/app/services/identity_matching.py
-          backend/app/services/review_access.py
-          backend/scripts
-          backend/tests
+      - name: Ruff (whole backend; rules in backend/pyproject.toml)
+        run: python -m ruff check backend/app backend/tests backend/scripts
+
+      - name: Migration file names
+        run: bash scripts/ci/check_migration_names.sh
 
   frontend:
     name: Frontend checks

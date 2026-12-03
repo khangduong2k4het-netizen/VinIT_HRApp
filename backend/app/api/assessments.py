@@ -6,17 +6,18 @@ from sqlalchemy import bindparam, text
 from app.core.config import settings
 from app.core.exceptions import CriteriaNotApprovedError, NotFoundError
 from app.core.permissions import application_access, check_position_access, is_system_admin
-from app.services.ai_config import sanitize_provider_snapshot
+from app.services.ai.ai_config import sanitize_provider_snapshot
 from app.core.security import get_current_user
 from app.db.database import SessionLocal
 from app.schemas.applications import AssessmentRun, RankingItem
 from app.schemas.common import OperationResponse
+from app.services import audit
 
 router = APIRouter()
 
 
-async def _queue_position_operation(position_id: UUID, user: dict, capability: str) -> OperationResponse:
-    await check_position_access(position_id, user, required_roles=["HR_RECRUITER"])
+def _queue_position_operation(position_id: UUID, user: dict, capability: str) -> OperationResponse:
+    check_position_access(position_id, user, required_roles=["HR_RECRUITER"])
     db = SessionLocal()
     try:
         position = str(position_id)
@@ -47,10 +48,8 @@ async def _queue_position_operation(position_id: UUID, user: dict, capability: s
             INSERT INTO app_private.operations (position_id, capability, status, requested_by)
             VALUES (:position, :capability, 'PENDING', :user_id) RETURNING operation_id
         """), {"position": position, "capability": capability, "user_id": user["user_id"]}).scalar_one()
-        db.execute(text("""
-            INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, position_id, outcome)
-            VALUES (:user_id, :action, 'POSITION', :position, :position, 'QUEUED')
-        """), {"user_id": user["user_id"], "action": "RUN_" + capability, "position": position})
+        audit.record(db, "RUN_" + capability, "POSITION", actor=user["user_id"], object_id=position,
+                     position_id=position, outcome="QUEUED")
         db.commit()
         return OperationResponse(operation_id=operation_id, status="pending", message="Đã đưa yêu cầu vào hàng đợi xử lý.")
     except Exception:
@@ -61,13 +60,13 @@ async def _queue_position_operation(position_id: UUID, user: dict, capability: s
 
 
 @router.post("/run/{position_id}", response_model=OperationResponse, status_code=status.HTTP_202_ACCEPTED)
-async def run_assessment_for_position(position_id: UUID, current_user: dict = Depends(get_current_user)):
+def run_assessment_for_position(position_id: UUID, current_user: dict = Depends(get_current_user)):
     """Assess eligible applications and then refresh ranking for this position."""
-    return await _queue_position_operation(position_id, current_user, "ASSESSMENT")
+    return _queue_position_operation(position_id, current_user, "ASSESSMENT")
 
 
 @router.get("/{assessment_id}", response_model=AssessmentRun)
-async def get_assessment(assessment_id: UUID, current_user: dict = Depends(get_current_user)):
+def get_assessment(assessment_id: UUID, current_user: dict = Depends(get_current_user)):
     db = SessionLocal()
     try:
         row = db.execute(text("SELECT * FROM app_private.assessment_runs WHERE assessment_id = :id"), {"id": str(assessment_id)}).mappings().first()
@@ -118,13 +117,13 @@ async def get_assessment(assessment_id: UUID, current_user: dict = Depends(get_c
 
 
 @router.post("/ranking/generate/{position_id}", response_model=OperationResponse, status_code=status.HTTP_202_ACCEPTED)
-async def generate_ranking(position_id: UUID, current_user: dict = Depends(get_current_user)):
-    return await _queue_position_operation(position_id, current_user, "RANKING")
+def generate_ranking(position_id: UUID, current_user: dict = Depends(get_current_user)):
+    return _queue_position_operation(position_id, current_user, "RANKING")
 
 
 @router.get("/ranking/latest/{position_id}", response_model=list[RankingItem])
-async def get_latest_ranking(position_id: UUID, current_user: dict = Depends(get_current_user)):
-    await check_position_access(position_id, current_user, required_roles=["HR_RECRUITER"])
+def get_latest_ranking(position_id: UUID, current_user: dict = Depends(get_current_user)):
+    check_position_access(position_id, current_user, required_roles=["HR_RECRUITER"])
     db = SessionLocal()
     try:
         rows = db.execute(text("""

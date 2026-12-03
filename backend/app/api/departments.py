@@ -7,11 +7,12 @@ from sqlalchemy.exc import IntegrityError
 from app.core.security import get_current_user
 from app.db.database import SessionLocal
 from app.schemas.departments import Department, DepartmentCreate, DepartmentUpdate
-from app.services.departments import (
+from app.services.positions.departments import (
     DepartmentError,
     normalize_code_format,
     normalize_department_name,
 )
+from app.services import audit
 
 router = APIRouter()
 
@@ -43,7 +44,7 @@ def _normalize_payload(values: dict) -> dict:
 
 
 @router.get("", response_model=list[Department])
-async def list_departments(
+def list_departments(
     include_inactive: bool = Query(False),
     current_user: dict = Depends(get_current_user),
 ):
@@ -66,7 +67,7 @@ async def list_departments(
 
 
 @router.post("", response_model=Department, status_code=status.HTTP_201_CREATED)
-async def create_department(
+def create_department(
     payload: DepartmentCreate,
     current_user: dict = Depends(get_current_user),
 ):
@@ -79,10 +80,8 @@ async def create_department(
             VALUES (:name, :code_format, :is_active, :created_by)
             RETURNING *
         """), {**values, "created_by": current_user["user_id"]}).mappings().one()
-        db.execute(text("""
-            INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, outcome)
-            VALUES (:user_id, 'CREATE_DEPARTMENT', 'DEPARTMENT', :id, 'SUCCESS')
-        """), {"user_id": current_user["user_id"], "id": row["department_id"]})
+        audit.record(db, "CREATE_DEPARTMENT", "DEPARTMENT", actor=current_user["user_id"],
+                     object_id=row["department_id"])
         db.commit()
         return dict(row)
     except IntegrityError:
@@ -96,7 +95,7 @@ async def create_department(
 
 
 @router.patch("/{department_id}", response_model=Department)
-async def update_department(
+def update_department(
     department_id: UUID,
     payload: DepartmentUpdate,
     current_user: dict = Depends(get_current_user),
@@ -121,10 +120,7 @@ async def update_department(
             WHERE department_id = :id
             RETURNING *
         """), {**values, "id": str(department_id)}).mappings().one()
-        db.execute(text("""
-            INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, outcome)
-            VALUES (:user_id, 'UPDATE_DEPARTMENT', 'DEPARTMENT', :id, 'SUCCESS')
-        """), {"user_id": current_user["user_id"], "id": str(department_id)})
+        audit.record(db, "UPDATE_DEPARTMENT", "DEPARTMENT", actor=current_user["user_id"], object_id=str(department_id))
         db.commit()
         return dict(row)
     except IntegrityError:
@@ -138,7 +134,7 @@ async def update_department(
 
 
 @router.delete("/{department_id}")
-async def delete_department(
+def delete_department(
     department_id: UUID,
     current_user: dict = Depends(get_current_user),
 ):
@@ -161,10 +157,7 @@ async def delete_department(
             )
         db.execute(text("DELETE FROM app_private.departments WHERE department_id = :id"),
                    {"id": str(department_id)})
-        db.execute(text("""
-            INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, outcome)
-            VALUES (:user_id, 'DELETE_DEPARTMENT', 'DEPARTMENT', :id, 'SUCCESS')
-        """), {"user_id": current_user["user_id"], "id": str(department_id)})
+        audit.record(db, "DELETE_DEPARTMENT", "DEPARTMENT", actor=current_user["user_id"], object_id=str(department_id))
         db.commit()
         return {"department_id": str(department_id), "deleted": True}
     except Exception:

@@ -5,7 +5,7 @@ import os
 
 import pytest
 
-from app.services.talent_pool_scan import score_cv, usable_candidate_name
+from app.services.candidates.talent_pool_scan import score_cv, usable_candidate_name
 
 CRITERIA = [
     {"criterion_id": "c-py", "name": "Python", "description": "Python experience", "category": "MUST_HAVE",
@@ -255,7 +255,7 @@ def test_scan_runs_in_the_worker_and_allows_one_active_scan_per_position(client,
 @integration
 def test_failed_scan_records_the_error_and_can_be_retried(client, seed, pool, monkeypatch):
     hr2, route = headers(seed["hr2"]), f"/v1/talent-pool/positions/{seed['pos2']}/scan"
-    from app.services import talent_pool_scan
+    from app.services.candidates import talent_pool_scan
 
     def boom(*args, **kwargs):
         raise RuntimeError("secret detail must not leak")

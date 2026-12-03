@@ -17,12 +17,12 @@ from sqlalchemy import text
 
 from app.core.security import get_current_user
 from app.db.database import SessionLocal
+from app.core.access import is_global
 from app.core.config import settings
-from app.services.retention import (
+from app.services.retention.retention import (
     CASE_COLUMNS,
     CASE_JOINS,
     RetentionError,
-    _has_global_role,
     can_confirm_retention,
     can_view_retention,
     cancel_retention_case,
@@ -35,7 +35,7 @@ from app.services.retention import (
     public_case,
     release_hold,
 )
-from app.services.retention_automation import (
+from app.services.retention.retention_automation import (
     create_purge_challenge,
     notification_rows,
     run_retention_cycle,
@@ -99,7 +99,7 @@ def _require_confirm(db, current_user: dict, position_id: str | None) -> None:
 
 
 @router.get("/queue")
-async def retention_queue(status: str | None = None, current_user: dict = Depends(get_current_user)):
+def retention_queue(status: str | None = None, current_user: dict = Depends(get_current_user)):
     """S-19: retention cases across every position the caller may view.
 
     Global ADMIN/HR_LEAD see all positions; HR assigned to a position sees
@@ -151,7 +151,7 @@ async def retention_queue(status: str | None = None, current_user: dict = Depend
 
 
 @router.get("/positions/{position_id}/cases")
-async def list_retention_cases(position_id: UUID, current_user: dict = Depends(get_current_user)):
+def list_retention_cases(position_id: UUID, current_user: dict = Depends(get_current_user)):
     db = SessionLocal()
     try:
         _require_view(db, current_user, str(position_id))
@@ -168,7 +168,7 @@ async def list_retention_cases(position_id: UUID, current_user: dict = Depends(g
 
 
 @router.post("/positions/{position_id}/cases/generate")
-async def generate_cases(position_id: UUID, current_user: dict = Depends(get_current_user)):
+def generate_cases(position_id: UUID, current_user: dict = Depends(get_current_user)):
     db = SessionLocal()
     try:
         _require_view(db, current_user, str(position_id))
@@ -188,7 +188,7 @@ async def generate_cases(position_id: UUID, current_user: dict = Depends(get_cur
 
 
 @router.post("/cases/{case_id}/confirm")
-async def confirm_case(
+def confirm_case(
     case_id: UUID,
     request: RetentionActionRequest | None = None,
     current_user: dict = Depends(get_current_user),
@@ -211,7 +211,7 @@ async def confirm_case(
 
 
 @router.post("/cases/{case_id}/cancel")
-async def cancel_case(
+def cancel_case(
     case_id: UUID,
     request: RetentionActionRequest | None = None,
     current_user: dict = Depends(get_current_user),
@@ -234,7 +234,7 @@ async def cancel_case(
 
 
 @router.post("/cases/{case_id}/purge-otp")
-async def request_purge_otp(case_id: UUID, current_user: dict = Depends(get_current_user)):
+def request_purge_otp(case_id: UUID, current_user: dict = Depends(get_current_user)):
     """F2.07: send a one-time code before the physical purge of one case."""
     db = SessionLocal()
     try:
@@ -254,8 +254,8 @@ async def request_purge_otp(case_id: UUID, current_user: dict = Depends(get_curr
 
 
 @router.post("/cases/{case_id}/execute")
-async def execute_case(case_id: UUID, request: ExecuteRequest | None = None,
-                       current_user: dict = Depends(get_current_user)):
+def execute_case(case_id: UUID, request: ExecuteRequest | None = None,
+                 current_user: dict = Depends(get_current_user)):
     db = SessionLocal()
     try:
         case = _get_case_or_404(db, case_id)
@@ -279,7 +279,7 @@ async def execute_case(case_id: UUID, request: ExecuteRequest | None = None,
 
 
 @router.post("/cases/{case_id}/hold")
-async def hold_case(case_id: UUID, request: HoldRequest, current_user: dict = Depends(get_current_user)):
+def hold_case(case_id: UUID, request: HoldRequest, current_user: dict = Depends(get_current_user)):
     """Retention Exception Hold with a Legal & Privacy approval reference."""
     db = SessionLocal()
     try:
@@ -302,7 +302,7 @@ async def hold_case(case_id: UUID, request: HoldRequest, current_user: dict = De
 
 
 @router.post("/cases/{case_id}/release-hold")
-async def release_case_hold(case_id: UUID, current_user: dict = Depends(get_current_user)):
+def release_case_hold(case_id: UUID, current_user: dict = Depends(get_current_user)):
     db = SessionLocal()
     try:
         case = _get_case_or_404(db, case_id)
@@ -321,7 +321,7 @@ async def release_case_hold(case_id: UUID, current_user: dict = Depends(get_curr
 
 
 @router.get("/notifications")
-async def list_notifications(unread_only: bool = False, current_user: dict = Depends(get_current_user)):
+def list_notifications(unread_only: bool = False, current_user: dict = Depends(get_current_user)):
     """In-app reminders (30/15/7 days before due) addressed to the caller."""
     db = SessionLocal()
     try:
@@ -331,7 +331,7 @@ async def list_notifications(unread_only: bool = False, current_user: dict = Dep
 
 
 @router.post("/notifications/{notification_id}/read")
-async def mark_notification_read(notification_id: UUID, current_user: dict = Depends(get_current_user)):
+def mark_notification_read(notification_id: UUID, current_user: dict = Depends(get_current_user)):
     db = SessionLocal()
     try:
         updated = db.execute(text("""
@@ -348,11 +348,11 @@ async def mark_notification_read(notification_id: UUID, current_user: dict = Dep
 
 
 @router.post("/cycle/run")
-async def run_cycle(current_user: dict = Depends(get_current_user)):
+def run_cycle(current_user: dict = Depends(get_current_user)):
     """Run the retention cycle now (Admin/HR Lead). It never deletes data."""
     db = SessionLocal()
     try:
-        if not _has_global_role(db, current_user["user_id"], ("ADMIN", "HR_LEAD")):
+        if not is_global(db, current_user["user_id"]):
             raise HTTPException(status_code=403, detail="Chỉ Admin hoặc HR Lead được chạy chu kỳ retention")
     finally:
         db.close()

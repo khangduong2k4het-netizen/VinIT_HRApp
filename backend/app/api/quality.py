@@ -10,8 +10,8 @@ from sqlalchemy import text
 from app.core.config import settings
 from app.core.security import get_current_user
 from app.db.database import SessionLocal
-from app.services.quality import generate_samples, read_storage
-from app.services.review_access import audit, require_scope
+from app.services.quality.quality import generate_samples, read_storage
+from app.services.quality.review_access import audit, require_scope
 
 router = APIRouter()
 

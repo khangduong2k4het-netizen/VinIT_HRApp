@@ -2,7 +2,7 @@ from uuid import uuid4
 
 import pytest
 from app.schemas.positions import PositionCreate
-from app.services.departments import (
+from app.services.positions.departments import (
     DepartmentError,
     next_position_code,
     normalize_code_format,

@@ -7,8 +7,8 @@ from sqlalchemy import text
 
 from app.core.security import get_current_user
 from app.db.database import SessionLocal
-from app.services.cross_duplicates import refresh_application, warnings
-from app.services.review_access import audit, has_scope, require_scope
+from app.services.intake.cross_duplicates import refresh_application, warnings
+from app.services.quality.review_access import audit, has_scope, require_scope
 
 router = APIRouter()
 

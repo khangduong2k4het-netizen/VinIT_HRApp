@@ -165,7 +165,7 @@ def ensure_token_is_current(user_payload: Dict[str, Any], valid_after) -> None:
         raise HTTPException(status_code=401, detail="Vui lòng đăng nhập lại.", headers={"WWW-Authenticate": "Bearer"})
 
 
-async def get_active_user(user_payload: Dict[str, Any] = Depends(verify_supabase_jwt)) -> Dict[str, Any]:
+def get_active_user(user_payload: Dict[str, Any] = Depends(verify_supabase_jwt)) -> Dict[str, Any]:
     """Allow an active user to inspect their own account/change a temporary password."""
     user_id = user_payload.get("sub")
     from app.db.database import SessionLocal
@@ -196,16 +196,12 @@ async def get_current_user(user: Dict[str, Any] = Depends(get_active_user)) -> D
 
 def require_role(allowed_roles: list[str]):
     """Dependency factory to require specific user roles"""
-    async def role_checker(user: Dict[str, Any] = Depends(get_current_user)) -> Dict[str, Any]:
+    def role_checker(user: Dict[str, Any] = Depends(get_current_user)) -> Dict[str, Any]:
+        from app.core.access import has_role
         from app.db.database import SessionLocal
-        from sqlalchemy import text
         db = SessionLocal()
         try:
-            found = db.execute(text("""
-                SELECT 1 FROM app_private.user_role_assignments
-                WHERE user_id = :id AND revoked_at IS NULL AND role_code = ANY(:roles) LIMIT 1
-            """), {"id": user["user_id"], "roles": allowed_roles}).first()
-            if not found:
+            if not has_role(db, user["user_id"], allowed_roles):
                 raise HTTPException(status_code=403, detail="Required role is not assigned")
             return user
         finally:

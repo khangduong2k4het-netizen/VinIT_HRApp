@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from sqlalchemy import text  # noqa: E402
 
-from app.services.cross_duplicates import refresh_application  # noqa: E402
+from app.services.intake.cross_duplicates import refresh_application  # noqa: E402
 
 _COUNTS = "SELECT review_status, COUNT(*) FROM app_private.cross_position_duplicates GROUP BY review_status"
 

@@ -12,8 +12,8 @@ from sqlalchemy import text
 from app.core.config import settings
 from app.db.database import SessionLocal, engine
 from app.main import app
-from app.services import local_auth
-from app.services.accounts import provision_user
+from app.services.accounts import local_auth
+from app.services.accounts.accounts import provision_user
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import reset_admin_password  # noqa: E402

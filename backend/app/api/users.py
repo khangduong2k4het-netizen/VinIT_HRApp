@@ -12,12 +12,12 @@ router = APIRouter()
 
 
 @router.get("")
-async def list_users(search: Optional[str] = Query(None, max_length=120), position_id: Optional[UUID] = Query(None),
-                     role: Optional[Literal["HIRING_MANAGER", "HR_RECRUITER"]] = None,
-                     current_user: dict = Depends(get_current_user)):
+def list_users(search: Optional[str] = Query(None, max_length=120), position_id: Optional[UUID] = Query(None),
+               role: Optional[Literal["HIRING_MANAGER", "HR_RECRUITER"]] = None,
+               current_user: dict = Depends(get_current_user)):
     """Search active basic profiles, optionally restricted to a visible position."""
     if position_id:
-        await check_position_access(position_id, current_user)
+        check_position_access(position_id, current_user)
     db = SessionLocal()
     try:
         if not position_id:

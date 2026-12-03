@@ -3,8 +3,8 @@ from datetime import date
 
 import pytest
 
-from app.services.deterministic_matching import deterministic_matcher as matcher
-from app.services.identity_matching import extract_phone
+from app.services.matching.deterministic_matching import deterministic_matcher as matcher
+from app.services.intake.identity_matching import extract_phone
 
 
 # ------------------------------------------------------- years of experience

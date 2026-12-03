@@ -5,8 +5,8 @@ from datetime import date
 import pytest
 from sqlalchemy import text
 
-from app.services import ai_quality
-from app.services.ai_quality import QualityError, proportion, resolve_period, wilson_interval
+from app.services.ai import ai_quality
+from app.services.ai.ai_quality import QualityError, proportion, resolve_period, wilson_interval
 
 
 # ---------------------------------------------------------------- unit tests
