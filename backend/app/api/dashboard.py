@@ -8,6 +8,7 @@ from sqlalchemy import text
 
 from app.core.security import get_current_user
 from app.db.database import SessionLocal
+from app.schemas.responses import Dashboard, WorkQueue
 from app.services.positions.workspace import build_work_queue_items, build_workflow, summarize_applications
 
 router = APIRouter()
@@ -299,19 +300,19 @@ def _load_work_queue(user_id: str) -> dict:
     }
 
 
-@router.get("/work-queue")
+@router.get("/work-queue", response_model=WorkQueue)
 def get_work_queue(current_user: dict = Depends(get_current_user)):
     """Role-scoped work items with deep links into each position workspace."""
     return _load_work_queue(current_user["user_id"])
 
 
-@router.get("/summary")
+@router.get("/summary", response_model=Dashboard)
 def get_dashboard_summary(current_user: dict = Depends(get_current_user)):
     """Dashboard for the current user's active position assignments and shares."""
     return _load_dashboard(current_user["user_id"])
 
 
-@router.get("/position/{position_id}")
+@router.get("/position/{position_id}", response_model=Dashboard)
 def get_position_dashboard(position_id: UUID, current_user: dict = Depends(get_current_user)):
     """Statistics for one visible position, using the same application-level scope."""
     return _load_dashboard(current_user["user_id"], position_id)

@@ -26,6 +26,7 @@ from app.schemas.criteria import (
     CriterionUpdate,
 )
 from app.schemas.rubric import ApplyTemplateRequest
+from app.schemas.responses import CriteriaApprovalEvent, StatusMessage, TemplateMatch
 from app.services import audit
 from app.services.ai.llm_client import LLMError, llm_client
 from app.services.criteria import repository as repo
@@ -197,7 +198,7 @@ def approve_criteria(
         db.close()
 
 
-@router.get("/{criteria_version_id}/approval-events")
+@router.get("/{criteria_version_id}/approval-events", response_model=List[CriteriaApprovalEvent])
 def list_approval_events(criteria_version_id: UUID, current_user: dict = Depends(get_current_user)):
     db = SessionLocal()
     try:
@@ -298,7 +299,7 @@ def update_criterion_weights(criteria_version_id: UUID, update: CriteriaItemWeig
         db.close()
 
 
-@router.patch("/{criteria_version_id}/items/{criterion_id}")
+@router.patch("/{criteria_version_id}/items/{criterion_id}", response_model=StatusMessage)
 def update_criterion(criteria_version_id: UUID, criterion_id: UUID, update: CriterionUpdate,
                      current_user: dict = Depends(get_current_user)):
     """HR may revise a draft; approved and pending versions are immutable."""
@@ -337,7 +338,7 @@ def update_criterion(criteria_version_id: UUID, criterion_id: UUID, update: Crit
         db.close()
 
 
-@router.delete("/{criteria_version_id}/items/{criterion_id}")
+@router.delete("/{criteria_version_id}/items/{criterion_id}", response_model=StatusMessage)
 def delete_criterion(criteria_version_id: UUID, criterion_id: UUID,
                      current_user: dict = Depends(get_current_user)):
     """Remove an unwanted AI-proposed criterion from a draft rubric."""
@@ -419,7 +420,7 @@ def _require_position_hr(position_id, current_user: dict):
         raise HTTPException(status_code=403, detail="Chỉ HR phụ trách vị trí mới dùng được thư viện rubric cho vị trí này")
 
 
-@router.get("/position/{position_id}/template-matches")
+@router.get("/position/{position_id}/template-matches", response_model=List[TemplateMatch])
 def list_template_matches(position_id: UUID, current_user: dict = Depends(get_current_user)):
     """Published templates, those matching the position's job family/level first."""
     _require_position_hr(position_id, current_user)

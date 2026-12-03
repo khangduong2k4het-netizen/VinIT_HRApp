@@ -9,6 +9,7 @@ from app.schemas.positions import (Position, PositionCreate, PositionUpdate, Pos
                                    PositionStatusEvent, JDVersionCreate, PositionOwnerChange, JDChangeRequest)
 from app.services.positions import position_owner
 from app.services.positions import repository as repo
+from app.schemas.responses import JDFlagState, JDImportDraft, JDVersion, JDVersionCreated, OwnerChanged, PositionWorkspace
 from app.db.database import SessionLocal
 from app.services.retention.retention_automation import cancel_cases_of_reopened_positions
 from app.services.positions.departments import DepartmentError, next_position_code
@@ -72,7 +73,7 @@ class JDImportRequest(BaseModel):
     url: str = Field(min_length=8, max_length=2000)
 
 
-@router.post("/jd-import")
+@router.post("/jd-import", response_model=JDImportDraft)
 async def import_jd_from_url(request: JDImportRequest, current_user: dict = Depends(get_current_user)):
     """Fetch a public job-posting page and return a JD draft for HR to review.
 
@@ -247,7 +248,7 @@ def get_position(
         db.close()
 
 
-@router.get("/{position_id}/workspace")
+@router.get("/{position_id}/workspace", response_model=PositionWorkspace)
 def get_position_workspace(
     position_id: UUID,
     current_user: dict = Depends(get_current_user)
@@ -385,7 +386,7 @@ def list_position_status_events(position_id: UUID, current_user: dict = Depends(
         db.close()
 
 
-@router.get("/{position_id}/jd-versions/{jd_version_id}")
+@router.get("/{position_id}/jd-versions/{jd_version_id}", response_model=JDVersion)
 def get_jd_version(position_id: UUID, jd_version_id: UUID, current_user: dict = Depends(get_current_user)):
     """Read one immutable JD version (F-11)."""
     check_position_access(position_id, current_user)
@@ -399,7 +400,7 @@ def get_jd_version(position_id: UUID, jd_version_id: UUID, current_user: dict = 
         db.close()
 
 
-@router.get("/{position_id}/jd-versions")
+@router.get("/{position_id}/jd-versions", response_model=List[JDVersion])
 def list_jd_versions(position_id: UUID, current_user: dict = Depends(get_current_user)):
     """All immutable JD versions for users assigned to the position."""
     check_position_access(position_id, current_user)
@@ -410,7 +411,7 @@ def list_jd_versions(position_id: UUID, current_user: dict = Depends(get_current
         db.close()
 
 
-@router.post("/{position_id}/jd-versions", status_code=status.HTTP_201_CREATED)
+@router.post("/{position_id}/jd-versions", response_model=JDVersionCreated, status_code=status.HTTP_201_CREATED)
 def create_jd_version(position_id: UUID, request: JDVersionCreate, current_user: dict = Depends(get_current_user)):
     """Save an immutable version with optimistic concurrency and audit history."""
     check_position_access(position_id, current_user, required_roles=["HR_RECRUITER"])
@@ -451,7 +452,7 @@ def _position_exists(db, position_id: UUID) -> None:
         raise NotFoundError("Position")
 
 
-@router.put("/{position_id}/owner")
+@router.put("/{position_id}/owner", response_model=OwnerChanged)
 def change_position_owner(position_id: UUID, body: PositionOwnerChange, current_user: dict = Depends(get_current_user)):
     """HR Lead / Admin hand the position to another HR Recruiter."""
     db = SessionLocal()
@@ -469,7 +470,7 @@ def change_position_owner(position_id: UUID, body: PositionOwnerChange, current_
         db.close()
 
 
-@router.post("/{position_id}/jd-flag/request")
+@router.post("/{position_id}/jd-flag/request", response_model=JDFlagState)
 def request_jd_change(position_id: UUID, body: JDChangeRequest, current_user: dict = Depends(get_current_user)):
     """HR Lead / Admin ask the owner to change the JD; cleared when a new JD version is saved."""
     message = body.message.strip()
@@ -488,7 +489,7 @@ def request_jd_change(position_id: UUID, body: JDChangeRequest, current_user: di
         db.close()
 
 
-@router.post("/{position_id}/jd-flag/acknowledge")
+@router.post("/{position_id}/jd-flag/acknowledge", response_model=JDFlagState)
 def acknowledge_jd_flag(position_id: UUID, current_user: dict = Depends(get_current_user)):
     """The owner has seen the JD HR Lead edited."""
     check_position_access(position_id, current_user)
@@ -504,7 +505,7 @@ def acknowledge_jd_flag(position_id: UUID, current_user: dict = Depends(get_curr
         db.close()
 
 
-@router.delete("/{position_id}/jd-flag")
+@router.delete("/{position_id}/jd-flag", response_model=JDFlagState)
 def remove_jd_flag(position_id: UUID, current_user: dict = Depends(get_current_user)):
     """HR Lead / Admin take the JD flag off."""
     db = SessionLocal()

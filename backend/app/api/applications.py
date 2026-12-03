@@ -26,6 +26,7 @@ from app.schemas.applications import (
     ApplicationStatusUpdate,
 )
 from app.schemas.common import OperationResponse
+from app.schemas.responses import ApplicationStatusEvent, CVAccess, OverrideCheck
 from app.db.supabase import get_supabase_client
 from app.db.database import SessionLocal
 from app.services.applications import repository as repo
@@ -299,7 +300,7 @@ def get_application(application_id: UUID, current_user: dict = Depends(get_curre
         db.close()
 
 
-@router.get("/{application_id}/status-events")
+@router.get("/{application_id}/status-events", response_model=List[ApplicationStatusEvent])
 def list_application_status_events(application_id: UUID, current_user: dict = Depends(get_current_user)):
     """Recruiter-only decision history, including reasons and notes."""
     db = SessionLocal()
@@ -314,7 +315,7 @@ def list_application_status_events(application_id: UUID, current_user: dict = De
         db.close()
 
 
-@router.get("/{application_id}/override-check")
+@router.get("/{application_id}/override-check", response_model=OverrideCheck)
 def check_status_override(application_id: UUID, new_status: ApplicationStatus,
                           current_user: dict = Depends(get_current_user)):
     """F2.03: tell the UI whether a status change would contradict the AI, so
@@ -404,7 +405,7 @@ def _authorized_cv_document(application_id: UUID, user_id: str) -> dict:
         db.close()
 
 
-@router.get("/{application_id}/cv-download-url")
+@router.get("/{application_id}/cv-download-url", response_model=CVAccess, response_model_exclude_unset=True)
 def get_cv_signed_url(application_id: UUID, current_user: dict = Depends(get_current_user)):
     """Give authorized users a short-lived URL or a local authenticated file path."""
     doc = _authorized_cv_document(application_id, current_user["user_id"])
