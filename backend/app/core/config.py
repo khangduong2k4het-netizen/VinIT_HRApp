@@ -222,6 +222,15 @@ class Settings(BaseSettings):
     # email channel is configured. Refused outside development/testing.
     PASSWORD_RESET_DEV_ECHO: bool = False
 
+    # Candidate accounts on the public careers page (/apply). Off by default. Sign-in is "Continue with Google":
+    # Google confirms the email address, so no verification mail is sent. Needs a Google OAuth client (web
+    # application) whose redirect URI is CANDIDATE_GOOGLE_REDIRECT_URI. Separate from the Gmail mailbox client.
+    CANDIDATE_ACCOUNTS_ENABLED: bool = False
+    CANDIDATE_GOOGLE_CLIENT_ID: Optional[str] = None
+    CANDIDATE_GOOGLE_CLIENT_SECRET: Optional[str] = None
+    CANDIDATE_GOOGLE_REDIRECT_URI: str = ""  # empty = APP_PUBLIC_URL + /v1/public/candidate/google/callback (through the web proxy)
+    CANDIDATE_SESSION_HOURS: int = 24 * 7
+
     # Outbound email (retention reminders and purge OTP). Disabled when empty.
     SMTP_HOST: Optional[str] = None
     SMTP_PORT: int = 587

@@ -5,8 +5,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   Alert, Box, Button, Card, CardContent, Checkbox, Chip, CircularProgress, Container, Divider,
-  FormControlLabel, Grid, IconButton, InputAdornment, Stack, TextField, Typography, useMediaQuery, useTheme,
+  FormControlLabel, Grid, IconButton, InputAdornment, Stack, Table, TableBody, TableCell, TableHead, TableRow, TableSortLabel,
+  TextField, ToggleButton, ToggleButtonGroup, Typography, useMediaQuery, useTheme,
 } from '@mui/material';
+import ViewModuleOutlinedIcon from '@mui/icons-material/ViewModuleOutlined';
+import TableRowsOutlinedIcon from '@mui/icons-material/TableRowsOutlined';
 import SearchIcon from '@mui/icons-material/Search';
 import CloudUploadOutlinedIcon from '@mui/icons-material/CloudUploadOutlined';
 import InsertDriveFileOutlinedIcon from '@mui/icons-material/InsertDriveFileOutlined';
@@ -17,12 +20,18 @@ import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import LocationOnOutlinedIcon from '@mui/icons-material/LocationOnOutlined';
 import BusinessOutlinedIcon from '@mui/icons-material/BusinessOutlined';
 import WorkOutlineIcon from '@mui/icons-material/WorkOutline';
+import LinkIcon from '@mui/icons-material/Link';
 import { useI18n } from '@/i18n/I18nProvider';
 import LanguageSwitcher from '@/i18n/LanguageSwitcher';
 import CollapsibleText from '@/components/public/CollapsibleText';
+import JdText from '@/components/public/JdText';
 import {
-  buildWithdrawalReceiptText, fetchPublicPositionDetail, fetchPublicPositions, filterPublicPositions,
-  submitApplication, validateCv, type ApplyFailure, type PublicPosition, type PublicPositionDetail,
+  ApplyFaq, ApplyFooter, CommitmentBadges, HAS_HR_CONTACT, HiringProcess, JobSnapshot, NextStepsTimeline, WhyVinUni,
+} from '@/components/public/ApplySections';
+import { accountsEnabled, fetchMe, type CandidateProfile } from '@/lib/candidateAccount';
+import {
+  buildWithdrawalReceiptText, facetCounts, fetchPublicPositionDetail, fetchPublicPositions, filterPublicPositions,
+  formatPostedDate, positionShareUrl, submitApplication, validateCv, type ApplyFailure, type PublicPosition, type PublicPositionDetail,
 } from '@/lib/publicApply';
 
 function formatBytes(bytes: number): string {
@@ -33,6 +42,19 @@ function formatBytes(bytes: number): string {
 
 // Wording version is CONSENT_NOTICE_VERSION in lib/publicApply.ts. When it
 // changes, update that constant and backend PUBLIC_INTAKE_NOTICE_VERSION together.
+type SortKey = 'code' | 'title' | 'unit' | 'location' | 'level' | 'work_mode' | 'employment_type' | 'headcount' | 'opened_at';
+const tableColumns = (t: (k: string) => string): { key: SortKey; label: string }[] => [
+  { key: 'code', label: t('Mã') },
+  { key: 'title', label: t('Vị trí') },
+  { key: 'unit', label: t('Đơn vị') },
+  { key: 'location', label: t('Địa điểm') },
+  { key: 'level', label: t('Cấp bậc') },
+  { key: 'work_mode', label: t('Hình thức') },
+  { key: 'employment_type', label: t('Loại hợp đồng') },
+  { key: 'headcount', label: t('Số lượng') },
+  { key: 'opened_at', label: t('Ngày đăng') },
+];
+
 export default function ApplyPage() {
   const { t } = useI18n();
   // Below the two-column layout the form sits under the whole job description, so the text is clamped there.
@@ -41,6 +63,10 @@ export default function ApplyPage() {
   const [loadError, setLoadError] = useState(false);
   const [search, setSearch] = useState('');
   const [unitFilter, setUnitFilter] = useState('');
+  const [levelFilter, setLevelFilter] = useState('');
+  const [modeFilter, setModeFilter] = useState('');
+  const [typeFilter, setTypeFilter] = useState('');
+  const [linkCopied, setLinkCopied] = useState(false);
   const [selected, setSelected] = useState<PublicPosition | null>(null);
   const [detail, setDetail] = useState<PublicPositionDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -54,20 +80,52 @@ export default function ApplyPage() {
   const [done, setDone] = useState(false);
   const [withdrawalToken, setWithdrawalToken] = useState<string | null>(null);
   const [copiedToken, setCopiedToken] = useState(false);
+  const [accountsOn, setAccountsOn] = useState(false);
+  const [candidate, setCandidate] = useState<CandidateProfile | null>(null);
+  useEffect(() => {
+    accountsEnabled().then(async on => { setAccountsOn(on); if (on) setCandidate(await fetchMe()); });
+  }, []);
 
   const load = useCallback(async () => {
     setLoadError(false);
     try {
       const list = await fetchPublicPositions();
       setPositions(list);
-      const code = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('code') : null;
-      if (code) {
-        const match = list.find(p => p.code.toLowerCase() === code.trim().toLowerCase());
-        if (match) setSelected(match);
-      }
     } catch { setPositions([]); setLoadError(true); }
   }, []);
   useEffect(() => { load(); }, [load]);
+
+  // The open job lives in the URL (?code=), so F5, the back button and copied links all land on the same job.
+  useEffect(() => {
+    if (!positions) return;
+    const sync = () => {
+      const code = new URLSearchParams(window.location.search).get('code');
+      const match = code ? positions.find(p => p.code.toLowerCase() === code.trim().toLowerCase()) : undefined;
+      setSelected(match || null);
+      if (!match) setDone(false);
+    };
+    sync();
+    window.addEventListener('popstate', sync);
+    return () => window.removeEventListener('popstate', sync);
+  }, [positions]);
+
+  const openPosition = (position: PublicPosition | null) => {
+    setFailure(null);
+    setFieldError(null);
+    setSelected(position);
+    const url = position ? `/apply?code=${encodeURIComponent(position.code)}` : (view === 'table' ? '/apply?view=table' : '/apply');
+    try { window.history.pushState(null, '', url); } catch { /* history unavailable: state still works */ }
+    window.scrollTo({ top: 0 });
+  };
+
+  const copyLink = async () => {
+    if (!selected) return;
+    try {
+      await navigator.clipboard.writeText(positionShareUrl(window.location.origin, selected.code));
+      setLinkCopied(true);
+      window.setTimeout(() => setLinkCopied(false), 2000);
+    } catch { setLinkCopied(false); }
+  };
 
   useEffect(() => {
     if (!selected) { setDetail(null); return; }
@@ -80,13 +138,69 @@ export default function ApplyPage() {
     return () => { active = false; };
   }, [selected]);
 
-  const units = useMemo(
-    () => Array.from(new Set((positions || []).map(p => p.unit).filter((u): u is string => Boolean(u)))).sort(),
+  const unitFacets = useMemo(() => facetCounts(positions || [], 'unit'), [positions]);
+  const locationCount = useMemo(
+    () => new Set((positions || []).map(p => (p.location || '').trim()).filter(Boolean)).size,
     [positions],
   );
+  const levelFacets = useMemo(() => facetCounts(positions || [], 'level'), [positions]);
+  const modeFacets = useMemo(() => facetCounts(positions || [], 'work_mode'), [positions]);
+  const typeFacets = useMemo(() => facetCounts(positions || [], 'employment_type'), [positions]);
   const visiblePositions = useMemo(
-    () => filterPublicPositions(positions || [], { query: search, unit: unitFilter }),
-    [positions, search, unitFilter],
+    () => filterPublicPositions(positions || [], { query: search, unit: unitFilter, level: levelFilter, workMode: modeFilter, employmentType: typeFilter }),
+    [positions, search, unitFilter, levelFilter, modeFilter, typeFilter],
+  );
+  const filtersActive = Boolean(search.trim() || unitFilter || levelFilter || modeFilter || typeFilter);
+  const clearFilters = () => { setSearch(''); setUnitFilter(''); setLevelFilter(''); setModeFilter(''); setTypeFilter(''); };
+
+  // List view (cards or table) and table sorting; only UI preferences, nothing personal.
+  const [view, setView] = useState<'cards' | 'table'>('cards');
+  const [sort, setSort] = useState<{ key: SortKey | ''; dir: 'asc' | 'desc' }>({ key: '', dir: 'asc' });
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('view') === 'table') setView('table');
+  }, []);
+  const changeView = (next: 'cards' | 'table') => {
+    setView(next);
+    if (!selected) {
+      try { window.history.replaceState(null, '', next === 'table' ? '/apply?view=table' : '/apply'); } catch { /* optional */ }
+    }
+  };
+  const toggleSort = (key: SortKey) => setSort(cur => (
+    cur.key !== key ? { key, dir: 'asc' } : cur.dir === 'asc' ? { key, dir: 'desc' } : { key: '', dir: 'asc' }
+  ));
+  const sortedPositions = useMemo(() => {
+    if (!sort.key) return visiblePositions;
+    const key = sort.key;
+    const factor = sort.dir === 'asc' ? 1 : -1;
+    const value = (p: PublicPosition) => (key === 'headcount' ? (p.headcount || 0) : String(p[key] || ''));
+    return [...visiblePositions].sort((a, b) => {
+      const x = value(a), y = value(b);
+      const cmp = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true });
+      return cmp * factor;
+    });
+  }, [visiblePositions, sort]);
+
+  // Header navigation: scroll to a block of the listing page (going back to the list first when a role is open).
+  const goToSection = (id: string) => {
+    const scroll = () => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (selected || done) {
+      setDone(false);
+      openPosition(null);
+      window.setTimeout(scroll, 150);
+    } else {
+      scroll();
+    }
+  };
+  const navItems = [
+    { id: 'vi-tri', label: t('Vị trí đang tuyển') },
+    { id: 'tai-sao', label: t('Tại sao làm việc tại VinUni') },
+    { id: 'quy-trinh', label: t('Quy trình tuyển dụng') },
+    { id: 'cau-hoi', label: t('Câu hỏi thường gặp') },
+    ...(HAS_HR_CONTACT ? [{ id: 'lien-he', label: t('Liên hệ') }] : []),
+  ];
+  const sameUnit = useMemo(
+    () => (selected?.unit ? (positions || []).filter(p => p.unit === selected.unit && p.code !== selected.code).slice(0, 3) : []),
+    [positions, selected],
   );
 
   const handleFilePick = (picked: File | null) => {
@@ -127,7 +241,7 @@ export default function ApplyPage() {
 
   const resetForAnother = () => {
     setDone(false);
-    setSelected(null);
+    openPosition(null);
     setDetail(null);
     setFile(null);
     setConsentProcessing(false);
@@ -178,16 +292,37 @@ export default function ApplyPage() {
         }}
       >
         <Container maxWidth="lg" sx={{ height: 60, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2 }}>
-          <Stack direction="row" spacing={1.5} alignItems="center">
+          <Stack
+            direction="row"
+            spacing={1.5}
+            alignItems="center"
+            role="button"
+            tabIndex={0}
+            onClick={() => { setDone(false); openPosition(null); }}
+            onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setDone(false); openPosition(null); } }}
+            sx={{ flexShrink: 0, cursor: 'pointer' }}
+          >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/vinuni-logo.png" alt="VinUniversity" height={30} style={{ display: 'block' }} />
-            <Divider orientation="vertical" flexItem sx={{ my: 1.5, display: { xs: 'none', sm: 'block' } }} />
-            <Typography component="span" sx={{ fontWeight: 700, fontSize: 14, color: '#0A2B57', display: { xs: 'none', sm: 'inline' } }}>
+            <Divider orientation="vertical" flexItem sx={{ my: 1.5, display: { xs: 'none', sm: 'block', md: 'none' } }} />
+            <Typography component="span" sx={{ fontWeight: 700, fontSize: 14, color: '#0A2B57', whiteSpace: 'nowrap', display: { xs: 'none', sm: 'inline', md: 'none' } }}>
               {t('Cơ hội nghề nghiệp tại VinUni')}
             </Typography>
           </Stack>
+          <Stack component="nav" aria-label={t('Điều hướng trang')} direction="row" spacing={0.25} sx={{ display: { xs: 'none', md: 'flex' }, flexGrow: 1, justifyContent: 'center' }}>
+            {navItems.map(n => (
+              <Button key={n.id} size="small" color="inherit" onClick={() => goToSection(n.id)} sx={{ color: '#334155', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                {n.label}
+              </Button>
+            ))}
+          </Stack>
           <Stack direction="row" spacing={1.5} alignItems="center">
-            <Button component={Link} href="/apply/withdraw" size="small" color="inherit" sx={{ color: '#475569', display: { xs: 'none', sm: 'inline-flex' } }}>
+            {accountsOn && (
+              <Button component={Link} href="/apply/account" size="small" variant="outlined" sx={{ whiteSpace: 'nowrap' }}>
+                {candidate ? candidate.display_name : t('Đăng nhập bằng Google')}
+              </Button>
+            )}
+            <Button component={Link} href="/apply/withdraw" size="small" color="inherit" sx={{ color: '#475569', display: { xs: 'none', xl: 'inline-flex' }, whiteSpace: 'nowrap' }}>
               {t('Rút lại đồng ý Talent Pool')}
             </Button>
             <LanguageSwitcher />
@@ -195,31 +330,119 @@ export default function ApplyPage() {
         </Container>
       </Box>
 
-      {/* Editorial hero banner (shown on position listing) */}
+      {/* Hero with integrated search and live stats (position listing only) */}
       {!selected && !done && (
         <Box
           sx={{
             background: 'linear-gradient(135deg, #0A2B57 0%, #134D8B 100%)',
             color: '#FFFFFF',
             borderBottom: '3px solid #C72127',
-            py: { xs: 4, md: 5.5 },
+            py: { xs: 4, md: 6 },
           }}
         >
           <Container maxWidth="lg">
-            <Typography variant="overline" sx={{ color: 'rgba(255,255,255,0.75)', letterSpacing: '0.1em' }}>
-              VinUniversity Careers
-            </Typography>
-            <Typography component="h1" sx={{ fontSize: { xs: 26, md: 34 }, fontWeight: 700, letterSpacing: '-0.02em', mt: 0.75 }}>
-              {t('Vị trí đang tuyển')}
-            </Typography>
-            <Typography sx={{ color: 'rgba(255,255,255,0.82)', mt: 1, maxWidth: 640, fontSize: 15 }}>
-              {t('Khám phá các cơ hội nghề nghiệp đang mở tại VinUniversity và nộp hồ sơ trực tuyến nhanh chóng.')}
-            </Typography>
+            <Grid container spacing={{ xs: 3, md: 5 }} alignItems="stretch">
+              <Grid item xs={12} md={7} sx={{ display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+                <Typography variant="overline" sx={{ color: 'rgba(255,255,255,0.75)', letterSpacing: '0.1em' }}>
+                  VinUniversity Careers
+                </Typography>
+                <Typography component="h1" sx={{ fontSize: { xs: 28, md: 40 }, fontWeight: 700, letterSpacing: '-0.02em', lineHeight: 1.15, mt: 0.75 }}>
+                  {t('Cùng xây dựng VinUniversity')}
+                </Typography>
+                <Typography sx={{ color: 'rgba(255,255,255,0.85)', mt: 1.5, fontSize: { xs: 15, md: 16.5 } }}>
+                  {t('Khám phá các vị trí đang mở tại các phòng ban và đơn vị của VinUniversity, rồi nộp hồ sơ trực tuyến trong vài phút.')}
+                </Typography>
+                <TextField
+                  fullWidth
+                  size="medium"
+                  placeholder={t('Tìm theo tên vị trí, mã tuyển dụng, đơn vị hoặc địa điểm...')}
+                  value={search}
+                  onChange={e => setSearch(e.target.value)}
+                  inputProps={{ 'aria-label': t('Tìm vị trí') }}
+                  sx={{ mt: 3, bgcolor: '#fff', borderRadius: '10px', '& fieldset': { border: 'none' } }}
+                  InputProps={{
+                    startAdornment: (
+                      <InputAdornment position="start">
+                        <SearchIcon sx={{ color: '#64748B' }} />
+                      </InputAdornment>
+                    ),
+                  }}
+                />
+                {unitFacets.length > 1 && (
+                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mt: 2 }}>
+                    <Typography sx={{ color: 'rgba(255,255,255,0.75)', fontSize: 13, fontWeight: 600 }}>{t('Duyệt theo đơn vị:')}</Typography>
+                    {unitFacets.slice(0, 5).map(f => (
+                      <Chip
+                        key={f.value}
+                        size="small"
+                        clickable
+                        label={`${f.value} (${f.count})`}
+                        onClick={() => setUnitFilter(unitFilter === f.value ? '' : f.value)}
+                        sx={{
+                          color: '#fff', fontWeight: 600, border: '1px solid rgba(255,255,255,0.35)',
+                          bgcolor: unitFilter === f.value ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.08)',
+                          '&:hover': { bgcolor: 'rgba(255,255,255,0.2)' },
+                        }}
+                      />
+                    ))}
+                  </Stack>
+                )}
+                {positions && positions.length > 0 && (
+                  <Stack direction="row" spacing={{ xs: 3, md: 4.5 }} sx={{ mt: 3.5 }} data-testid="hero-stats">
+                    {[
+                      [positions.length, t('vị trí đang mở')],
+                      [unitFacets.length, t('đơn vị')],
+                      ...(locationCount > 0 ? [[locationCount, t('địa điểm')]] : []),
+                    ].map(([n, label]) => (
+                      <Box key={String(label)}>
+                        <Typography sx={{ fontSize: { xs: 26, md: 32 }, fontWeight: 700, lineHeight: 1 }}>{n}</Typography>
+                        <Typography sx={{ color: 'rgba(255,255,255,0.78)', fontSize: 13, mt: 0.5 }}>{label}</Typography>
+                      </Box>
+                    ))}
+                  </Stack>
+                )}
+              </Grid>
+              <Grid item xs={12} md={5}>
+                <Box sx={{ height: '100%', bgcolor: 'rgba(255,255,255,0.1)', border: '1px solid rgba(255,255,255,0.22)', borderRadius: '14px', p: { xs: 2.5, md: 3 }, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+                  <Typography component="h2" sx={{ fontSize: 17, fontWeight: 700, mb: 2 }}>{t('Ứng tuyển trong 3 bước')}</Typography>
+                  <Stack spacing={2}>
+                    {[
+                      [t('Chọn vị trí'), t('Xem mô tả công việc và yêu cầu của đơn vị tuyển dụng.')],
+                      [t('Tải CV lên'), t('PDF, DOCX, JPG hoặc PNG, tối đa 10 MB.')],
+                      [t('Theo dõi hồ sơ'), t('Bộ phận Nhân sự xem xét hồ sơ. Đăng nhập bằng Google (không bắt buộc) để xem hồ sơ đã gửi tới HR chưa.')],
+                    ].map(([title, body], i) => (
+                      <Stack key={title} direction="row" spacing={1.75} alignItems="flex-start">
+                        <Box sx={{ width: 28, height: 28, borderRadius: '50%', bgcolor: '#C72127', color: '#fff', fontSize: 13, fontWeight: 700, display: 'grid', placeItems: 'center', flexShrink: 0 }}>{i + 1}</Box>
+                        <Box>
+                          <Typography sx={{ fontWeight: 600, fontSize: 14.5 }}>{title}</Typography>
+                          <Typography sx={{ color: 'rgba(255,255,255,0.8)', fontSize: 13.5 }}>{body}</Typography>
+                        </Box>
+                      </Stack>
+                    ))}
+                  </Stack>
+                  <Divider sx={{ my: 2.25, borderColor: 'rgba(255,255,255,0.2)' }} />
+                  <Typography sx={{ color: 'rgba(255,255,255,0.85)', fontSize: 13 }}>
+                    {t('Nộp ẩn danh vẫn được. Đăng nhập bằng Google để theo dõi hồ sơ đã gửi tới HR chưa.')}
+                  </Typography>
+                  {accountsOn && (
+                    <Button
+                      component={Link}
+                      href="/apply/account"
+                      size="small"
+                      variant="contained"
+                      sx={{ mt: 1.5, alignSelf: 'flex-start', bgcolor: '#fff', color: '#0A2B57', fontWeight: 700, '&:hover': { bgcolor: '#E8EEF7' } }}
+                    >
+                      {candidate ? t('Xem hồ sơ đã nộp') : t('Đăng nhập để theo dõi hồ sơ')}
+                    </Button>
+                  )}
+                </Box>
+              </Grid>
+            </Grid>
           </Container>
         </Box>
       )}
 
-      <Container maxWidth="lg" sx={{ py: { xs: 3, md: 4.5 }, flexGrow: 1 }}>
+      <Container id="vi-tri" maxWidth="lg" sx={{ py: { xs: 3, md: 4.5 }, flexGrow: 1, scrollMarginTop: 76 }}>
         {done ? (
           <Card sx={{ maxWidth: 680, mx: 'auto', overflow: 'hidden' }}>
             <Box sx={{ height: 4, bgcolor: '#067647' }} />
@@ -270,6 +493,28 @@ export default function ApplyPage() {
                     </Stack>
                   </Box>
                 )}
+                <NextStepsTimeline />
+                {sameUnit.length > 0 && (
+                  <Box>
+                    <Typography variant="body2" sx={{ fontWeight: 700, color: '#0F172A', mb: 1 }}>
+                      {t('Các vị trí khác tại')} {selected?.unit}
+                    </Typography>
+                    <Stack spacing={1}>
+                      {sameUnit.map(p => (
+                        <Button
+                          key={p.code}
+                          variant="outlined"
+                          color="inherit"
+                          sx={{ justifyContent: 'space-between', textAlign: 'left' }}
+                          endIcon={<ArrowForwardIcon fontSize="small" />}
+                          onClick={() => { setDone(false); setWithdrawalToken(null); setFile(null); setConsentProcessing(false); openPosition(p); }}
+                        >
+                          {p.title}
+                        </Button>
+                      ))}
+                    </Stack>
+                  </Box>
+                )}
                 <Box>
                   <Button variant="outlined" onClick={resetForAnother}>{t('Ứng tuyển vị trí khác')}</Button>
                 </Box>
@@ -281,7 +526,7 @@ export default function ApplyPage() {
             <Button
               size="small"
               startIcon={<ArrowBackIcon fontSize="small" />}
-              onClick={() => { setSelected(null); setFailure(null); setFieldError(null); }}
+              onClick={() => openPosition(null)}
               sx={{ mb: 2, color: '#475569' }}
             >
               {t('Quay lại danh sách vị trí')}
@@ -295,24 +540,14 @@ export default function ApplyPage() {
                     <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 1.5 }}>
                       <Chip size="small" label={selected.code} className="mono-code" sx={{ bgcolor: '#EEF4FC', color: '#0A2B57', border: '1px solid #C7DDF7' }} />
                       {selected.employment_type && <Chip size="small" label={selected.employment_type} variant="outlined" />}
-                      {detail?.level && <Chip size="small" label={detail.level} variant="outlined" />}
-                      {detail?.work_mode && <Chip size="small" label={detail.work_mode} variant="outlined" />}
                     </Stack>
-                    <Typography component="h1" variant="h1" sx={{ color: '#0F172A' }}>{selected.title}</Typography>
-                    <Stack direction="row" spacing={2} flexWrap="wrap" useFlexGap sx={{ mt: 1, color: '#475569' }}>
-                      {selected.unit && (
-                        <Stack direction="row" spacing={0.5} alignItems="center">
-                          <BusinessOutlinedIcon sx={{ fontSize: 16, color: '#64748B' }} />
-                          <Typography variant="body2">{selected.unit}</Typography>
-                        </Stack>
-                      )}
-                      {selected.location && (
-                        <Stack direction="row" spacing={0.5} alignItems="center">
-                          <LocationOnOutlinedIcon sx={{ fontSize: 16, color: '#64748B' }} />
-                          <Typography variant="body2">{selected.location}</Typography>
-                        </Stack>
-                      )}
+                    <Stack direction="row" spacing={1} alignItems="flex-start" justifyContent="space-between">
+                      <Typography component="h1" variant="h1" sx={{ color: '#0F172A' }}>{selected.title}</Typography>
+                      <Button size="small" variant="outlined" color="inherit" startIcon={<LinkIcon fontSize="small" />} onClick={copyLink} sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
+                        {linkCopied ? t('Đã sao chép liên kết') : t('Sao chép liên kết')}
+                      </Button>
                     </Stack>
+                    <JobSnapshot position={{ ...selected, ...(detail || {}) }} />
 
                     {narrow && (
                       <Button
@@ -333,9 +568,7 @@ export default function ApplyPage() {
                       <Box sx={{ mb: 3 }}>
                         <Typography variant="h3" sx={{ color: '#0A2B57', mb: 1 }}>{t('Thông tin tuyển dụng')}</Typography>
                         <CollapsibleText enabled={narrow}>
-                          <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap', color: '#1E293B', lineHeight: 1.7 }}>
-                            {detail.posting_content}
-                          </Typography>
+                          <JdText text={detail.posting_content} />
                         </CollapsibleText>
                       </Box>
                     )}
@@ -345,9 +578,7 @@ export default function ApplyPage() {
                         {detail?.posting_content && <Divider sx={{ my: 2.5 }} />}
                         <Typography variant="h3" sx={{ color: '#0A2B57', mb: 1 }}>{t('Mô tả công việc')}</Typography>
                         <CollapsibleText enabled={narrow}>
-                          <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', color: '#334155', lineHeight: 1.75 }}>
-                            {detail.jd}
-                          </Typography>
+                          <JdText text={detail.jd} body2 />
                         </CollapsibleText>
                       </Box>
                     )}
@@ -360,9 +591,26 @@ export default function ApplyPage() {
                   <Box sx={{ height: 3.5, bgcolor: '#C72127' }} />
                   <CardContent sx={{ p: { xs: 2.5, md: 3 } }}>
                     <Typography variant="h3" sx={{ color: '#0F172A', mb: 0.5 }}>{t('Nộp hồ sơ ứng tuyển')}</Typography>
-                    <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 2 }}>
+                    <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.5 }}>
                       {t('PDF, DOCX, JPG hoặc PNG, tối đa 10 MB.')}
                     </Typography>
+                    <CommitmentBadges />
+
+                    {accountsOn && (candidate?.profile_complete ? (
+                      <Alert severity="success" sx={{ mb: 2 }}>
+                        {t('Bạn đang nộp hồ sơ với tài khoản')} <strong>{candidate.display_name}</strong> ({candidate.email}, {candidate.phone})
+                      </Alert>
+                    ) : candidate ? (
+                      <Alert severity="info" sx={{ mb: 2 }}>
+                        <Link href="/apply/account" style={{ color: '#0A2B57', fontWeight: 600 }}>{t('Hoàn tất thông tin tài khoản')}</Link>{' '}
+                        {t('để hồ sơ được gắn với tài khoản của bạn.')}
+                      </Alert>
+                    ) : (
+                      <Alert severity="info" sx={{ mb: 2 }}>
+                        <Link href="/apply/account" style={{ color: '#0A2B57', fontWeight: 600 }}>{t('Đăng nhập bằng Google')}</Link>{' '}
+                        {t('để lưu họ tên, email, số điện thoại và theo dõi hồ sơ đã nộp. Bạn cũng có thể nộp không cần tài khoản.')}
+                      </Alert>
+                    ))}
 
                     <Stack spacing={2}>
                       {/* Drag-and-drop CV upload zone */}
@@ -482,46 +730,64 @@ export default function ApplyPage() {
           </Box>
         ) : (
           <Stack spacing={2.5}>
-            {/* Search & unit filters */}
+            {/* Multi-dimension filters */}
             {positions && positions.length > 0 && (
               <Card>
                 <CardContent sx={{ py: 2 }}>
                   <Stack spacing={1.5}>
-                    <TextField
-                      fullWidth
-                      size="small"
-                      placeholder={t('Tìm theo tên vị trí, mã tuyển dụng, đơn vị hoặc địa điểm...')}
-                      value={search}
-                      onChange={e => setSearch(e.target.value)}
-                      InputProps={{
-                        startAdornment: (
-                          <InputAdornment position="start">
-                            <SearchIcon fontSize="small" sx={{ color: '#64748B' }} />
-                          </InputAdornment>
-                        ),
-                      }}
-                    />
-                    {units.length > 1 && (
-                      <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-                        <Chip
-                          size="small"
-                          label={t('Tất cả')}
-                          color={unitFilter === '' ? 'primary' : 'default'}
-                          variant={unitFilter === '' ? 'filled' : 'outlined'}
-                          onClick={() => setUnitFilter('')}
-                        />
-                        {units.map(unit => (
+                    {([
+                      [t('Đơn vị'), unitFacets, unitFilter, setUnitFilter],
+                      [t('Cấp bậc'), levelFacets, levelFilter, setLevelFilter],
+                      [t('Hình thức làm việc'), modeFacets, modeFilter, setModeFilter],
+                      [t('Loại hợp đồng'), typeFacets, typeFilter, setTypeFilter],
+                    ] as [string, { value: string; count: number }[], string, (v: string) => void][])
+                      .filter(([, facets]) => facets.length > 0)
+                      .map(([label, facets, current, setCurrent]) => (
+                        <Stack key={label} direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                          <Typography variant="caption" sx={{ fontWeight: 700, color: '#475569', minWidth: 120 }}>{label}</Typography>
                           <Chip
-                            key={unit}
                             size="small"
-                            label={unit}
-                            color={unitFilter === unit ? 'primary' : 'default'}
-                            variant={unitFilter === unit ? 'filled' : 'outlined'}
-                            onClick={() => setUnitFilter(unit)}
+                            label={t('Tất cả')}
+                            color={current === '' ? 'primary' : 'default'}
+                            variant={current === '' ? 'filled' : 'outlined'}
+                            onClick={() => setCurrent('')}
                           />
-                        ))}
+                          {facets.map(f => (
+                            <Chip
+                              key={f.value}
+                              size="small"
+                              label={`${f.value} (${f.count})`}
+                              color={current === f.value ? 'primary' : 'default'}
+                              variant={current === f.value ? 'filled' : 'outlined'}
+                              onClick={() => setCurrent(current === f.value ? '' : f.value)}
+                            />
+                          ))}
+                        </Stack>
+                      ))}
+                    <Stack direction="row" spacing={1.5} alignItems="center" justifyContent="space-between">
+                      <Typography variant="body2" color="text.secondary" role="status" data-testid="result-count">
+                        {t('Hiển thị')} <strong>{visiblePositions.length}</strong> / {positions.length} {t('vị trí')}
+                      </Typography>
+                      <Stack direction="row" spacing={1.5} alignItems="center">
+                        {filtersActive && (
+                          <Button size="small" onClick={clearFilters}>{t('Xóa bộ lọc')}</Button>
+                        )}
+                        <ToggleButtonGroup
+                          size="small"
+                          exclusive
+                          value={view}
+                          onChange={(_, next) => { if (next) changeView(next); }}
+                          aria-label={t('Cách hiển thị')}
+                        >
+                          <ToggleButton value="cards" aria-label={t('Thẻ')} sx={{ gap: 0.5, textTransform: 'none', px: 1.25 }}>
+                            <ViewModuleOutlinedIcon fontSize="small" />{t('Thẻ')}
+                          </ToggleButton>
+                          <ToggleButton value="table" aria-label={t('Bảng')} sx={{ gap: 0.5, textTransform: 'none', px: 1.25 }}>
+                            <TableRowsOutlinedIcon fontSize="small" />{t('Bảng')}
+                          </ToggleButton>
+                        </ToggleButtonGroup>
                       </Stack>
-                    )}
+                    </Stack>
                   </Stack>
                 </CardContent>
               </Card>
@@ -544,14 +810,20 @@ export default function ApplyPage() {
               <Alert severity="info">{t('Không tìm thấy vị trí phù hợp với bộ lọc hiện tại.')}</Alert>
             )}
 
-            <Grid container spacing={2}>
-              {visiblePositions.map(position => (
-                <Grid item xs={12} md={6} key={position.code}>
+            {view === 'cards' && (
+            <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 440px), 1fr))', gap: 2 }}>
+              {sortedPositions.map(position => (
                   <Card
+                    key={position.code}
+                    role="link"
+                    tabIndex={0}
+                    onClick={() => openPosition(position)}
+                    onKeyDown={e => { if (e.key === 'Enter') openPosition(position); }}
                     sx={{
                       height: '100%',
                       display: 'flex',
                       flexDirection: 'column',
+                      cursor: 'pointer',
                       '&:hover': {
                         borderColor: '#0A2B57',
                         boxShadow: '0 8px 22px rgba(10, 43, 87, 0.08)',
@@ -567,11 +839,8 @@ export default function ApplyPage() {
                             className="mono-code"
                             sx={{ bgcolor: '#EEF4FC', color: '#0A2B57', border: '1px solid #C7DDF7', fontSize: 11 }}
                           />
-                          {position.employment_type && (
-                            <Stack direction="row" spacing={0.5} alignItems="center" sx={{ color: '#64748B' }}>
-                              <WorkOutlineIcon sx={{ fontSize: 14 }} />
-                              <Typography variant="caption">{position.employment_type}</Typography>
-                            </Stack>
+                          {position.opened_at && (
+                            <Typography variant="caption" color="text.secondary">{formatPostedDate(position.opened_at)}</Typography>
                           )}
                         </Stack>
                         <Typography variant="h3" sx={{ color: '#0F172A', mb: 0.75 }}>{position.title}</Typography>
@@ -589,33 +858,77 @@ export default function ApplyPage() {
                             </Stack>
                           )}
                         </Stack>
+                        <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap sx={{ mt: 1.25 }}>
+                          {[position.level, position.work_mode, position.employment_type].filter(Boolean).map(v => (
+                            <Chip key={v} size="small" variant="outlined" label={v} sx={{ fontSize: 11.5 }} />
+                          ))}
+                          {position.headcount ? <Chip size="small" variant="outlined" icon={<WorkOutlineIcon />} label={`${position.headcount} ${t('chỉ tiêu')}`} sx={{ fontSize: 11.5 }} /> : null}
+                        </Stack>
                       </Box>
                       <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
                         <Button
                           variant="contained"
                           endIcon={<ArrowForwardIcon fontSize="small" />}
-                          onClick={() => setSelected(position)}
+                          onClick={e => { e.stopPropagation(); openPosition(position); }}
                         >
                           {t('Ứng tuyển')}
                         </Button>
                       </Box>
                     </CardContent>
                   </Card>
-                </Grid>
               ))}
-            </Grid>
+            </Box>
+            )}
+
+            {view === 'table' && positions && sortedPositions.length > 0 && (
+              <Box sx={{ overflowX: 'auto', bgcolor: '#fff', border: '1px solid #E5EAF0', borderRadius: '12px' }} data-testid="positions-table">
+                <Table size="small" aria-label={t('Bảng danh sách vị trí')} sx={{ '& .MuiTableCell-root': { px: 0.9, py: 1.25, fontSize: 13 } }}>
+                  <TableHead>
+                    <TableRow>
+                      {tableColumns(t).map(c => (
+                        <TableCell key={c.key} sortDirection={sort.key === c.key ? sort.dir : false} sx={{ fontWeight: 700, whiteSpace: 'nowrap', bgcolor: '#F8FAFC' }}>
+                          <TableSortLabel active={sort.key === c.key} direction={sort.key === c.key ? sort.dir : 'asc'} onClick={() => toggleSort(c.key)}>
+                            {c.label}
+                          </TableSortLabel>
+                        </TableCell>
+                      ))}
+                      <TableCell sx={{ bgcolor: '#F8FAFC' }} />
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {sortedPositions.map(p => (
+                      <TableRow key={p.code} hover onClick={() => openPosition(p)} sx={{ cursor: 'pointer' }}>
+                        <TableCell className="mono-code" sx={{ whiteSpace: 'nowrap', color: '#0A2B57', fontWeight: 600 }}>{p.code}</TableCell>
+                        <TableCell sx={{ minWidth: 140, fontWeight: 600, color: '#0F172A' }}>{p.title}</TableCell>
+                        <TableCell>{p.unit || '-'}</TableCell>
+                        <TableCell>{p.location || '-'}</TableCell>
+                        <TableCell>{p.level || '-'}</TableCell>
+                        <TableCell>{p.work_mode || '-'}</TableCell>
+                        <TableCell>{p.employment_type || '-'}</TableCell>
+                        <TableCell align="right">{p.headcount || '-'}</TableCell>
+                        <TableCell sx={{ whiteSpace: 'nowrap' }}>{p.opened_at ? formatPostedDate(p.opened_at) : '-'}</TableCell>
+                        <TableCell align="right">
+                          <Button size="small" variant="contained" onClick={e => { e.stopPropagation(); openPosition(p); }}>{t('Ứng tuyển')}</Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </Box>
+            )}
           </Stack>
         )}
       </Container>
 
-      <Box component="footer" sx={{ borderTop: '1px solid #E5EAF0', bgcolor: '#FFFFFF', py: 2.5, mt: 'auto' }}>
-        <Container maxWidth="lg" sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
-          <Typography variant="caption" color="text.secondary">© {new Date().getFullYear()} VinUniversity Careers</Typography>
-          <Link href="/apply/withdraw" style={{ fontSize: 12, color: '#0A2B57', fontWeight: 600, textDecoration: 'none' }}>
-            {t('Rút lại đồng ý Talent Pool')}
-          </Link>
-        </Container>
-      </Box>
+      {!selected && !done && (
+        <>
+          <WhyVinUni />
+          <HiringProcess />
+          <ApplyFaq />
+        </>
+      )}
+
+      <ApplyFooter accountsOn={accountsOn} />
     </Box>
   );
 }

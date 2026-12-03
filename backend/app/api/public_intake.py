@@ -61,7 +61,8 @@ def _require_enabled():
 
 
 OPEN_POSITION_SQL = """
-    SELECT p.position_id, p.position_code, p.title, p.org_unit, p.work_location, p.employment_type
+    SELECT p.position_id, p.position_code, p.title, p.org_unit, p.work_location, p.employment_type,
+           p.level, p.work_mode, p.opened_at, p.headcount
     FROM app_private.positions p
     WHERE p.status = 'OPEN' AND p.public_apply_enabled
       AND EXISTS (SELECT 1 FROM app_private.criteria_versions cv
@@ -78,7 +79,9 @@ def list_public_positions():
     try:
         rows = db.execute(text(OPEN_POSITION_SQL + " ORDER BY p.opened_at DESC NULLS LAST LIMIT 200")).fetchall()
         return {"positions": [{"code": r.position_code, "title": r.title, "unit": r.org_unit,
-                               "location": r.work_location, "employment_type": r.employment_type} for r in rows]}
+                               "location": r.work_location, "employment_type": r.employment_type,
+                               "level": r.level, "work_mode": r.work_mode, "opened_at": r.opened_at,
+                               "headcount": r.headcount} for r in rows]}
     finally:
         db.close()
 
@@ -91,7 +94,7 @@ def get_public_position(position_code: str):
     try:
         row = db.execute(text("""
             SELECT q.position_code, q.title, q.org_unit, q.work_location, q.employment_type,
-                   p.level, p.work_mode, p.posting_content, p.opened_at,
+                   p.level, p.work_mode, p.posting_content, p.opened_at, p.headcount,
                    (SELECT content_text FROM app_private.jd_versions j WHERE j.position_id = q.position_id
                     ORDER BY version_number DESC LIMIT 1) AS jd_content,
                    (SELECT language_code FROM app_private.jd_versions j WHERE j.position_id = q.position_id
@@ -105,7 +108,7 @@ def get_public_position(position_code: str):
         return {
             "code": row["position_code"], "title": row["title"], "unit": row["org_unit"],
             "location": row["work_location"], "employment_type": row["employment_type"],
-            "level": row["level"], "work_mode": row["work_mode"], "opened_at": row["opened_at"],
+            "level": row["level"], "work_mode": row["work_mode"], "opened_at": row["opened_at"], "headcount": row["headcount"],
             "posting_content": row["posting_content"], "jd": row["jd_content"], "jd_language": row["jd_language"],
         }
     finally:
@@ -199,7 +202,7 @@ def _commit_application(pos, *, filename: str, content: bytes, mime: str, declar
                         source_code: str = "PORTAL", notice_version: str | None = None,
                         evidence_extra: dict | None = None, audit_action: str = "RECEIVE_PUBLIC_CV",
                         audit_extra: dict | None = None, receipt_extra: bool = False,
-                        open_sql: str = OPEN_POSITION_SQL) -> dict:
+                        open_sql: str = OPEN_POSITION_SQL, candidate: dict | None = None) -> dict:
     """Store the CV and create the application. Blocking: runs in the threadpool, never on the event loop."""
     db = SessionLocal()
     saved_path = None
@@ -222,9 +225,29 @@ def _commit_application(pos, *, filename: str, content: bytes, mime: str, declar
             raise HTTPException(status_code=404, detail="Vị trí không còn nhận hồ sơ.")
         # Checked under the position lock, so two simultaneous identical uploads cannot both pass.
         duplicate = db.execute(text("""
-            SELECT 1 FROM app_private.application_documents d JOIN app_private.applications a USING (application_id)
+            SELECT a.application_id FROM app_private.application_documents d JOIN app_private.applications a USING (application_id)
             WHERE a.position_id = :p AND d.content_sha256 = :sha LIMIT 1"""), {"p": position_id, "sha": sha}).first()
         if duplicate:
+            if candidate:
+                # Only link an unlinked anonymous PORTAL submission (never HR uploads/emails or another email).
+                db.execute(text("""
+                    UPDATE app_private.applications a
+                    SET candidate_account_id = :acc
+                    WHERE a.application_id = :a
+                      AND a.candidate_account_id IS NULL
+                      AND a.source_code = 'PORTAL'
+                      AND NOT EXISTS (
+                          SELECT 1 FROM app_private.application_identities i
+                          WHERE i.application_id = a.application_id
+                            AND i.email IS NOT NULL
+                            AND LOWER(i.email) <> LOWER(:email)
+                      )
+                """), {
+                    "acc": str(candidate["account_id"]),
+                    "a": str(duplicate.application_id),
+                    "email": candidate["email"],
+                })
+                db.commit()
             if receipt_extra:  # a trusted partner site may know the CV was already received
                 return {"status": "duplicate"}
             return _received(consent_talent_pool)  # idempotent: no second application, no signal to the sender
@@ -237,8 +260,10 @@ def _commit_application(pos, *, filename: str, content: bytes, mime: str, declar
                 VALUES (:p, 'CV_PROCESSING', 'PENDING') RETURNING operation_id"""), {"p": position_id}).scalar_one()
             batch_id = db.execute(text("""INSERT INTO app_private.cv_batches(position_id, operation_id, status, total_files, total_size_bytes)
                 VALUES (:p, :o, 'PROCESSING', 1, :s) RETURNING batch_id"""), {"p": position_id, "o": operation_id, "s": size}).scalar_one()
-        app_id = db.execute(text("INSERT INTO app_private.applications(position_id, source_code) VALUES (:p, :src) RETURNING application_id"),
-                            {"p": position_id, "src": source_code}).scalar_one()
+        app_id = db.execute(text("""INSERT INTO app_private.applications(position_id, source_code, candidate_account_id)
+            VALUES (:p, :src, :acc) RETURNING application_id"""),
+                            {"p": position_id, "src": source_code,
+                             "acc": str(candidate["account_id"]) if candidate else None}).scalar_one()
         storage_path = f"{position_id}/{app_id}/{uuid4()}{MIME_EXTENSIONS[mime]}"
         saved_path = storage_path
         _write_cv(storage, storage_path, content, mime)
@@ -252,7 +277,10 @@ def _commit_application(pos, *, filename: str, content: bytes, mime: str, declar
                              # (services/portal_dispatch.py). HR can still use "reprocess" on one CV.
                              "st": "NEEDS_HR_REVIEW" if busy else "RECEIVED",
                              "err": DEFERRED_WHILE_BUSY if busy else None}).scalar_one()
-        db.execute(text("INSERT INTO app_private.application_identities(application_id) VALUES (:a)"), {"a": app_id})
+        db.execute(text("""INSERT INTO app_private.application_identities(application_id, display_name, email, phone)
+            VALUES (:a, :n, :e, :ph)"""),
+                   {"a": app_id, "n": candidate["display_name"] if candidate else None,
+                    "e": candidate["email"] if candidate else None, "ph": candidate["phone"] if candidate else None})
         if not busy:
             db.execute(text("""INSERT INTO app_private.document_processing_runs(document_id, operation_id, extraction_type, status)
                 VALUES (:d, :o, 'INITIAL_EXTRACTION', 'PENDING')"""), {"d": doc_id, "o": operation_id})
@@ -345,10 +373,14 @@ async def apply(position_code: str, request: Request, response: Response, file: 
     consent_talent_pool = True
 
     filename, content, mime, size = await read_checked_upload(file)
+    # A signed-in candidate (verified email) links the application to their account; anonymous stays allowed.
+    from app.api.candidate_accounts import get_candidate_account
+    candidate = await run_in_threadpool(get_candidate_account, request)
 
     return await run_in_threadpool(
         _commit_application, pos, filename=filename, content=content, mime=mime, declared_type=file.content_type,
-        size=size, sha=hashlib.sha256(content).hexdigest(), consent_talent_pool=consent_talent_pool, ip_hash=ip_hash)
+        size=size, sha=hashlib.sha256(content).hexdigest(), consent_talent_pool=consent_talent_pool, ip_hash=ip_hash,
+        candidate=candidate)
 
 
 class WithdrawInput(BaseModel):
