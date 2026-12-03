@@ -583,8 +583,8 @@ def test_withdrawal_still_works_when_the_portal_is_off(client, portal, monkeypat
 
 @integration
 def test_portal_gives_up_with_503_while_hr_holds_the_position(client, portal, monkeypatch):
-    from app.api import public_intake
-    monkeypatch.setattr(public_intake, "LOCK_TIMEOUT", "300ms")
+    from app.services.intake import submission
+    monkeypatch.setattr(submission, "LOCK_TIMEOUT", "300ms")
     conn = engine.connect()
     trans = conn.begin()
     try:
@@ -599,15 +599,15 @@ def test_portal_gives_up_with_503_while_hr_holds_the_position(client, portal, mo
 
 @integration
 def test_position_unpublished_after_lookup_is_refused_under_the_lock(client, portal, monkeypatch):
-    from app.api import public_intake
-    real_admit = public_intake._admit
+    from app.services.intake import submission
+    real_admit = submission.admit
 
     def admit_then_unpublish(code, ip_hash):
         pos = real_admit(code, ip_hash)
         with engine.begin() as conn:
             conn.execute(text("UPDATE app_private.positions SET public_apply_enabled = FALSE WHERE position_id = :p"), {"p": portal["pos"]})
         return pos
-    monkeypatch.setattr(public_intake, "_admit", admit_then_unpublish)
+    monkeypatch.setattr(submission, "admit", admit_then_unpublish)
     assert _apply(client, portal).status_code == 404
     assert _count("SELECT COUNT(*) FROM app_private.applications WHERE source_code = 'PORTAL'") == 0
 

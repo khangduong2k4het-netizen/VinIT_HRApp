@@ -37,7 +37,6 @@ from uuid import uuid4
 from fastapi import HTTPException
 from sqlalchemy import text
 
-from app.api.public_intake import _commit_application, _remove_cv, _write_cv
 from app.core.config import settings
 from app.core.exceptions import FileValidationError
 from app.core.logging import get_logger
@@ -45,6 +44,7 @@ from app.db.database import SessionLocal
 from app.db.supabase import get_supabase_client
 from app.services.intake import gmail_client as gmail
 from app.services.intake.document_processor import MIME_EXTENSIONS, document_processor
+from app.services.intake.submission import commit_application, remove_cv, write_cv
 from app.services.intake.malware_scan import ScanRejected, ScanUnavailable, scan_upload
 from app.services import audit
 
@@ -244,7 +244,7 @@ def read_stored(storage_path: str) -> bytes:
 
 
 def remove_stored(storage_path: str) -> None:
-    _remove_cv(_storage() if settings.STORAGE_BACKEND == "supabase" else None, storage_path)
+    remove_cv(_storage() if settings.STORAGE_BACKEND == "supabase" else None, storage_path)
 
 
 # ---- creating the application ----------------------------------------------------------
@@ -257,7 +257,7 @@ def _is_hra_user(db, address: Optional[str]) -> bool:
 
 def create_application(db, pos, cv: dict, *, message_id: str, method: str, sender: dict) -> Optional[str]:
     """Create the application for one CV. Returns the application id, or None for a duplicate CV."""
-    receipt = _commit_application(
+    receipt = commit_application(
         pos, filename=cv["filename"], content=cv["content"], mime=cv["mime"], declared_type=cv.get("declared"),
         size=len(cv["content"]), sha=hashlib.sha256(cv["content"]).hexdigest(),
         consent_talent_pool=False, ip_hash=f"mail:{message_id}", channel="EMAIL", source_code="EMAIL",
@@ -403,7 +403,7 @@ def _process(db, account: dict, token: str, gmail_id: str, message_id: str) -> s
     storage = _storage()
     for f in accepted:
         path = f"mailbox/{message_id}/{uuid4()}{MIME_EXTENSIONS[f['mime']]}"
-        _write_cv(storage, path, f["content"], f["mime"])
+        write_cv(storage, path, f["content"], f["mime"])
         db.execute(text("""INSERT INTO app_private.mailbox_attachments(message_id, filename, mime_type, size_bytes,
                 content_sha256, storage_path, status) VALUES (:m, :f, :t, :s, :sha, :p, 'STORED')"""),
                    {"m": message_id, "f": f["filename"], "t": f["mime"], "s": f["size"],
