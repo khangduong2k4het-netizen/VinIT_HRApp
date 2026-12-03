@@ -67,8 +67,30 @@ def _is_admin(db, user_id: str) -> bool:
                       {"u": user_id}).first() is not None
 
 
+def _has_global(db, user_id: str) -> bool:
+    """HR Lead and Admin see every message; a recruiter only mail tied to their own positions."""
+    return db.execute(text("""SELECT 1 FROM app_private.user_role_assignments r
+        JOIN app_private.user_profiles p ON p.user_id = r.user_id
+        WHERE r.user_id = :u AND r.revoked_at IS NULL AND r.role_code IN ('ADMIN', 'HR_LEAD') AND p.account_status = 'ACTIVE'
+        LIMIT 1"""), {"u": user_id}).first() is not None
+
+
+_OWN_POSITIONS = """SELECT pa.position_id FROM app_private.position_assignments pa
+    WHERE pa.user_id = :u AND pa.revoked_at IS NULL AND pa.position_role IN ('HR_RECRUITER', 'HR_LEAD')"""
+
+
+def _require_message_access(db, user_id: str, position_id) -> None:
+    """Mail not tied to a position is triaged by HR Lead / Admin only; other mail by the position's HR."""
+    if _has_global(db, user_id):
+        return
+    if position_id and db.execute(text(_OWN_POSITIONS + " AND pa.position_id = :p LIMIT 1"),
+                                  {"u": user_id, "p": str(position_id)}).first():
+        return
+    raise HTTPException(status_code=403, detail="Thư này không thuộc vị trí bạn phụ trách")
+
+
 def _require_hr_db(db, user_id: str) -> None:
-    """Only the HR system roles see the whole triage queue (messages not yet tied to any position)."""
+    """Only the HR system roles open the CV mailbox; what each one sees is scoped per message."""
     ok = db.execute(text("""SELECT 1 FROM app_private.user_role_assignments r
         JOIN app_private.user_profiles p ON p.user_id = r.user_id
         WHERE r.user_id = :u AND r.revoked_at IS NULL AND r.role_code = ANY(:roles) AND p.account_status = 'ACTIVE'
@@ -237,6 +259,7 @@ async def list_messages(status: Literal["NEEDS_TRIAGE", "MATCHED", "IGNORED", "F
         db = SessionLocal()
         try:
             _require_hr_db(db, current_user["user_id"])
+            see_all = _has_global(db, current_user["user_id"])
             rows = db.execute(text("""
                 SELECT m.message_id, m.from_address, m.from_name, m.subject, m.received_at, m.created_at, m.status,
                        m.reason, m.match_method, m.suggestions, m.position_id, p.position_code, p.title AS position_title,
@@ -244,8 +267,9 @@ async def list_messages(status: Literal["NEEDS_TRIAGE", "MATCHED", "IGNORED", "F
                         WHERE a.message_id = m.message_id AND a.application_id IS NOT NULL LIMIT 1) AS application_id
                 FROM app_private.mailbox_messages m
                 LEFT JOIN app_private.positions p ON p.position_id = m.position_id
-                WHERE m.status = :s ORDER BY COALESCE(m.received_at, m.created_at) DESC LIMIT :n
-            """), {"s": status, "n": limit}).mappings().all()
+                WHERE m.status = :s AND (:all OR m.position_id IN (""" + _OWN_POSITIONS + """))
+                ORDER BY COALESCE(m.received_at, m.created_at) DESC LIMIT :n
+            """), {"s": status, "n": limit, "all": see_all, "u": current_user["user_id"]}).mappings().all()
             ids = [r["message_id"] for r in rows]
             files = {}
             if ids:
@@ -255,7 +279,7 @@ async def list_messages(status: Literal["NEEDS_TRIAGE", "MATCHED", "IGNORED", "F
                     files.setdefault(f["message_id"], []).append({
                         "attachment_id": str(f["attachment_id"]), "filename": f["filename"], "mime_type": f["mime_type"],
                         "size_bytes": f["size_bytes"], "status": f["status"], "reject_reason": f["reject_reason"]})
-            return {"items": [{
+            return {"scope": "ALL" if see_all else "OWN_POSITIONS", "items": [{
                 **{k: (str(v) if k in ("message_id", "position_id", "application_id") and v else v) for k, v in r.items()},
                 "attachments": files.get(r["message_id"], []),
             } for r in rows]}
@@ -271,11 +295,13 @@ async def attachment_file(attachment_id: UUID, current_user: dict = Depends(get_
         db = SessionLocal()
         try:
             _require_hr_db(db, current_user["user_id"])
-            row = db.execute(text("""SELECT a.storage_path, a.mime_type, a.filename, m.status FROM app_private.mailbox_attachments a
+            row = db.execute(text("""SELECT a.storage_path, a.mime_type, a.filename, m.status, m.position_id
+                FROM app_private.mailbox_attachments a
                 JOIN app_private.mailbox_messages m USING (message_id) WHERE a.attachment_id = :id"""),
                              {"id": str(attachment_id)}).mappings().first()
             if not row or not row["storage_path"] or row["status"] != "NEEDS_TRIAGE":
                 raise HTTPException(status_code=404, detail="Không tìm thấy tệp")
+            _require_message_access(db, current_user["user_id"], row["position_id"])
             return mail_intake.read_stored(row["storage_path"]), row["mime_type"]
         finally:
             db.close()
@@ -310,6 +336,7 @@ async def assign(message_id: UUID, body: AssignInput, current_user: dict = Depen
         try:
             _require_hr_db(db, current_user["user_id"])
             msg = _triage_message(db, str(message_id))
+            _require_message_access(db, current_user["user_id"], msg["position_id"])
             pos = db.execute(text(mail_intake.EMAIL_OPEN_POSITION_SQL + " AND p.position_id = :p"),
                              {"p": str(body.position_id)}).first()
             if not pos:
@@ -361,6 +388,7 @@ async def ignore(message_id: UUID, current_user: dict = Depends(get_current_user
         try:
             _require_hr_db(db, current_user["user_id"])
             msg = _triage_message(db, str(message_id))
+            _require_message_access(db, current_user["user_id"], msg["position_id"])
             for f in db.execute(text("""SELECT attachment_id, storage_path FROM app_private.mailbox_attachments
                     WHERE message_id = :m AND status = 'STORED'"""), {"m": str(message_id)}).mappings().all():
                 mail_intake.remove_stored(f["storage_path"])
@@ -387,6 +415,9 @@ async def retry_message(message_id: UUID, current_user: dict = Depends(get_curre
         db = SessionLocal()
         try:
             _require_hr_db(db, current_user["user_id"])
+            message_position = db.execute(text("SELECT position_id FROM app_private.mailbox_messages WHERE message_id = :id"),
+                                          {"id": str(message_id)}).scalar_one_or_none()
+            _require_message_access(db, current_user["user_id"], message_position)
         finally:
             db.close()
         result = mail_intake.retry_failed_message(str(message_id))

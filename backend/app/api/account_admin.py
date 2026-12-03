@@ -170,6 +170,15 @@ def update_managed_user(user_id: UUID, request: AdminUserUpdate, current_user: d
                     UPDATE app_private.position_assignments SET revoked_at = NOW()
                     WHERE user_id = :id AND revoked_at IS NULL AND position_role = ANY(:roles)
                 """), {"id": target_id, "roles": sorted(position_roles)})
+        # Someone who no longer holds the recruiter assignment cannot own the position:
+        # it shows "no owner" until HR Lead hands it to another recruiter.
+        db.execute(text("""
+            UPDATE app_private.positions p SET owner_user_id = NULL, owner_assigned_at = NULL, owner_assigned_by = NULL
+            WHERE p.owner_user_id = :id AND NOT EXISTS (
+                SELECT 1 FROM app_private.position_assignments pa
+                WHERE pa.position_id = p.position_id AND pa.user_id = :id
+                  AND pa.position_role = 'HR_RECRUITER' AND pa.revoked_at IS NULL)
+        """), {"id": target_id})
         for role in sorted(requested_roles - current_roles):
             db.execute(text("""
                 INSERT INTO app_private.user_role_assignments (user_id, role_code, granted_by)

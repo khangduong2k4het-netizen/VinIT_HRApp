@@ -144,6 +144,7 @@ def _load_dashboard(user_id: str, position_id: UUID | None = None) -> dict:
 
 _WORK_QUEUE_POSITIONS_QUERY = _SCOPE_CTE + """
     SELECT p.position_id, p.position_code, p.title, p.status, d.name AS department_name,
+        p.owner_user_id, p.jd_flag,
         jd.jd_version_id AS latest_jd_version_id, jd.version_number AS latest_jd_version,
         crit.criteria_version_id AS current_criteria_version_id,
         crit.status AS current_criteria_status, crit.version_number AS current_criteria_version,
@@ -275,6 +276,8 @@ def _load_work_queue(user_id: str) -> dict:
             is_hm=is_hm,
             share_without_feedback=int(row.get("shares_without_feedback") or 0),
             criteria_approved=bool(row.get("criteria_approved")),
+            is_owner=bool(row.get("owner_user_id")) and str(row["owner_user_id"]) == str(user_id),
+            jd_flag=row.get("jd_flag"),
         )
         items.extend(position_items)
         criteria_pending_positions += any(item["type"] in ("CRITERIA_PENDING_HR", "CRITERIA_PENDING_HM", "POSITION_SETUP") for item in position_items)

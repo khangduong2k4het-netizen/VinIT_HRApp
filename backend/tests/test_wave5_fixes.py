@@ -16,7 +16,7 @@ if os.environ.get("TEST_DATABASE_URL"):
     from app.core.config import settings
     from app.db.database import engine
     from test_candidate_emails import mail  # noqa: F401
-    from test_mail_intake import box  # noqa: F401
+    from test_mail_intake import box, lead_user  # noqa: F401
     from test_phase1_integration import client, headers, seed  # noqa: F401
     from test_talent_pool_scan import _scan_and_run, _set_contact, pool  # noqa: F401
 
@@ -243,9 +243,10 @@ def test_mailbox_queue_stays_with_the_hr_system_roles(client, box):
 
 
 def test_message_retry_is_limited_and_cleans_up(client, box, monkeypatch):
+    lead = headers(lead_user())  # mail not tied to a position is triaged by HR Lead / Admin
     from app.services import mail_intake
     spent = _failed_message(box, retry_count=mail_intake.MAX_MESSAGE_RETRIES)
-    r = client.post(f"/v1/mailbox/messages/{spent}/retry", headers=headers(box["hr"]))
+    r = client.post(f"/v1/mailbox/messages/{spent}/retry", headers=lead)
     assert r.status_code == 409 and "hết lượt" in r.json()["detail"]
     # Leftovers of a half-done run are cleared before the next attempt; the counter goes up.
     again = _failed_message(box, retry_count=1)
@@ -253,7 +254,7 @@ def test_message_retry_is_limited_and_cleans_up(client, box, monkeypatch):
         conn.execute(text("""INSERT INTO app_private.mailbox_attachments(message_id, filename, mime_type, size_bytes, status, reject_reason)
             VALUES (:m, 'old.pdf', 'application/pdf', 1, 'REJECTED', 'X')"""), {"m": again})
     monkeypatch.setattr(mail_intake, "_process", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
-    failed = client.post(f"/v1/mailbox/messages/{again}/retry", headers=headers(box["hr"]))
+    failed = client.post(f"/v1/mailbox/messages/{again}/retry", headers=lead)
     assert failed.status_code == 502
     with engine.connect() as conn:
         row = conn.execute(text("SELECT status, retry_count FROM app_private.mailbox_messages WHERE message_id = :m"), {"m": again}).one()
@@ -261,10 +262,10 @@ def test_message_retry_is_limited_and_cleans_up(client, box, monkeypatch):
         assert conn.execute(text("SELECT COUNT(*) FROM app_private.mailbox_attachments WHERE message_id = :m"), {"m": again}).scalar_one() == 0
     # A retry that crashed in the middle leaves NEW; after the stale period it can be retried.
     stuck = _failed_message(box, retry_count=1, status="NEW")
-    assert client.post(f"/v1/mailbox/messages/{stuck}/retry", headers=headers(box["hr"])).status_code == 409
+    assert client.post(f"/v1/mailbox/messages/{stuck}/retry", headers=lead).status_code == 409
     with engine.begin() as conn:
         conn.execute(text("UPDATE app_private.mailbox_messages SET retry_started_at = NOW() - INTERVAL '20 minutes' WHERE message_id = :m"), {"m": stuck})
-    assert client.post(f"/v1/mailbox/messages/{stuck}/retry", headers=headers(box["hr"])).status_code == 502  # _process still patched to fail
+    assert client.post(f"/v1/mailbox/messages/{stuck}/retry", headers=lead).status_code == 502  # _process still patched to fail
 
 
 def test_gmail_label_sync_never_breaks_the_hr_decision(box, monkeypatch):
@@ -280,6 +281,7 @@ def test_gmail_label_sync_never_breaks_the_hr_decision(box, monkeypatch):
 
 
 def test_assign_and_ignore_do_not_wait_for_gmail(client, box, monkeypatch):
+    lead = headers(lead_user())  # mail not tied to a position is triaged by HR Lead / Admin
     from app.services import mail_intake
     scheduled = []
     monkeypatch.setattr(mail_intake, "schedule_triage_label_sync", lambda *a: scheduled.append(a))
@@ -287,7 +289,7 @@ def test_assign_and_ignore_do_not_wait_for_gmail(client, box, monkeypatch):
         account = conn.execute(text("SELECT account_id FROM app_private.mailbox_accounts LIMIT 1")).scalar_one()
         msg = conn.execute(text("""INSERT INTO app_private.mailbox_messages(account_id, provider_message_id, status)
             VALUES (:a, 'ign-1', 'NEEDS_TRIAGE') RETURNING message_id"""), {"a": account}).scalar_one()
-    r = client.post(f"/v1/mailbox/messages/{msg}/ignore", headers=headers(box["hr"]))
+    r = client.post(f"/v1/mailbox/messages/{msg}/ignore", headers=lead)
     assert r.status_code == 200 and scheduled and scheduled[0][2] == "IGNORED"
 
 

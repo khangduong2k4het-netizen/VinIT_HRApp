@@ -52,6 +52,7 @@ import { setUrlParam } from '@/lib/navMemory';
 import PageHeader from '@/components/common/PageHeader';
 import ActionOverflowMenu from '@/components/common/ActionOverflowMenu';
 import PositionIntakeChannelsCard from '@/components/positions/PositionIntakeChannelsCard';
+import { JdFlagBanner, PositionOwnerCard } from '@/components/positions/PositionOwnerPanel';
 
 const TAB_SLUGS = ['criteria', 'applications', 'shortlist', 'jd', 'history'] as const;
 const tabFromSlug = (slug: string | null) => { const i = (TAB_SLUGS as readonly string[]).indexOf(slug || ''); return i >= 0 ? i : null; };
@@ -149,6 +150,7 @@ export default function PositionDetailPage() {
   const [jdLanguage, setJdLanguage] = useState<'vi' | 'en'>('vi');
   const [jdExpected, setJdExpected] = useState('');
   const [jdError, setJdError] = useState<string | null>(null);
+  const [jdNote, setJdNote] = useState('');
   const [savingJd, setSavingJd] = useState(false);
   const [me, setMe] = useState<any>(null);
   const [activeTab, setActiveTab] = useState(0);
@@ -460,7 +462,8 @@ export default function PositionDetailPage() {
     if (!jdContent.trim() || !jdExpected || savingJd) return;
     try {
       setSavingJd(true); setJdError(null);
-      const response = await positionsApi.createJdVersion(positionId, { content_text: jdContent.trim(), language_code: jdLanguage, expected_jd_version_id: jdExpected });
+      const response = await positionsApi.createJdVersion(positionId, { content_text: jdContent.trim(), language_code: jdLanguage, expected_jd_version_id: jdExpected,
+        ...(editingForOwner && jdNote.trim() ? { note_to_owner: jdNote.trim() } : {}) });
       setJdDialogOpen(false); setSelectedJdId(response.data.jd_version_id);
       await loadData();
     } catch (err: any) { setJdError(err.response?.data?.detail || t("Không thể lưu phiên bản JD.")); }
@@ -492,6 +495,15 @@ export default function PositionDetailPage() {
   const mySystemRoles = new Set(me?.system_roles || []);
   const isHR = myPositionRoles.has('HR_RECRUITER') || myPositionRoles.has('HR_LEAD') || mySystemRoles.has('ADMIN') || mySystemRoles.has('HR_LEAD');
   const isHM = myPositionRoles.has('HIRING_MANAGER');
+  const isGlobalHr = mySystemRoles.has('ADMIN') || mySystemRoles.has('HR_LEAD');
+  const myId: string = me?.user_id || '';
+  // HR Lead / Admin saving a JD on someone else's position flags it for the owner.
+  const editingForOwner = !!position?.owner_user_id && position.owner_user_id !== myId;
+  const openJdDialog = () => {
+    if (!latestJd) return;
+    setJdContent(latestJd.content_text); setJdLanguage(latestJd.language_code); setJdExpected(latestJd.jd_version_id);
+    setJdNote(''); setJdError(null); setJdDialogOpen(true);
+  };
   const canDirectApprove = mySystemRoles.has('ADMIN') || mySystemRoles.has('HR_LEAD') || myPositionRoles.has('HR_LEAD');
   // The assigned HR Recruiter may also approve without the HM, but only after accepting responsibility.
   const canHrSelfApprove = !canDirectApprove && myPositionRoles.has('HR_RECRUITER');
@@ -751,6 +763,8 @@ export default function PositionDetailPage() {
         {currentCriteria && <StatusBadge type={currentCriteria.status === 'APPROVED' ? 'criteria-approved' : 'criteria-draft'}
           label={{ DRAFT: t("Bản nháp"), PENDING_HR_REVIEW: t("Chờ HR"), PENDING_HM_APPROVAL: t("Chờ HM"), APPROVED: t("Đã duyệt"), REJECTED: t("Đã từ chối") }[currentCriteria.status]} />}
       </Box>
+
+      {isHR && <PositionOwnerCard position={position} myId={myId} isGlobal={isGlobalHr} onChanged={() => loadData()} />}
 
       {isHR && (
         <PositionIntakeChannelsCard
@@ -1241,12 +1255,14 @@ export default function PositionDetailPage() {
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap', mb: 2 }}>
             <Typography variant="h4">{t("Mô tả công việc")}</Typography>
             {isHR && <Button variant="outlined" startIcon={<EditOutlinedIcon />} disabled={!latestJd || isOperationRunning}
-              onClick={() => { if (latestJd) { setJdContent(latestJd.content_text); setJdLanguage(latestJd.language_code); setJdExpected(latestJd.jd_version_id); setJdError(null); setJdDialogOpen(true); } }}>{t("Tạo phiên bản JD mới")}</Button>}
+              onClick={openJdDialog}>{t("Tạo phiên bản JD mới")}</Button>}
           </Box>
+          {isHR && <JdFlagBanner position={position} myId={myId} isGlobal={isGlobalHr} onEditJd={openJdDialog} onChanged={() => loadData()} />}
           {jdVersions.length > 0 ? <>
             <FormControl size="small" sx={{ minWidth: 180, mb: 2 }}><InputLabel id="jd-version-label">{t("Phiên bản JD")}</InputLabel>
               <Select labelId="jd-version-label" label={t("Phiên bản JD")} value={selectedJd?.jd_version_id || ''} onChange={e => setSelectedJdId(e.target.value)}>
-                {jdVersions.map(jd => <MenuItem key={jd.jd_version_id} value={jd.jd_version_id}>{t("Phiên bản ")}{jd.version_number}{jd.jd_version_id === latestJd?.jd_version_id ? t(" · mới nhất") : ''}</MenuItem>)}
+                {jdVersions.map(jd => <MenuItem key={jd.jd_version_id} value={jd.jd_version_id}>{t("Phiên bản ")}{jd.version_number}{jd.jd_version_id === latestJd?.jd_version_id ? t(" · mới nhất") : ''}
+                  {position.jd_flag === 'EDITED_BY_LEAD' && jd.version_number === position.jd_flag_version_number ? ` · ${t("HR Lead sửa")}` : ''}</MenuItem>)}
               </Select></FormControl>
             <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{selectedJd?.content_text}</Typography>
           </> : <Typography color="text.secondary">{t("Chưa có mô tả công việc.")}</Typography>}
@@ -1390,6 +1406,11 @@ export default function PositionDetailPage() {
             <Select labelId="jd-language-label" label={t("Ngôn ngữ JD")} value={jdLanguage} onChange={e => setJdLanguage(e.target.value as 'vi' | 'en')}><MenuItem value="vi">{t("Tiếng Việt")}</MenuItem><MenuItem value="en">English</MenuItem></Select>
           </FormControl>
           <TextField label={t("Nội dung JD")} required fullWidth multiline minRows={12} value={jdContent} onChange={e => setJdContent(e.target.value)} inputProps={{ maxLength: 100000 }} />
+          {editingForOwner && (
+            <TextField label={t("Lời nhắn cho người phụ trách (tùy chọn)")} fullWidth multiline minRows={2} sx={{ mt: 2 }}
+              value={jdNote} onChange={e => setJdNote(e.target.value)} inputProps={{ maxLength: 2000 }}
+              helperText={t("{0} sẽ thấy cờ \"HR Lead đã sửa JD\" kèm lời nhắn này trong Việc cần làm.", position?.owner_name || t("Người phụ trách"))} />
+          )}
         </DialogContent>
         <DialogActions><Button onClick={() => setJdDialogOpen(false)} disabled={savingJd}>{t("Hủy")}</Button>
           <Button variant="contained" onClick={saveJd} disabled={savingJd || !jdContent.trim()}>{t("Lưu phiên bản mới")}</Button></DialogActions>

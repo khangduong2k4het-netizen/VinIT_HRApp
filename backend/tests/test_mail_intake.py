@@ -3,6 +3,7 @@ import base64
 import os
 
 import pytest
+from uuid import uuid4
 from sqlalchemy import text
 
 from app.core.config import settings
@@ -149,14 +150,32 @@ def test_each_message_is_handled_once_and_a_resent_cv_is_a_duplicate(box):
     assert (_message("d2")["status"], _message("d2")["reason"]) == ("IGNORED", "DUPLICATE_CV")
 
 
+def lead_user() -> str:
+    """An HR Lead: mail not tied to a position is triaged by HR Lead / Admin only."""
+    lead = str(uuid4())
+    with engine.begin() as conn:
+        conn.execute(text("INSERT INTO auth.users(id) VALUES (:id)"), {"id": lead})
+        conn.execute(text("INSERT INTO app_private.user_profiles(user_id, display_name) VALUES (:id, 'LEAD')"), {"id": lead})
+        conn.execute(text("INSERT INTO app_private.user_role_assignments(user_id, role_code) VALUES (:id, 'HR_LEAD')"), {"id": lead})
+    return lead
+
+
 def test_hr_assigns_or_ignores_triage_mail(client, box):
     box["deliver"](gmail_message("h1", subject="Gửi CV"), gmail_message("h2", subject="Quảng cáo", files=(("ad.pdf", PDF + b"%ad"),)))
-    h = headers(box["hr"])
+    h = headers(lead_user())
     listed = client.get("/v1/mailbox/messages", headers=h).json()["items"]
     assert {m["subject"] for m in listed} == {"Gửi CV", "Quảng cáo"}
     assert client.get("/v1/mailbox/messages", headers=headers(box["hm"])).status_code == 403
     h1 = next(m for m in listed if m["subject"] == "Gửi CV")
-    opened = client.get(f"/v1/mailbox/attachments/{h1['attachments'][0]['attachment_id']}/file", headers=h)
+    attachment = f"/v1/mailbox/attachments/{h1['attachments'][0]['attachment_id']}/file"
+    # A recruiter does not see, open or place mail that is not tied to one of their positions.
+    recruiter = headers(box["hr"])
+    mine = client.get("/v1/mailbox/messages", headers=recruiter).json()
+    assert mine["items"] == [] and mine["scope"] == "OWN_POSITIONS"
+    assert client.get(attachment, headers=recruiter).status_code == 403
+    assert client.post(f"/v1/mailbox/messages/{h1['message_id']}/assign", headers=recruiter,
+                       json={"position_id": box["pos"]}).status_code == 403
+    opened = client.get(attachment, headers=h)
     assert opened.status_code == 200 and opened.content.startswith(b"%PDF")
     # HR of another position cannot place it there.
     assert client.post(f"/v1/mailbox/messages/{h1['message_id']}/assign", headers=headers(box["hr2"]),
@@ -166,7 +185,11 @@ def test_hr_assigns_or_ignores_triage_mail(client, box):
     assert _message("h1")["match_method"] == "HR" and len(_apps(box["pos"])) == 1
     assert client.post(f"/v1/mailbox/messages/{h1['message_id']}/assign", headers=h,
                        json={"position_id": box["pos"]}).status_code == 409
+    # Once placed, the position's recruiter sees the message.
+    matched = client.get("/v1/mailbox/messages", headers=recruiter, params={"status": "MATCHED"}).json()["items"]
+    assert [m["message_id"] for m in matched] == [h1["message_id"]]
     h2 = next(m for m in listed if m["subject"] == "Quảng cáo")
+    assert client.post(f"/v1/mailbox/messages/{h2['message_id']}/ignore", headers=recruiter).status_code == 403
     assert client.post(f"/v1/mailbox/messages/{h2['message_id']}/ignore", headers=h).json()["status"] == "IGNORED"
     assert not any(p.is_file() for p in (box["tmp"]).rglob("*") if "mailbox" in str(p))  # kept files removed
 
@@ -245,6 +268,7 @@ def test_oversized_attachment_skipped_before_download_and_failed_message_retried
     msg = _message("retry1")
     assert (msg["status"], msg["reason"]) == ("FAILED", "SCAN_UNAVAILABLE")
     fail_once["flag"] = False
-    r = client.post(f"/v1/mailbox/messages/{msg['message_id']}/retry", headers=headers(box["hr"]))
+    # The failed message is not tied to a position yet: HR Lead / Admin retry it.
+    r = client.post(f"/v1/mailbox/messages/{msg['message_id']}/retry", headers=headers(lead_user()))
     assert r.status_code == 200 and r.json()["status"] == "MATCHED"
     assert _message("retry1")["status"] == "MATCHED"
