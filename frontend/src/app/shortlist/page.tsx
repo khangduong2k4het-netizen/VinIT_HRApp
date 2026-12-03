@@ -17,7 +17,6 @@ import {
   TableHead,
   TableRow,
   Paper,
-  CircularProgress,
   Alert,
   Chip,
   IconButton,
@@ -30,12 +29,16 @@ import {
   TextField,
   Divider,
   Avatar,
+  Drawer,
+  Skeleton,
+  Stack,
 } from '@mui/material';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import SendIcon from '@mui/icons-material/Send';
 import PersonIcon from '@mui/icons-material/Person';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import LinkOffIcon from '@mui/icons-material/LinkOff';
+import CloseIcon from '@mui/icons-material/Close';
 import { useCallback, useEffect, useState } from 'react';
 import { scorecardApi, shortlistApi } from '@/lib/api';
 import { readUrlParam, setUrlParam, useScrollMemory } from '@/lib/navMemory';
@@ -195,11 +198,19 @@ export default function ShortlistPage() {
 
   if (loading) {
     return (
-      <Box sx={{ display: 'flex', justifyContent: 'center', mt: 10 }}>
-        <CircularProgress color="secondary" />
+      <Box aria-label={t("Đang tải dữ liệu")}>
+        <Skeleton variant="rounded" height={68} sx={{ mb: 3 }} />
+        <Skeleton variant="rounded" height={120} sx={{ mb: 3 }} />
+        <Skeleton variant="rounded" height={280} />
       </Box>
     );
   }
+
+  const activeScorecardQueueIds = selectedShare
+    ? (selectedShare.applications || [])
+      .filter(a => a.scorecard_id && a.scorecard_status !== 'SUBMITTED')
+      .map(a => a.scorecard_id as string)
+    : (myScorecards?.items || []).filter(item => item.status !== 'SUBMITTED').map(item => item.scorecard_id);
 
   return (
     <Box>
@@ -316,7 +327,7 @@ export default function ShortlistPage() {
                         {(share.scorecards_overdue ?? 0) > 0 && <Chip size="small" color="error" label={t("Quá hạn: {0}", share.scorecards_overdue ?? 0)} />}
                       </Box>
                     )}
-                    {(share.feedback_count || 0) > 0 && <Typography variant="caption" display="block">{share.feedback_count}{t("phản hồi")}</Typography>}
+                    {(share.feedback_count || 0) > 0 && <Typography variant="caption" display="block">{share.feedback_count} {t("phản hồi")}</Typography>}
                   </TableCell>
                   <TableCell>
                     {share.allow_cv_view ? (
@@ -359,25 +370,37 @@ export default function ShortlistPage() {
       </TableContainer>
       </>}
 
-      {/* Detail + Feedback Dialog */}
-      <Dialog open={!!selectedShare} onClose={handleCloseDetail} maxWidth="md" fullWidth>
+      {/* Detail + Feedback Slide-over Drawer (keeps modal stacking out of Scorecard grading) */}
+      <Drawer
+        anchor="right"
+        open={!!selectedShare}
+        onClose={handleCloseDetail}
+        ModalProps={{ 'aria-labelledby': 'shortlist-drawer-title' }}
+        PaperProps={{ sx: { width: { xs: '100%', sm: 560, md: 640 }, display: 'flex', flexDirection: 'column' } }}
+      >
         {selectedShare && (
           <>
-            <DialogTitle>
-              {/* DialogTitle is already an <h2>; a nested heading element (<h6>) is invalid HTML. */}
-              <Typography component="span" variant="h6" color="#0A2B57" sx={{ display: 'block' }}>
-                Shortlist — {selectedShare.position?.title}
-              </Typography>
-              <Typography variant="caption" color="text.secondary">{t("                Chia sẻ bởi")} {selectedShare.created_by_profile?.display_name || 'HR'} ·{' '}
-                {selectedShare.created_at ? new Date(selectedShare.created_at).toLocaleDateString(dateLocale) : ''}
-              </Typography>
-            </DialogTitle>
-            <DialogContent dividers>
+            <Box sx={{ px: 3, py: 2, borderBottom: '1px solid #E5EAF0', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 2 }}>
+              <Box sx={{ minWidth: 0 }}>
+                <Typography id="shortlist-drawer-title" component="h2" variant="h6" color="#0A2B57" sx={{ fontWeight: 700 }}>
+                  Shortlist — {selectedShare.position?.title}
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  {t("Chia sẻ bởi")} {selectedShare.created_by_profile?.display_name || 'HR'} ·{' '}
+                  {selectedShare.created_at ? new Date(selectedShare.created_at).toLocaleDateString(dateLocale) : ''}
+                </Typography>
+              </Box>
+              <IconButton onClick={handleCloseDetail} size="small" aria-label={t("Đóng")}>
+                <CloseIcon fontSize="small" />
+              </IconButton>
+            </Box>
+            <Box sx={{ flex: 1, overflowY: 'auto', p: 3 }}>
               {detailError && <Alert severity="error" sx={{ mb: 2 }}>{t(detailError)}</Alert>}
               {detailLoading ? (
-                <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
-                  <CircularProgress size={28} />
-                </Box>
+                <Stack spacing={2}>
+                  <Skeleton variant="rounded" height={140} />
+                  <Skeleton variant="rounded" height={120} />
+                </Stack>
               ) : (
                 <>
                   {selectedShare.note && (
@@ -386,9 +409,8 @@ export default function ShortlistPage() {
                     </Alert>
                   )}
 
-                  <Typography variant="subtitle2" sx={{ mb: 1 }}>{t("                    Danh sách ứng viên (")}{selectedShare.applications?.length || 0})
-                  </Typography>
-                  <Box sx={{ mb: 3, border: '1px solid #F2F4F7', borderRadius: 1, maxHeight: 200, overflowY: 'auto' }}>
+                  <Typography variant="subtitle2" sx={{ mb: 1 }}>{t("Danh sách ứng viên ({0})", selectedShare.applications?.length || 0)}</Typography>
+                  <Box sx={{ mb: 3, border: '1px solid #E5EAF0', borderRadius: 1.5, maxHeight: 240, overflowY: 'auto' }}>
                     {(selectedShare.applications || []).map((a, idx) => (
                       <Box key={a.application_id} sx={{
                         display: 'flex',
@@ -414,7 +436,7 @@ export default function ShortlistPage() {
                               color={a.scorecard_status === 'SUBMITTED' ? 'success' : a.scorecard_status === 'IN_PROGRESS' ? 'warning' : 'default'}
                               label={a.scorecard_status === 'SUBMITTED' && a.overall_recommendation
                                 ? t(RECOMMENDATION_LABELS[a.overall_recommendation]) : t(SCORECARD_STATUS_LABELS[a.scorecard_status || 'NOT_STARTED'])} />
-                            <Button size="small" onClick={() => setOpenScorecardId(a.scorecard_id || null)}>{t("Scorecard")}</Button>
+                            <Button size="small" variant="outlined" onClick={() => setOpenScorecardId(a.scorecard_id || null)}>{t("Scorecard")}</Button>
                           </>
                         )}
                         </Box>
@@ -427,9 +449,8 @@ export default function ShortlistPage() {
 
                   <Divider sx={{ mb: 2 }} />
 
-                  <Typography variant="subtitle2" sx={{ mb: 1 }}>{t("                    Phản hồi (")}{(selectedShare.feedback || []).length})
-                  </Typography>
-                  <Box sx={{ mb: 2, maxHeight: 180, overflowY: 'auto' }}>
+                  <Typography variant="subtitle2" sx={{ mb: 1 }}>{t("Phản hồi ({0})", (selectedShare.feedback || []).length)}</Typography>
+                  <Box sx={{ mb: 2, maxHeight: 200, overflowY: 'auto' }}>
                     {(selectedShare.feedback || []).length === 0 ? (
                       <Typography variant="body2" color="text.secondary">{t("Chưa có phản hồi nào.")}</Typography>
                     ) : (
@@ -472,8 +493,8 @@ export default function ShortlistPage() {
                   )}
                 </>
               )}
-            </DialogContent>
-            <DialogActions>
+            </Box>
+            <Box sx={{ px: 3, py: 1.75, borderTop: '1px solid #E5EAF0', display: 'flex', justifyContent: 'flex-end', gap: 1.25 }}>
               <Button onClick={handleCloseDetail}>{t("Đóng")}</Button>
               {selectedShare.status === 'ACTIVE' && (
                 <Button
@@ -486,10 +507,10 @@ export default function ShortlistPage() {
                   {submittingFeedback ? t("Đang gửi...") : t("Gửi phản hồi")}
                 </Button>
               )}
-            </DialogActions>
+            </Box>
           </>
         )}
-      </Dialog>
+      </Drawer>
       <Dialog open={!!revokeShare} onClose={() => !revokeLoading && setRevokeShare(null)} maxWidth="xs" fullWidth>
         <DialogTitle>{t("Thu hồi shortlist?")}</DialogTitle>
         <DialogContent>
@@ -499,7 +520,13 @@ export default function ShortlistPage() {
         <DialogActions><Button onClick={() => setRevokeShare(null)} disabled={revokeLoading}>{t("Hủy")}</Button>
           <Button color="error" variant="contained" onClick={handleRevoke} disabled={revokeLoading}>{revokeLoading ? t("Đang thu hồi…") : t("Thu hồi")}</Button></DialogActions>
       </Dialog>
-      <ScorecardDialog scorecardId={openScorecardId} onClose={() => setOpenScorecardId(null)} onChanged={handleScorecardChanged} />
+      <ScorecardDialog
+        scorecardId={openScorecardId}
+        onClose={() => setOpenScorecardId(null)}
+        onChanged={handleScorecardChanged}
+        queueIds={activeScorecardQueueIds}
+        onSelectScorecard={id => setOpenScorecardId(id)}
+      />
     </Box>
   );
 }

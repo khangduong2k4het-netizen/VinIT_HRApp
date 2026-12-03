@@ -30,9 +30,10 @@ export default function LanguageSwitcher({ light = false }: { light?: boolean })
             aria-pressed={active}
             onClick={() => setLocale(code)}
             sx={{
-              minWidth: 32,
-              px: 0.9,
-              py: 0.35,
+              minWidth: { xs: 40, sm: 34 },
+              minHeight: { xs: 36, sm: 28 },
+              px: { xs: 1.1, sm: 0.9 },
+              py: { xs: 0.5, sm: 0.35 },
               fontSize: '11.5px',
               lineHeight: 1.2,
               borderRadius: '6px',

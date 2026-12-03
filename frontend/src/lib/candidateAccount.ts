@@ -21,9 +21,16 @@ async function call(path: string, method = 'GET', body?: unknown): Promise<{ ok:
   }
 }
 
-export async function accountsEnabled(): Promise<boolean> {
+export type CandidateConfigState = 'enabled' | 'disabled' | 'error';
+
+export async function fetchCandidateConfig(): Promise<CandidateConfigState> {
   const r = await call('config');
-  return r.ok && r.data.enabled === true;
+  if (!r.ok) return 'error';
+  return r.data.enabled === true ? 'enabled' : 'disabled';
+}
+
+export async function accountsEnabled(): Promise<boolean> {
+  return (await fetchCandidateConfig()) === 'enabled';
 }
 export async function fetchMe(): Promise<CandidateProfile | null> {
   const r = await call('me');

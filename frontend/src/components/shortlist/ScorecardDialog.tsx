@@ -6,8 +6,10 @@ import { useI18n } from '@/i18n/I18nProvider';
 import * as React from 'react';
 import {
   Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Divider,
-  MenuItem, TextField, ToggleButton, ToggleButtonGroup, Typography,
+  MenuItem, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography,
 } from '@mui/material';
+import NavigateBeforeIcon from '@mui/icons-material/NavigateBefore';
+import NavigateNextIcon from '@mui/icons-material/NavigateNext';
 import { useCallback, useEffect, useState } from 'react';
 import { scorecardApi } from '@/lib/api';
 import type { Recommendation, Scorecard, ScorecardCriterion } from '@/types';
@@ -45,10 +47,17 @@ function toDraft(card: Scorecard): Draft {
   return { answers, overall: card.overall_recommendation || '', strengths: card.strengths || '', concerns: card.concerns || '' };
 }
 
-export default function ScorecardDialog({ scorecardId, onClose, onChanged }: {
-  scorecardId: string | null; onClose: () => void; onChanged?: () => void;
+export default function ScorecardDialog({ scorecardId, onClose, onChanged, queueIds, onSelectScorecard }: {
+  scorecardId: string | null;
+  onClose: () => void;
+  onChanged?: () => void;
+  queueIds?: string[];
+  onSelectScorecard?: (id: string) => void;
 }) {
   const { t, dateLocale } = useI18n();
+  const queueIndex = scorecardId && queueIds ? queueIds.indexOf(scorecardId) : -1;
+  const prevScorecardId = queueIndex > 0 && queueIds ? queueIds[queueIndex - 1] : undefined;
+  const nextScorecardId = queueIds && queueIndex >= 0 && queueIndex < queueIds.length - 1 ? queueIds[queueIndex + 1] : undefined;
   const [card, setCard] = useState<Scorecard | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [loading, setLoading] = useState(false);
@@ -109,7 +118,11 @@ export default function ScorecardDialog({ scorecardId, onClose, onChanged }: {
     if (!card) return;
     // Persist the latest answers first so the server validates what the reviewer sees.
     const saved = await act(() => scorecardApi.save(card.scorecard_id, payload()), "Đã lưu nháp scorecard.", "Không thể lưu scorecard");
-    if (saved) await act(() => scorecardApi.submit(card.scorecard_id), "Đã nộp scorecard.", "Không thể nộp scorecard");
+    if (!saved) return;
+    const submitted = await act(() => scorecardApi.submit(card.scorecard_id), "Đã nộp scorecard.", "Không thể nộp scorecard");
+    if (submitted && nextScorecardId && onSelectScorecard) {
+      onSelectScorecard(nextScorecardId);
+    }
   };
 
   const editable = !!card?.can_edit;
@@ -150,7 +163,12 @@ export default function ScorecardDialog({ scorecardId, onClose, onChanged }: {
     <Dialog open={!!scorecardId} onClose={() => !busy && onClose()} maxWidth="md" fullWidth>
       <DialogTitle>
         {/* DialogTitle is already an <h2>; a nested heading element (<h6>) is invalid HTML. */}
-        <Typography component="span" variant="h6" color="#0A2B57" sx={{ display: 'block' }}>{t("Scorecard")} — {card?.candidate_name || t("Ứng viên")}</Typography>
+        <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between" flexWrap="wrap">
+          <Typography component="span" variant="h6" color="#0A2B57" sx={{ display: 'block' }}>{t("Scorecard")} — {card?.candidate_name || t("Ứng viên")}</Typography>
+          {queueIds && queueIds.length > 1 && queueIndex >= 0 && (
+            <Chip size="small" label={t("Hồ sơ {0}/{1}", queueIndex + 1, queueIds.length)} sx={{ bgcolor: '#EEF4FC', color: '#0A2B57', fontWeight: 700 }} />
+          )}
+        </Stack>
         {card && (
           <Typography variant="caption" color="text.secondary">
             {card.position_title} · {t("Người chấm")}: {card.reviewer_name || 'Hiring Manager'} · {t("Bộ tiêu chí phiên bản {0}", card.criteria_version_number ?? '—')}
@@ -208,7 +226,29 @@ export default function ScorecardDialog({ scorecardId, onClose, onChanged }: {
           </>
         )}
       </DialogContent>
-      <DialogActions>
+      <DialogActions sx={{ px: 3, py: 1.5, flexWrap: 'wrap', gap: 1 }}>
+        {queueIds && queueIds.length > 1 && queueIndex >= 0 && onSelectScorecard && (
+          <Box sx={{ display: 'flex', gap: 0.75, mr: 'auto' }}>
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<NavigateBeforeIcon />}
+              disabled={busy || !prevScorecardId}
+              onClick={() => prevScorecardId && onSelectScorecard(prevScorecardId)}
+            >
+              {t("Trước")}
+            </Button>
+            <Button
+              size="small"
+              variant="outlined"
+              endIcon={<NavigateNextIcon />}
+              disabled={busy || !nextScorecardId}
+              onClick={() => nextScorecardId && onSelectScorecard(nextScorecardId)}
+            >
+              {t("Tiếp")}
+            </Button>
+          </Box>
+        )}
         <Button onClick={onClose} disabled={busy}>{t("Đóng")}</Button>
         {card?.can_reopen && !reopenOpen && <Button color="warning" onClick={() => setReopenOpen(true)}>{t("Mở lại scorecard")}</Button>}
         {card?.can_reopen && reopenOpen && (
@@ -220,7 +260,11 @@ export default function ScorecardDialog({ scorecardId, onClose, onChanged }: {
             }}>{t("Xác nhận mở lại")}</Button>
         )}
         {editable && <Button onClick={save} disabled={busy}>{t("Lưu nháp")}</Button>}
-        {editable && <Button variant="contained" color="secondary" onClick={submit} disabled={busy || unanswered > 0 || !draft?.overall}>{t("Nộp scorecard")}</Button>}
+        {editable && (
+          <Button variant="contained" color="secondary" onClick={submit} disabled={busy || unanswered > 0 || !draft?.overall}>
+            {nextScorecardId && onSelectScorecard ? t("Nộp & chấm hồ sơ tiếp theo") : t("Nộp scorecard")}
+          </Button>
+        )}
       </DialogActions>
     </Dialog>
   );

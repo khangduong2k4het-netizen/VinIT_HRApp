@@ -10,13 +10,13 @@ import { useI18n } from '@/i18n/I18nProvider';
 import PublicShell from '@/components/public/PublicShell';
 import { CONSENT_NOTICE_VERSION } from '@/lib/publicApply';
 import {
-  GOOGLE_START_URL, accountsEnabled, deleteCandidateAccount, fetchMe, fetchMyApplications, logoutCandidate, saveProfile,
-  validPhone, type CandidateApplication, type CandidateProfile,
+  GOOGLE_START_URL, deleteCandidateAccount, fetchCandidateConfig, fetchMe, fetchMyApplications, logoutCandidate, saveProfile,
+  validPhone, type CandidateApplication, type CandidateConfigState, type CandidateProfile,
 } from '@/lib/candidateAccount';
 
 export default function CandidateAccountPage() {
   const { t, dateLocale } = useI18n();
-  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [configState, setConfigState] = useState<'loading' | CandidateConfigState>('loading');
   const [me, setMe] = useState<CandidateProfile | null>(null);
   const [apps, setApps] = useState<CandidateApplication[]>([]);
   const [name, setName] = useState('');
@@ -28,10 +28,11 @@ export default function CandidateAccountPage() {
   const [urlError, setUrlError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  const refresh = useCallback(async () => {
-    const on = await accountsEnabled();
-    setEnabled(on);
-    if (!on) return;
+  const refresh = useCallback(async (showSpinner = true) => {
+    if (showSpinner) setConfigState('loading');
+    const state = await fetchCandidateConfig();
+    setConfigState(state);
+    if (state !== 'enabled') return;
     const profile = await fetchMe();
     setMe(profile);
     if (profile) { setName(n => n || profile.display_name); setPhone(p => p || profile.phone || ''); }
@@ -54,7 +55,7 @@ export default function CandidateAccountPage() {
     setBusy(false);
     if (!r.ok) { setError(r.status === 409 ? t('Nội dung đồng ý đã thay đổi. Vui lòng tải lại trang.') : t('Không lưu được thông tin. Vui lòng kiểm tra và thử lại.')); return; }
     setEditing(false);
-    await refresh();
+    await refresh(false);
   };
 
   const remove = async () => {
@@ -88,14 +89,33 @@ export default function CandidateAccountPage() {
     </Box>
   );
 
+  const enabled = configState === 'enabled';
+
   return (
-    <PublicShell>
-      {enabled === null && <Box sx={{ textAlign: 'center', py: 6 }}><CircularProgress aria-label={t('Đang tải')} /></Box>}
-      {enabled === false && (
-        <Alert severity="info">
-          {t('Tài khoản ứng viên chưa được bật. Bạn vẫn có thể nộp hồ sơ không cần tài khoản.')}
-          <Box sx={{ mt: 1 }}><Link href="/apply">{t('Quay lại danh sách vị trí')}</Link></Box>
-        </Alert>
+    <PublicShell accountsOn={enabled}>
+      {configState === 'loading' && <Box sx={{ textAlign: 'center', py: 6 }}><CircularProgress aria-label={t('Đang tải')} /></Box>}
+      {configState === 'error' && (
+        <Card><CardContent sx={{ p: { xs: 3, sm: 4 } }}>
+          <Alert
+            severity="error"
+            action={<Button color="inherit" size="small" onClick={() => { void refresh(true); }}>{t('Thử lại')}</Button>}
+          >
+            {t('Không thể kết nối đến máy chủ. Vui lòng thử lại sau hoặc nộp hồ sơ trực tiếp không cần tài khoản.')}
+          </Alert>
+          <Button component={Link} href="/apply" variant="outlined" sx={{ mt: 2 }}>
+            {t('Quay lại danh sách vị trí')}
+          </Button>
+        </CardContent></Card>
+      )}
+      {configState === 'disabled' && (
+        <Card><CardContent sx={{ p: { xs: 3, sm: 4 } }}>
+          <Alert severity="info" sx={{ mb: 2 }}>
+            {t('Tài khoản ứng viên chưa được bật. Bạn vẫn có thể nộp hồ sơ không cần tài khoản.')}
+          </Alert>
+          <Button component={Link} href="/apply" variant="contained">
+            {t('Quay lại danh sách vị trí')}
+          </Button>
+        </CardContent></Card>
       )}
 
       {enabled && !me && (

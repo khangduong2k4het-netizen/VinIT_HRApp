@@ -6,9 +6,10 @@ import * as React from 'react';
 import { useCallback, useEffect, useState } from 'react';
 import {
   Alert, Box, Button, Card, CardContent, Chip, CircularProgress, FormControl, Grid,
-  InputLabel, MenuItem, Select, TextField, Typography,
+  InputLabel, MenuItem, Select, Skeleton, Stack, TextField, Typography,
 } from '@mui/material';
 import RefreshIcon from '@mui/icons-material/Refresh';
+import PageHeader from '@/components/common/PageHeader';
 import { adminApi } from '@/lib/api';
 
 type WorkerHealth = { pending: number; processing: number; stale_heartbeat: number; long_running: number; failed_24h: number; recoveries_24h: number; oldest_pending_seconds: number };
@@ -135,22 +136,76 @@ export default function AdminPage() {
 
   return (
     <Box>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 2, mb: 3 }}>
-        <Box><Typography variant="h1" sx={{ fontSize: 26, color: '#0A2B57' }}>{t("Quản trị AI")}</Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{t("Cấu hình và giám sát dịch vụ xử lý")}</Typography></Box>
-        <Button startIcon={<RefreshIcon />} variant="outlined" onClick={load} disabled={loading || saving}>{t("Làm mới")}</Button>
-      </Box>
+      <PageHeader
+        eyebrow={t('Quản trị')}
+        title={t('Quản trị AI')}
+        description={t('Cấu hình và giám sát dịch vụ xử lý')}
+        actions={
+          <Button startIcon={<RefreshIcon />} variant="outlined" onClick={load} disabled={loading || saving}>
+            {t('Làm mới')}
+          </Button>
+        }
+      />
       {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>{t(error)}</Alert>}
       {success && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setSuccess(null)}>{t(success)}</Alert>}
-      {loading ? <Box sx={{ textAlign: 'center', py: 8 }}><CircularProgress color="secondary" /></Box> : config && options && (
+      {loading ? (
+        <Stack spacing={3} aria-label={t('Đang tải dữ liệu')}>
+          <Skeleton variant="rounded" height={60} />
+          <Skeleton variant="rounded" height={180} />
+          <Skeleton variant="rounded" height={240} />
+        </Stack>
+      ) : config && options && (
         <>
-          <Alert severity="info" sx={{ mb: 3 }}>{isCompatible
-            ? t("Với OpenAI Compatible, Admin nhập tên nhà cung cấp, Base URL, API Key và Model. API Key được mã hóa phía server, không hiển thị lại và không ghi vào snapshot tác vụ.")
-            : t("Với Local/OpenAI/Azure gateway, chỉ chọn được model và endpoint do người vận hành cho phép; API key dùng từ môi trường/secret manager. Chọn OpenAI Compatible nếu cần nhập tên nhà cung cấp, Base URL, API Key và Model. Chính sách mạng và ALLOW_EXTERNAL_API không thể thay đổi tại đây.")}</Alert>
-          {isCompatible && !apiKeyEncryptionReady && <Alert severity="warning" sx={{ mb: 3 }}>{t("Server chưa cấu hình khóa mã hóa để lưu API Key. Quản trị viên hệ thống cần đặt AI_CONFIG_ENCRYPTION_KEY trong môi trường backend rồi khởi động lại.")}</Alert>}
-          {isCompatible && !options.external_api_allowed && <Alert severity="warning" sx={{ mb: 3 }}>{t("Endpoint HTTPS bên ngoài chỉ gửi được khi server bật ALLOW_EXTERNAL_API=true. Endpoint nội bộ/loopback vẫn phải qua kiểm tra chính sách mạng.")}</Alert>}
-          {!allowed && <Alert severity="warning" sx={{ mb: 3 }}>{t("Cấu hình hiện tại chưa hợp lệ theo chính sách của tiến trình này. Kiểm tra danh sách cho phép và kết nối trước khi dùng AI.")}</Alert>}
-          <Alert severity="info" sx={{ mb: 3 }}>{t("Mọi lựa chọn nhà cung cấp chỉ dùng giao thức OpenAI-compatible /chat/completions với Bearer. Không hỗ trợ trực tiếp API Azure riêng (api-key/api-version); cần gateway tương thích đã được phê duyệt.")}</Alert>
+          <Card variant="outlined" sx={{ mb: 3 }}>
+            <CardContent sx={{ py: 1.75, '&:last-child': { pb: 1.75 } }}>
+              <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                <Typography variant="caption" sx={{ fontWeight: 700, color: '#475569', mr: 0.5 }}>
+                  {t('Trạng thái chính sách:')}
+                </Typography>
+                <Chip
+                  size="small"
+                  color={allowed ? 'success' : 'error'}
+                  variant="outlined"
+                  label={allowed ? t('Chính sách tiến trình: Hợp lệ') : t('Chính sách tiến trình: Cần kiểm tra')}
+                />
+                <Chip
+                  size="small"
+                  color={options.external_api_allowed ? 'success' : 'default'}
+                  variant="outlined"
+                  label={options.external_api_allowed ? t('API bên ngoài: Đang bật') : t('API bên ngoài: Chỉ nội bộ')}
+                />
+                {isCompatible && (
+                  <Chip
+                    size="small"
+                    color={apiKeyEncryptionReady ? 'success' : 'warning'}
+                    variant="outlined"
+                    label={apiKeyEncryptionReady ? t('Mã hóa API Key: Sẵn sàng') : t('Mã hóa API Key: Chưa cấu hình')}
+                  />
+                )}
+                <Chip
+                  size="small"
+                  variant="outlined"
+                  label={t('Giao thức: OpenAI-compatible /chat/completions')}
+                />
+              </Stack>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
+                {isCompatible
+                  ? t("OpenAI Compatible mã hóa API Key phía server, không hiển thị lại và không ghi vào snapshot tác vụ.")
+                  : t("Local/OpenAI/Azure gateway chỉ dùng model và endpoint được phép trong cấu hình môi trường vận hành.")}
+              </Typography>
+            </CardContent>
+          </Card>
+
+          {!allowed && (
+            <Alert severity="warning" sx={{ mb: 3 }}>
+              {t("Cấu hình hiện tại chưa hợp lệ theo chính sách của tiến trình này. Kiểm tra danh sách cho phép và kết nối trước khi dùng AI.")}
+            </Alert>
+          )}
+          {isCompatible && !apiKeyEncryptionReady && (
+            <Alert severity="warning" sx={{ mb: 3 }}>
+              {t("Server chưa cấu hình khóa mã hóa để lưu API Key. Quản trị viên hệ thống cần đặt AI_CONFIG_ENCRYPTION_KEY trong môi trường backend rồi khởi động lại.")}
+            </Alert>
+          )}
           <Card variant="outlined"><CardContent sx={{ p: 3 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 3 }}><Typography variant="h4">{t("Cấu hình đang sử dụng")}</Typography><Chip size="small" label={source === 'database' ? t("Phiên bản đã kích hoạt") : t("Mặc định môi trường")} /></Box>
             <Grid container spacing={3}>

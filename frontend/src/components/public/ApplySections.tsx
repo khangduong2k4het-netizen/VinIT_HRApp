@@ -2,7 +2,8 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { Box, Card, CardContent, Container, Divider, Grid, Stack, Typography } from '@mui/material';
+import { Accordion, AccordionDetails, AccordionSummary, Box, Card, CardContent, Container, Divider, Grid, Stack, Typography } from '@mui/material';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import HubOutlinedIcon from '@mui/icons-material/HubOutlined';
 import RouteOutlinedIcon from '@mui/icons-material/RouteOutlined';
 import PublicOutlinedIcon from '@mui/icons-material/PublicOutlined';
@@ -164,10 +165,32 @@ export function ApplyFaq() {
         <Typography component="h2" sx={{ fontSize: { xs: 22, md: 26 }, fontWeight: 700, color: NAVY, mb: 2.5 }}>{t('Câu hỏi thường gặp')}</Typography>
         <Stack spacing={1.25}>
           {items.map(item => (
-            <Box component="details" key={item.q} sx={{ border: '1px solid #E5EAF0', borderRadius: '10px', px: 2, py: 1.25, bgcolor: '#F8FAFC', '& summary': { cursor: 'pointer', fontWeight: 600, color: '#0F172A', fontSize: 14.5 } }}>
-              <summary>{item.q}</summary>
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{item.a}</Typography>
-            </Box>
+            <Accordion
+              key={item.q}
+              disableGutters
+              elevation={0}
+              sx={{
+                border: '1px solid #E5EAF0',
+                borderRadius: '10px !important',
+                bgcolor: '#F8FAFC',
+                '&:before': { display: 'none' },
+              }}
+            >
+              <AccordionSummary
+                expandIcon={<ExpandMoreIcon sx={{ color: NAVY }} />}
+                sx={{
+                  px: 2,
+                  py: 0.25,
+                  borderRadius: '10px',
+                  '&.Mui-focusVisible': { outline: `2px solid ${NAVY}`, outlineOffset: -2 },
+                }}
+              >
+                <Typography sx={{ fontWeight: 600, color: '#0F172A', fontSize: 14.5 }}>{item.q}</Typography>
+              </AccordionSummary>
+              <AccordionDetails sx={{ px: 2, pt: 0, pb: 1.75 }}>
+                <Typography variant="body2" color="text.secondary">{item.a}</Typography>
+              </AccordionDetails>
+            </Accordion>
           ))}
         </Stack>
       </Container>

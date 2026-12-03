@@ -1,12 +1,13 @@
 'use client';
 
 import * as React from 'react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
-import { Alert, Box, Button, Card, CardContent, Container, Divider, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Card, CardContent, InputAdornment, Stack, TextField, Typography } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import ContentPasteIcon from '@mui/icons-material/ContentPaste';
 import { useI18n } from '@/i18n/I18nProvider';
-import LanguageSwitcher from '@/i18n/LanguageSwitcher';
+import PublicShell from '@/components/public/PublicShell';
 import { withdrawTalentPool } from '@/lib/publicApply';
 
 export default function WithdrawPage() {
@@ -14,8 +15,16 @@ export default function WithdrawPage() {
   const [token, setToken] = useState('');
   const [state, setState] = useState<'idle' | 'invalid' | 'done' | 'error'>('idle');
   const [busy, setBusy] = useState(false);
-  const [ready, setReady] = useState(false);
-  useEffect(() => { setReady(true); }, []);
+
+  const pasteToken = async () => {
+    try {
+      const text = await navigator.clipboard?.readText();
+      if (text) {
+        setToken(text.trim());
+        setState('idle');
+      }
+    } catch { /* clipboard unavailable or permission denied */ }
+  };
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -27,60 +36,55 @@ export default function WithdrawPage() {
   };
 
   return (
-    <Box sx={{ minHeight: '100vh', bgcolor: '#F6F8FB' }}>
-      <Box
-        component="header"
-        sx={{
-          bgcolor: 'rgba(255,255,255,0.92)',
-          backdropFilter: 'blur(10px)',
-          borderBottom: '1px solid #E5EAF0',
-        }}
-      >
-        <Container maxWidth="sm" sx={{ height: 60, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2 }}>
-          <Stack direction="row" spacing={1.5} alignItems="center">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/vinuni-logo.png" alt="VinUniversity" height={28} style={{ display: 'block' }} />
-            <Divider orientation="vertical" flexItem sx={{ my: 1.5 }} />
-            <Typography component="h1" sx={{ fontWeight: 700, fontSize: 14, color: '#0A2B57' }}>
+    <PublicShell width="sm" subtitle={t('Rút lại đồng ý Talent Pool')}>
+      <Button component={Link} href="/apply" size="small" startIcon={<ArrowBackIcon fontSize="small" />} sx={{ mb: 2, color: '#475569' }}>
+        {t('Quay lại danh sách vị trí')}
+      </Button>
+      {state === 'done' ? (
+        <Alert severity="success" role="status">{t('Nếu mã hợp lệ, lựa chọn Talent Pool đã được rút.')}</Alert>
+      ) : (
+        <Card component="form" onSubmit={submit} noValidate sx={{ overflow: 'hidden' }}>
+          <Box sx={{ height: 3.5, bgcolor: '#0A2B57' }} />
+          <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
+            <Typography component="h1" variant="h1" sx={{ fontSize: 22, color: '#0A2B57', mb: 0.75 }}>
               {t('Rút lại đồng ý Talent Pool')}
             </Typography>
-          </Stack>
-          <LanguageSwitcher />
-        </Container>
-      </Box>
-      <Container maxWidth="sm" sx={{ py: { xs: 3, md: 5 } }}>
-        <Button component={Link} href="/apply" size="small" startIcon={<ArrowBackIcon fontSize="small" />} sx={{ mb: 2, color: '#475569' }}>
-          {t('Quay lại danh sách vị trí')}
-        </Button>
-        {state === 'done' ? (
-          <Alert severity="success" role="status">{t('Nếu mã hợp lệ, lựa chọn Talent Pool đã được rút.')}</Alert>
-        ) : (
-          <Card component="form" onSubmit={submit} noValidate sx={{ overflow: 'hidden' }}>
-            <Box sx={{ height: 3.5, bgcolor: '#0A2B57' }} />
-            <CardContent sx={{ p: 3 }}>
-              <Typography variant="h3" sx={{ color: '#0F172A', mb: 0.75 }}>{t('Rút lại đồng ý Talent Pool')}</Typography>
-              <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>
-                {t('Nhập mã 64 ký tự bạn đã nhận sau khi nộp hồ sơ để ngừng sử dụng hồ sơ cho các vị trí tuyển dụng khác.')}
-              </Typography>
-              <Stack spacing={2}>
-                <TextField
-                  label={t('Mã rút lại đồng ý')}
-                  value={token}
-                  onChange={e => { setToken(e.target.value); setState('idle'); }}
-                  error={state === 'invalid'}
-                  helperText={state === 'invalid' ? t('Mã gồm 64 ký tự (0-9, a-f).') : undefined}
-                  inputProps={{ className: 'mono-code' }}
-                  fullWidth
-                />
-                {state === 'error' && <Alert severity="error">{t('Không thể kết nối. Vui lòng thử lại.')}</Alert>}
-                <Button type="submit" variant="contained" color="secondary" disabled={busy} sx={{ alignSelf: 'flex-start' }}>
-                  {t('Rút lại đồng ý')}
-                </Button>
-              </Stack>
-            </CardContent>
-          </Card>
-        )}
-      </Container>
-    </Box>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>
+              {t('Nhập mã 64 ký tự bạn đã nhận sau khi nộp hồ sơ để ngừng sử dụng hồ sơ cho các vị trí tuyển dụng khác.')}
+            </Typography>
+            <Stack spacing={2}>
+              <TextField
+                label={t('Mã rút lại đồng ý')}
+                value={token}
+                onChange={e => { setToken(e.target.value); setState('idle'); }}
+                error={state === 'invalid'}
+                helperText={state === 'invalid' ? t('Mã gồm 64 ký tự (0-9, a-f).') : t('{0}/64 ký tự', token.trim().length)}
+                inputProps={{ className: 'mono-code', maxLength: 80 }}
+                InputProps={{
+                  endAdornment: (
+                    <InputAdornment position="end">
+                      <Button
+                        size="small"
+                        onClick={pasteToken}
+                        startIcon={<ContentPasteIcon sx={{ fontSize: 15 }} />}
+                        aria-label={t('Dán mã')}
+                        sx={{ minWidth: 'auto', px: 1, fontSize: 12 }}
+                      >
+                        {t('Dán')}
+                      </Button>
+                    </InputAdornment>
+                  ),
+                }}
+                fullWidth
+              />
+              {state === 'error' && <Alert severity="error">{t('Không thể kết nối. Vui lòng thử lại.')}</Alert>}
+              <Button type="submit" variant="contained" color="secondary" disabled={busy} sx={{ alignSelf: 'flex-start' }}>
+                {t('Rút lại đồng ý')}
+              </Button>
+            </Stack>
+          </CardContent>
+        </Card>
+      )}
+    </PublicShell>
   );
 }

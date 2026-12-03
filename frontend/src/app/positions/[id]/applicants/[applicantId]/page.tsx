@@ -33,6 +33,8 @@ import {
   Accordion,
   AccordionSummary,
   AccordionDetails,
+  Tab,
+  Tabs,
 } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import GetAppIcon from '@mui/icons-material/GetApp';
@@ -107,6 +109,7 @@ export default function ApplicantDetailPage() {
   const [navigationContext, setNavigationContext] = useState<ApplicantNavigationContext | null>(null);
   const [cvUrl, setCvUrl] = useState<string | null>(null);
   const [cvError, setCvError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<'assessment' | 'profile' | 'interviews' | 'emails' | 'notes' | 'history'>('assessment');
   const blobUrl = useRef<string | null>(null);
   const requestId = useRef(0);
 
@@ -189,7 +192,12 @@ export default function ApplicantDetailPage() {
     setNavigationContext(readApplicantNavigation(positionId));
     setSelectedEvidenceId(null);
     setSelectedPage(1);
+    setActiveTab('assessment');
   }, [positionId, applicantId]);
+
+  useEffect(() => {
+    if (emailRequest) setActiveTab('emails');
+  }, [emailRequest]);
 
   // Opened without the list (a bookmark, a shared link, a new tab): rebuild the list's default order
   // so "previous / next" still work. Only reviewers who may change status can read the ranking.
@@ -409,6 +417,14 @@ export default function ApplicantDetailPage() {
           ) : (
             <Button variant="outlined" size="small" endIcon={<NavigateNextIcon />} disabled>{t("Hồ sơ tiếp theo")}</Button>
           )}
+          {navigationContext && navigationContext.applicationIds.length > 1 && (
+            <Chip
+              size="small"
+              variant="outlined"
+              label={t('Phím tắt: J tiếp · K trước')}
+              sx={{ display: { xs: 'none', lg: 'inline-flex' }, fontSize: 11, color: '#64748B' }}
+            />
+          )}
         </Box>
       </StickyActionBar>
 
@@ -436,8 +452,16 @@ export default function ApplicantDetailPage() {
             </>
           )}
           {application.has_duplicate_warning && (
-            <Typography variant="body2" sx={{ mt: application.file_processing_status === 'NEEDS_HR_REVIEW' ? 0.5 : 0 }}>
-              <strong>{t("Cảnh báo trùng lặp:")}</strong> {t("Phát hiện hồ sơ có thể đã tồn tại trong hệ thống. Vui lòng kiểm tra lại trước khi đưa ra quyết định.")}</Typography>
+            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap', mt: application.file_processing_status === 'NEEDS_HR_REVIEW' ? 0.5 : 0 }}>
+              <Typography variant="body2">
+                <strong>{t("Cảnh báo trùng lặp:")}</strong> {t("Phát hiện hồ sơ có thể đã tồn tại trong hệ thống. Vui lòng kiểm tra lại trước khi đưa ra quyết định.")}
+              </Typography>
+              {application.can_update_status && (
+                <Button size="small" color="inherit" variant="outlined" onClick={() => setActiveTab('history')}>
+                  {t('Xem cảnh báo trùng')}
+                </Button>
+              )}
+            </Box>
           )}
         </Alert>
       )}
@@ -581,37 +605,137 @@ export default function ApplicantDetailPage() {
         </Alert>
       )}
 
-      {/* Side-by-side layout: Evidence on left, CV on right */}
-      <Grid container spacing={3}>
-        {/* Left Column: Criteria Assessment & Evidence */}
+      {/* Side-by-side workspace: Tabbed assessment/context on left, sticky CV Viewer on right */}
+      <Grid container spacing={3} alignItems="flex-start">
+        {/* Left Column: Tabbed Evidence & Candidate Operations */}
         <Grid item xs={12} md={6}>
-          <Typography variant="h4" sx={{ fontSize: 16, fontWeight: 600, color: '#0A2B57', mb: 2 }}>{t("Kết quả đánh giá theo tiêu chí")}</Typography>
-
-          {criteriaResults.length === 0 ? (
-            <Card>
-              <CardContent sx={{ textAlign: 'center', py: 6, color: 'text.secondary' }}>{assessment && !canViewEvidence ? t("Bản đánh giá này chỉ được chia sẻ ở chế độ tóm tắt.") : t("Chưa có kết quả đánh giá cho hồ sơ này")}</CardContent>
-            </Card>
-          ) : (
-            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-              {criteriaResults.map((result) => (
-                <EvidenceCard
-                  key={result.criterion_id}
-                  result={result}
-                  isPdf={isPdf}
-                  hasCv={Boolean(cvUrl)}
-                  selected={selectedEvidenceId === result.criterion_id}
-                  onJumpToPage={(page, criterionId) => { setSelectedEvidenceId(criterionId); jumpToPage(page); }}
-                  signoff={result.result_id ? signoffs[result.result_id] || null : null}
-                  canReview={Boolean(application.can_update_status)}
-                  onSignoff={handleEvidenceSignoff}
+          <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 2 }}>
+            <Tabs
+              value={activeTab}
+              onChange={(_, val) => setActiveTab(val)}
+              variant="scrollable"
+              scrollButtons="auto"
+              aria-label={t("Các mục thông tin ứng viên")}
+              sx={{
+                minHeight: 40,
+                '& .MuiTab-root': { minHeight: 40, textTransform: 'none', fontWeight: 600, fontSize: 13.5, px: 1.5 },
+              }}
+            >
+              <Tab id="candidate-tab-assessment" aria-controls="candidate-tabpanel-assessment" value="assessment" label={t("Đánh giá ({0})", criteriaResults.length)} />
+              {application.can_view_cv && <Tab id="candidate-tab-profile" aria-controls="candidate-tabpanel-profile" value="profile" label={t("Hồ sơ")} />}
+              <Tab id="candidate-tab-interviews" aria-controls="candidate-tabpanel-interviews" value="interviews" label={t("Phỏng vấn")} />
+              {application.can_update_status && <Tab id="candidate-tab-emails" aria-controls="candidate-tabpanel-emails" value="emails" label={t("Email")} />}
+              {application.can_manage_hr_notes && <Tab id="candidate-tab-notes" aria-controls="candidate-tabpanel-notes" value="notes" label={t("Ghi chú")} />}
+              {application.can_update_status && (
+                <Tab
+                  id="candidate-tab-history"
+                  aria-controls="candidate-tabpanel-history"
+                  value="history"
+                  label={(
+                    <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
+                      <span>{t("Trùng & Lịch sử ({0})", history.length)}</span>
+                      {application.has_duplicate_warning && (
+                        <Box
+                          component="span"
+                          aria-label={t("Có cảnh báo trùng lặp")}
+                          sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: '#D92D20', display: 'inline-block' }}
+                        />
+                      )}
+                    </Box>
+                  )}
                 />
-              ))}
+              )}
+            </Tabs>
+          </Box>
+
+          <Box id="candidate-tabpanel-assessment" role="tabpanel" aria-labelledby="candidate-tab-assessment" sx={{ display: activeTab === 'assessment' ? 'block' : 'none' }}>
+            <Typography variant="h4" sx={{ fontSize: 16, fontWeight: 600, color: '#0A2B57', mb: 2 }}>{t("Kết quả đánh giá theo tiêu chí")}</Typography>
+
+            {criteriaResults.length === 0 ? (
+              <Card>
+                <CardContent sx={{ textAlign: 'center', py: 6, color: 'text.secondary' }}>{assessment && !canViewEvidence ? t("Bản đánh giá này chỉ được chia sẻ ở chế độ tóm tắt.") : t("Chưa có kết quả đánh giá cho hồ sơ này")}</CardContent>
+              </Card>
+            ) : (
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                {criteriaResults.map((result) => (
+                  <EvidenceCard
+                    key={result.criterion_id}
+                    result={result}
+                    isPdf={isPdf}
+                    hasCv={Boolean(cvUrl)}
+                    selected={selectedEvidenceId === result.criterion_id}
+                    onJumpToPage={(page, criterionId) => { setSelectedEvidenceId(criterionId); jumpToPage(page); }}
+                    signoff={result.result_id ? signoffs[result.result_id] || null : null}
+                    canReview={Boolean(application.can_update_status)}
+                    onSignoff={handleEvidenceSignoff}
+                  />
+                ))}
+              </Box>
+            )}
+          </Box>
+
+          {/* Sibling keys must differ: both panels used key={applicantId}, which React reports as duplicate keys. */}
+          {application.can_view_cv && (
+            <Box id="candidate-tabpanel-profile" role="tabpanel" aria-labelledby="candidate-tab-profile" sx={{ display: activeTab === 'profile' ? 'block' : 'none' }}>
+              <CandidateProfilePanel key={`profile-${applicantId}`} applicationId={applicantId} canEdit={!!application.can_update_status} onSaved={() => { loadData(); }} />
+            </Box>
+          )}
+          <Box id="candidate-tabpanel-interviews" role="tabpanel" aria-labelledby="candidate-tab-interviews" sx={{ display: activeTab === 'interviews' ? 'block' : 'none' }}>
+            <InterviewPanel
+              key={`interviews-${applicantId}`}
+              applicationId={applicantId}
+              refreshTrigger={signoffVersion}
+              onInviteEmail={application.can_update_status
+                ? (time, place) => setEmailRequest({
+                    applicationId: applicantId,
+                    template: 'INTERVIEW_INVITE',
+                    trigger: 'MANUAL',
+                    nonce: Date.now(),
+                    prefillInterview: { time, place },
+                  })
+                : undefined}
+            />
+          </Box>
+          {application.can_update_status && (
+            <Box id="candidate-tabpanel-emails" role="tabpanel" aria-labelledby="candidate-tab-emails" sx={{ display: activeTab === 'emails' ? 'block' : 'none' }}>
+              <CandidateEmailPanel key={`emails-${applicantId}`} applicationId={applicantId} request={emailRequest} />
+            </Box>
+          )}
+          {application.can_manage_hr_notes && (
+            <Box id="candidate-tabpanel-notes" role="tabpanel" aria-labelledby="candidate-tab-notes" sx={{ display: activeTab === 'notes' ? 'block' : 'none' }}>
+              <HRNotesPanel key={`notes-${applicantId}`} applicationId={applicantId} />
+            </Box>
+          )}
+          {application.can_update_status && (
+            <Box id="candidate-tabpanel-history" role="tabpanel" aria-labelledby="candidate-tab-history" sx={{ display: activeTab === 'history' ? 'block' : 'none' }}>
+              <CrossDuplicatesPanel key={`duplicates-${applicantId}`} applicationId={applicantId}
+                versionKey={JSON.stringify(application.identity)} />
+              <Accordion defaultExpanded disableGutters elevation={0} sx={{ mb: 3, border: '1px solid', borderColor: 'divider', borderRadius: '10px !important', '&:before': { display: 'none' } }}>
+                <AccordionSummary expandIcon={<ExpandMoreIcon />} aria-controls="status-history-content" id="status-history-header">
+                  <Typography fontWeight={600}>{t("Lịch sử trạng thái ")}{history.length > 0 && `(${history.length})`}</Typography>
+                </AccordionSummary>
+                <AccordionDetails id="status-history-content">
+                  {historyError ? <Alert severity="error">{t(historyError)}</Alert> : history.length === 0 ? (
+                    <Typography variant="body2" color="text.secondary">{t("Chưa có thay đổi trạng thái.")}</Typography>
+                  ) : history.map(event => (
+                    <Box key={event.event_id} sx={{ py: 1.5, borderTop: '1px solid #EDF1F5' }}>
+                      <Typography variant="body2" fontWeight={600}>
+                        {event.previous_status && isApplicationStatus(event.previous_status) ? t(APPLICATION_STATUSES[event.previous_status].label) : event.previous_status || '—'} →{' '}
+                        {isApplicationStatus(event.new_status) ? t(APPLICATION_STATUSES[event.new_status].label) : event.new_status}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">{event.changed_by_name || 'HR'} · {new Date(event.changed_at).toLocaleString(dateLocale)}</Typography>
+                      {event.reason && <Typography variant="body2" sx={{ mt: 0.5, whiteSpace: 'pre-wrap' }}>{t("Lý do: ")}{event.reason}</Typography>}
+                      {event.note && <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-wrap' }}>{t("Ghi chú: ")}{event.note}</Typography>}
+                    </Box>
+                  ))}
+                </AccordionDetails>
+              </Accordion>
             </Box>
           )}
         </Grid>
 
-        {/* Right Column: CV Viewer */}
-        <Grid item xs={12} md={6}>
+        {/* Right Column: Sticky CV Viewer */}
+        <Grid item xs={12} md={6} sx={{ position: { md: 'sticky' }, top: { md: 136 }, alignSelf: 'flex-start' }}>
           <CVDocumentViewer
             cvUrl={cvUrl}
             cvError={cvError}
@@ -624,55 +748,11 @@ export default function ApplicantDetailPage() {
         </Grid>
       </Grid>
 
-      {/* Sibling keys must differ: both panels used key={applicantId}, which React reports as duplicate keys. */}
-      {application.can_view_cv && <CandidateProfilePanel key={`profile-${applicantId}`} applicationId={applicantId} canEdit={!!application.can_update_status} onSaved={() => { loadData(); }} />}
-      <InterviewPanel
-        key={`interviews-${applicantId}`}
-        applicationId={applicantId}
-        refreshTrigger={signoffVersion}
-        onInviteEmail={application.can_update_status
-          ? (time, place) => setEmailRequest({
-              applicationId: applicantId,
-              template: 'INTERVIEW_INVITE',
-              trigger: 'MANUAL',
-              nonce: Date.now(),
-              prefillInterview: { time, place },
-            })
-          : undefined}
-      />
-      {application.can_update_status && <CandidateEmailPanel key={`emails-${applicantId}`} applicationId={applicantId} request={emailRequest} />}
-      {application.can_manage_hr_notes && <HRNotesPanel key={`notes-${applicantId}`} applicationId={applicantId} />}
-      {application.can_update_status && <CrossDuplicatesPanel key={`duplicates-${applicantId}`} applicationId={applicantId}
-        versionKey={JSON.stringify(application.identity)} />}
-
-      {application.can_update_status && (
-        <Accordion disableGutters elevation={0} sx={{ mb: 3, border: '1px solid', borderColor: 'divider', borderRadius: '10px !important', '&:before': { display: 'none' } }}>
-          <AccordionSummary expandIcon={<ExpandMoreIcon />} aria-controls="status-history-content" id="status-history-header">
-            <Typography fontWeight={600}>{t("Lịch sử trạng thái ")}{history.length > 0 && `(${history.length})`}</Typography>
-          </AccordionSummary>
-          <AccordionDetails id="status-history-content">
-            {historyError ? <Alert severity="error">{t(historyError)}</Alert> : history.length === 0 ? (
-              <Typography variant="body2" color="text.secondary">{t("Chưa có thay đổi trạng thái.")}</Typography>
-            ) : history.map(event => (
-              <Box key={event.event_id} sx={{ py: 1.5, borderTop: '1px solid #EDF1F5' }}>
-                <Typography variant="body2" fontWeight={600}>
-                  {event.previous_status && isApplicationStatus(event.previous_status) ? t(APPLICATION_STATUSES[event.previous_status].label) : event.previous_status || '—'} →{' '}
-                  {isApplicationStatus(event.new_status) ? t(APPLICATION_STATUSES[event.new_status].label) : event.new_status}
-                </Typography>
-                <Typography variant="caption" color="text.secondary">{event.changed_by_name || 'HR'} · {new Date(event.changed_at).toLocaleString(dateLocale)}</Typography>
-                {event.reason && <Typography variant="body2" sx={{ mt: 0.5, whiteSpace: 'pre-wrap' }}>{t("Lý do: ")}{event.reason}</Typography>}
-                {event.note && <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-wrap' }}>{t("Ghi chú: ")}{event.note}</Typography>}
-              </Box>
-            ))}
-          </AccordionDetails>
-        </Accordion>
-      )}
-
       {/* Status changes follow the server transition matrix. */}
       <Dialog open={statusDialogOpen} onClose={() => !statusSubmitting && setStatusDialogOpen(false)} maxWidth="sm" fullWidth>
         <DialogTitle>{t("Xác nhận chuyển sang: ")}{selectedLabel}</DialogTitle>
         <DialogContent dividers>
-          <Typography variant="body2" sx={{ mb: 2 }}>{t("            Trạng thái hiện tại:")} <strong>{statusLabel ? t(statusLabel.label) : ""}</strong>{t(". Quyết định và lý do sẽ được lưu vào lịch sử hồ sơ.")}</Typography>
+          <Typography variant="body2" sx={{ mb: 2 }}>{t("Trạng thái hiện tại:")} <strong>{statusLabel ? t(statusLabel.label) : ""}</strong>{t(". Quyết định và lý do sẽ được lưu vào lịch sử hồ sơ.")}</Typography>
           {statusError && <Alert severity="error" sx={{ mb: 2 }}>{t(statusError)}</Alert>}
           {newStatus.startsWith('REJECTED') && (
             <TextField label={t("Lý do loại hồ sơ")} required fullWidth multiline minRows={2} value={statusReason}

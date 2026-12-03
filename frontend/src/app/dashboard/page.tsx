@@ -7,7 +7,7 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
-  Alert, Box, Button, Card, CardContent, Chip, Grid, LinearProgress, Skeleton,
+  Alert, Box, Button, Card, CardActionArea, CardContent, Chip, Grid, LinearProgress, Skeleton,
   Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography,
 } from '@mui/material';
 import WorkOutlineIcon from '@mui/icons-material/WorkOutline';
@@ -97,10 +97,10 @@ function DashboardContent() {
   const shownItems = useMemo(() => (workQueue ? filterWorkQueue(workQueue.items, filter) : []), [workQueue, filter]);
 
   const cards = summary ? [
-    { label: t("Vị trí đang mở"), value: summary.open_positions, icon: <WorkOutlineIcon />, color: '#134D8B', bg: '#EAF3FC' },
-    { label: t("Tổng hồ sơ"), value: summary.total_applications, icon: <PeopleOutlineIcon />, color: '#0A2B57', bg: '#EAF3FC' },
-    { label: t("CV cần HR kiểm tra"), value: summary.files_needing_hr_review, icon: <WarningAmberIcon />, color: '#B54708', bg: '#FFFAEB' },
-    { label: t("Đã shortlist"), value: summary.applications_by_status.SHORTLIST, icon: <FactCheckOutlinedIcon />, color: '#067647', bg: '#ECFDF3' },
+    { label: t("Vị trí đang mở"), value: summary.open_positions, icon: <WorkOutlineIcon />, color: '#134D8B', bg: '#EAF3FC', href: '/positions?status=OPEN' },
+    { label: t("Tổng hồ sơ"), value: summary.total_applications, icon: <PeopleOutlineIcon />, color: '#0A2B57', bg: '#EAF3FC', href: '/positions' },
+    { label: t("CV cần HR kiểm tra"), value: summary.files_needing_hr_review, icon: <WarningAmberIcon />, color: '#B54708', bg: '#FFFAEB', href: '#work-queue' },
+    { label: t("Đã shortlist"), value: summary.applications_by_status.SHORTLIST, icon: <FactCheckOutlinedIcon />, color: '#067647', bg: '#ECFDF3', href: '/shortlist' },
   ] : [];
 
   return (
@@ -128,16 +128,30 @@ function DashboardContent() {
           <Grid container spacing={2} sx={{ mb: 3 }}>
             {cards.map(card => (
               <Grid item xs={12} sm={6} lg={3} key={card.label}>
-                <Card sx={{ height: '100%', border: '1px solid #E9EEF4', boxShadow: '0 2px 10px rgba(10,43,87,.04)' }}>
-                  <CardContent sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 2 }}>
-                    <Box>
-                      <Typography variant="body2" color="text.secondary">{card.label}</Typography>
-                      <Typography variant="h3" sx={{ mt: 1, fontSize: 30, fontWeight: 700, color: card.color }}>{card.value}</Typography>
-                    </Box>
-                    <Box sx={{ display: 'grid', placeItems: 'center', width: 42, height: 42, borderRadius: 2, bgcolor: card.bg, color: card.color }}>
-                      {card.icon}
-                    </Box>
-                  </CardContent>
+                <Card
+                  sx={{
+                    height: '100%',
+                    border: '1px solid #E9EEF4',
+                    boxShadow: '0 2px 10px rgba(10,43,87,.04)',
+                    transition: 'border-color 0.15s ease, box-shadow 0.15s ease',
+                    '&:hover': { borderColor: '#0A2B57', boxShadow: '0 6px 18px rgba(10,43,87,.09)' },
+                  }}
+                >
+                  <CardActionArea
+                    component={card.href.startsWith('#') ? 'a' : Link}
+                    href={card.href}
+                    sx={{ height: '100%', display: 'block' }}
+                  >
+                    <CardContent sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 2 }}>
+                      <Box>
+                        <Typography variant="body2" color="text.secondary">{card.label}</Typography>
+                        <Typography variant="h3" className="tabular-nums" sx={{ mt: 1, fontSize: 30, fontWeight: 700, color: card.color }}>{card.value}</Typography>
+                      </Box>
+                      <Box sx={{ display: 'grid', placeItems: 'center', width: 42, height: 42, borderRadius: 2, bgcolor: card.bg, color: card.color, flexShrink: 0 }}>
+                        {card.icon}
+                      </Box>
+                    </CardContent>
+                  </CardActionArea>
                 </Card>
               </Grid>
             ))}
@@ -147,7 +161,7 @@ function DashboardContent() {
             <Alert severity="info" sx={{ mb: 3 }} action={<Button component={Link} href="/positions" color="inherit">{t("Xem vị trí")}</Button>}>{t("Chưa có hồ sơ trong phạm vi bạn được phép xem. Hãy bắt đầu từ một vị trí tuyển dụng.")}</Alert>
           )}
 
-          <Box sx={{ mb: 4 }}>
+          <Box id="work-queue" sx={{ mb: 4, scrollMarginTop: 76 }}>
             <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 2, flexWrap: 'wrap', mb: 2 }}>
               <Box>
                 <Typography variant="h2" sx={{ fontSize: 19, color: '#0A2B57' }}>{t("Việc cần làm")}</Typography>
@@ -178,14 +192,37 @@ function DashboardContent() {
                   <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, mb: 2 }}>{t("Các giai đoạn do HR cập nhật")}</Typography>
                   <TableContainer>
                     <Table size="small" aria-label={t("Phân bố trạng thái hồ sơ")}>
-                      <TableHead><TableRow><TableCell>{t("Trạng thái")}</TableCell><TableCell align="right">{t("Số hồ sơ")}</TableCell></TableRow></TableHead>
+                      <TableHead><TableRow><TableCell>{t("Trạng thái")}</TableCell><TableCell sx={{ display: { xs: 'none', sm: 'table-cell' }, width: 120 }}>{t("Tỷ lệ")}</TableCell><TableCell align="right">{t("Số hồ sơ")}</TableCell></TableRow></TableHead>
                       <TableBody>
-                        {(Object.keys(APPLICATION_STATUSES) as ApplicationStatus[]).map(code => (
-                          <TableRow key={code}>
-                            <TableCell><StatusBadge type={APPLICATION_STATUSES[code].badge} label={t(APPLICATION_STATUSES[code].label)} /></TableCell>
-                            <TableCell align="right" sx={{ fontWeight: 600 }}>{summary.applications_by_status[code] ?? 0}</TableCell>
-                          </TableRow>
-                        ))}
+                        {(Object.keys(APPLICATION_STATUSES) as ApplicationStatus[]).map(code => {
+                          const count = summary.applications_by_status[code] ?? 0;
+                          const share = summary.total_applications > 0 ? Math.min(100, Math.round((count / summary.total_applications) * 100)) : 0;
+                          return (
+                            <TableRow key={code}>
+                              <TableCell><StatusBadge type={APPLICATION_STATUSES[code].badge} label={t(APPLICATION_STATUSES[code].label)} /></TableCell>
+                              <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
+                                <LinearProgress
+                                  variant="determinate"
+                                  value={share}
+                                  sx={{
+                                    height: 6,
+                                    borderRadius: 3,
+                                    bgcolor: '#EEF2F7',
+                                    '& .MuiLinearProgress-bar': { bgcolor: '#134D8B', borderRadius: 3 },
+                                  }}
+                                />
+                              </TableCell>
+                              <TableCell align="right" className="tabular-nums" sx={{ fontWeight: 600 }}>
+                                {count}
+                                {summary.total_applications > 0 && (
+                                  <Typography component="span" variant="caption" color="text.secondary" sx={{ ml: 0.75 }}>
+                                    ({share}%)
+                                  </Typography>
+                                )}
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })}
                       </TableBody>
                     </Table>
                   </TableContainer>

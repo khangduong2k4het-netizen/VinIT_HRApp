@@ -8,7 +8,7 @@ import { useRouter, usePathname } from 'next/navigation';
 import { useState, useEffect } from 'react';
 import Sidebar, { DRAWER_COLLAPSED_WIDTH, DRAWER_WIDTH } from './Sidebar';
 import Header, { APPBAR_HEIGHT } from './Header';
-import { authApi } from '@/lib/api';
+import { authApi, scorecardApi } from '@/lib/api';
 
 // Pages that never require (or show) the signed-in workspace: login, first-admin
 // setup, forced password change, and the candidate-facing application portal.
@@ -28,6 +28,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const [authError, setAuthError] = useState<string | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [pendingScorecards, setPendingScorecards] = useState(0);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -78,6 +79,19 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname, router, attempt]);
 
+  useEffect(() => {
+    if (!authenticated) { setPendingScorecards(0); return; }
+    let active = true;
+    scorecardApi.mine()
+      .then(res => {
+        if (!active) return;
+        const summary = res.data?.summary;
+        if (summary) setPendingScorecards((summary.not_started || 0) + (summary.in_progress || 0));
+      })
+      .catch(() => { if (active) setPendingScorecards(0); });
+    return () => { active = false; };
+  }, [authenticated, pathname]);
+
   if (isPublicPath(pathname)) return <>{children}</>;
   if (isLoading || (!authenticated && !authError)) return (
     <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '100vh', bgcolor: '#F6F8FB' }}>
@@ -92,7 +106,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     </Box>
   );
 
+  const isAdmin = systemRoles.includes('ADMIN');
   const isHr = systemRoles.some(role => ['ADMIN', 'HR_LEAD', 'HR_RECRUITER'].includes(role));
+  const isLead = systemRoles.includes('HR_LEAD') || positionLead;
   const drawerWidth = sidebarCollapsed ? DRAWER_COLLAPSED_WIDTH : DRAWER_WIDTH;
 
   return (
@@ -100,17 +116,20 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       <Sidebar
         mobileOpen={mobileOpen}
         onClose={() => setMobileOpen(false)}
-        isAdmin={systemRoles.includes('ADMIN')}
-        isLead={systemRoles.includes('HR_LEAD') || positionLead}
+        isAdmin={isAdmin}
+        isLead={isLead}
         isHr={isHr}
         collapsed={sidebarCollapsed}
         onToggleCollapse={toggleSidebar}
+        badges={pendingScorecards > 0 ? { '/shortlist': pendingScorecards } : undefined}
       />
       <Header
         onOpenMenu={() => setMobileOpen(true)}
         profile={profile}
         drawerWidth={drawerWidth}
         isHr={isHr}
+        isAdmin={isAdmin}
+        isLead={isLead}
       />
       <Box
         component="main"

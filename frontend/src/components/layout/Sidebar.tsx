@@ -32,7 +32,7 @@ import { onUrlStateChange, recallPage, rememberPage, sectionFor } from '@/lib/na
 const DRAWER_WIDTH = 248;
 const DRAWER_COLLAPSED_WIDTH = 72;
 
-const menuGroups = [
+export const menuGroups = [
   {
     label: 'Công việc tuyển dụng',
     items: [
@@ -77,6 +77,7 @@ interface SidebarProps {
   isLead?: boolean;
   collapsed?: boolean;
   onToggleCollapse?: () => void;
+  badges?: Record<string, number>;
 }
 
 export default function Sidebar({
@@ -87,6 +88,7 @@ export default function Sidebar({
   isLead = false,
   collapsed = false,
   onToggleCollapse,
+  badges = {},
 }: SidebarProps) {
   const { t } = useI18n();
   const pathname = usePathname();
@@ -225,6 +227,7 @@ export default function Sidebar({
                   </Typography>
                 )}
                 {visibleItems.map(item => {
+                  const badgeCount = badges[item.href] || 0;
                   const selected = ['/admin', '/reports'].includes(item.href)
                     ? pathname === item.href
                     : pathname.startsWith(item.href);
@@ -272,19 +275,61 @@ export default function Sidebar({
                           color: selected ? '#0A2B57' : '#64748B',
                           minWidth: isCollapsed ? 0 : 32,
                           justifyContent: 'center',
+                          position: 'relative',
                         }}
                       >
                         {item.icon}
+                        {isCollapsed && badgeCount > 0 && (
+                          <Box
+                            component="span"
+                            aria-label={t('{0} việc cần xử lý', badgeCount)}
+                            sx={{
+                              position: 'absolute',
+                              top: -2,
+                              right: 2,
+                              width: 7,
+                              height: 7,
+                              borderRadius: '50%',
+                              bgcolor: '#C72127',
+                            }}
+                          />
+                        )}
                       </ListItemIcon>
                       {!isCollapsed && (
-                        <ListItemText
-                          primary={t(item.text)}
-                          primaryTypographyProps={{
-                            fontSize: 13.5,
-                            fontWeight: selected ? 600 : 500,
-                            noWrap: true,
-                          }}
-                        />
+                        <>
+                          <ListItemText
+                            primary={t(item.text)}
+                            primaryTypographyProps={{
+                              fontSize: 13.5,
+                              fontWeight: selected ? 600 : 500,
+                              noWrap: true,
+                            }}
+                          />
+                          {badgeCount > 0 && (
+                            <Box
+                              component="span"
+                              aria-label={t('{0} việc cần xử lý', badgeCount)}
+                              className="tabular-nums"
+                              sx={{
+                                ml: 0.75,
+                                px: 0.75,
+                                minWidth: 20,
+                                height: 18,
+                                borderRadius: '999px',
+                                bgcolor: '#FDF2F2',
+                                color: '#C72127',
+                                border: '1px solid #F5C2C4',
+                                fontSize: 11,
+                                fontWeight: 700,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              }}
+                            >
+                              {badgeCount > 99 ? '99+' : badgeCount}
+                            </Box>
+                          )}
+                        </>
                       )}
                     </ListItemButton>
                   );
