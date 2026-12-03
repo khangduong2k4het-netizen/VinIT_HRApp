@@ -1,5 +1,5 @@
 from fastapi import APIRouter
-from . import quality, cross_duplicates, candidate_reports, public_intake, talent_pool, partner_intake, candidate_emails, mailbox, interviews, evidence_signoffs
+from . import quality, cross_duplicates, candidate_reports, public_intake, talent_pool, partner_intake, candidate_emails, mailbox, interviews, evidence_signoffs, candidate_accounts
 from . import auth, users, positions, criteria, applications, assessments, shortlist, dashboard, admin, account_admin, reset_requests, admin_recovery, operations, candidate_details, departments, retention, rubric_library, scorecards, analytics
 
 api_router = APIRouter()
@@ -27,6 +27,7 @@ api_router.include_router(analytics.router, prefix="/analytics", tags=["Operatio
 api_router.include_router(retention.router, prefix="/retention", tags=["Retention & Deletion"])
 api_router.include_router(public_intake.router, prefix="/public", tags=["Public Application Portal"])
 api_router.include_router(public_intake.manage_router, prefix="/positions", tags=["Public Application Portal"])
+api_router.include_router(candidate_accounts.router, prefix="/public", tags=["Candidate Accounts"])
 api_router.include_router(partner_intake.router, prefix="/intake", tags=["Partner Candidate Site"])
 api_router.include_router(talent_pool.router, prefix="/talent-pool", tags=["Talent Pool"])
 api_router.include_router(candidate_emails.router, prefix="/candidate-emails", tags=["Candidate Emails"])

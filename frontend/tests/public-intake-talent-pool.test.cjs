@@ -138,3 +138,14 @@ test('only the language provider stores the chosen language, so /apply cannot re
   assert.match(provider, /getItem\('hra_locale'\) === 'en'/);
   assert.equal((provider.match(/setItem\('hra_locale'/g) || []).length, 1);
 });
+
+test('/apply upgrade: facets, filters, JD blocks and deep-link source', () => {
+  const src = fs.readFileSync(path.join(__dirname, '../src/lib/publicApply.ts'), 'utf8');
+  const page = fs.readFileSync(path.join(__dirname, '../src/app/apply/page.tsx'), 'utf8');
+  assert.match(src, /export function facetCounts/);
+  assert.match(src, /export function parseJdBlocks/);
+  assert.match(page, /addEventListener\('popstate'/);
+  assert.match(page, /pushState\(/);
+  assert.match(page, /Xóa bộ lọc/);
+  assert.match(page, /CONSENT_NOTICE_VERSION|consentProcessing/);
+});
