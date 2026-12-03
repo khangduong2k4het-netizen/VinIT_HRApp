@@ -45,6 +45,7 @@ import PageHeader from '@/components/common/PageHeader';
 import EmptyState from '@/components/common/EmptyState';
 import StatusBadge from '@/components/common/StatusBadge';
 import Link from 'next/link';
+import { errorMessage } from '@/lib/errors';
 
 interface FeedbackItem {
   feedback_id: string;
@@ -116,7 +117,7 @@ export default function ShortlistPage() {
       setShares(res.data || []); setError(null);
       setMyScorecards(mine?.data || null);
     } catch (err: any) {
-      setError(err.response?.data?.detail || t("Không thể tải danh sách shortlist"));
+      setError(errorMessage(err, t("Không thể tải danh sách shortlist")));
     } finally {
       setLoading(false);
     }
@@ -132,7 +133,7 @@ export default function ShortlistPage() {
       const res = await shortlistApi.getDetail(share.share_id);
       setSelectedShare(current => current?.share_id === share.share_id ? res.data : current);
     } catch (err: any) {
-      setDetailError(err.response?.data?.detail || t("Không thể tải chi tiết shortlist"));
+      setDetailError(errorMessage(err, t("Không thể tải chi tiết shortlist")));
     } finally {
       setDetailLoading(false);
     }
@@ -175,7 +176,7 @@ export default function ShortlistPage() {
       // Refresh list to update counts
       await loadData();
     } catch (err: any) {
-      setDetailError(err.response?.data?.detail || t("Không thể gửi phản hồi"));
+      setDetailError(errorMessage(err, t("Không thể gửi phản hồi")));
     } finally {
       setSubmittingFeedback(false);
     }
@@ -189,7 +190,7 @@ export default function ShortlistPage() {
       setRevokeShare(null); notify(t("Đã thu hồi quyền truy cập shortlist."));
       await loadData();
     } catch (err: any) {
-      setRevokeError(err.response?.data?.detail || t("Không thể thu hồi shortlist"));
+      setRevokeError(errorMessage(err, t("Không thể thu hồi shortlist")));
     } finally { setRevokeLoading(false); }
   };
 

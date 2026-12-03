@@ -63,6 +63,7 @@ import {
 } from '@/lib/applicantReview';
 import type { ApplicationWithAssessment, EvidenceSignoff, EvidenceSignoffReasonCode } from '@/types';
 import { APPLICATION_STATUSES, APPLICATION_TRANSITIONS, isApplicationStatus } from '@/lib/applicationStatus';
+import { errorMessage } from '@/lib/errors';
 
 interface StatusEvent {
   event_id: string;
@@ -175,7 +176,7 @@ export default function ApplicantDetailPage() {
     } catch (err: any) {
       if (currentRequest === requestId.current) {
         if (err.response?.status === 403 || err.response?.status === 404) setApplication(null);
-        setError(err.response?.data?.detail || t("Không thể tải thông tin hồ sơ"));
+        setError(errorMessage(err, t("Không thể tải thông tin hồ sơ")));
       }
     } finally { if (currentRequest === requestId.current) setLoading(false); }
   }, [applicantId, positionId, t]);
@@ -230,7 +231,7 @@ export default function ApplicantDetailPage() {
       else if (rejected) setEmailRequest({ applicationId: applicantId, template: 'REJECTION', trigger: 'STATUS_CHANGE', nonce: Date.now() });
       await loadData();
     } catch (err: any) {
-      setStatusError(err.response?.data?.detail || t("Cập nhật trạng thái không thành công"));
+      setStatusError(errorMessage(err, t("Cập nhật trạng thái không thành công")));
     } finally { setStatusSubmitting(false); }
   };
 
@@ -243,7 +244,7 @@ export default function ApplicantDetailPage() {
       setReprocessOperationId(res.data.operation_id);
       notify(t("Đã đưa CV vào hàng đợi xử lý lại."), 'info');
     } catch (err: any) {
-      setReprocessError(err.response?.data?.detail || t("Không thể đưa CV vào hàng đợi xử lý lại."));
+      setReprocessError(errorMessage(err, t("Không thể đưa CV vào hàng đợi xử lý lại.")));
       setReprocessing(false);
     }
   };
@@ -297,7 +298,7 @@ export default function ApplicantDetailPage() {
       }
       await loadData();
     } catch (err: any) {
-      setError(err.response?.data?.detail || t("Cập nhật trạng thái không thành công"));
+      setError(errorMessage(err, t("Cập nhật trạng thái không thành công")));
     } finally {
       setQuickBusy(false);
     }

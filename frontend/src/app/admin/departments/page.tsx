@@ -9,8 +9,10 @@ import {
 import AddIcon from '@mui/icons-material/Add';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import { useI18n } from '@/i18n/I18nProvider';
+import { useConfirm } from '@/components/common/ConfirmProvider';
 import { departmentsApi } from '@/lib/api';
 import type { Department } from '@/types';
+import { errorMessage } from '@/lib/errors';
 
 const renderCode = (codeFormat: string, sequence: number) =>
   codeFormat.replace(/\{SEQ(?::(0+))?\}/, (_match, zeros: string | undefined) =>
@@ -18,6 +20,7 @@ const renderCode = (codeFormat: string, sequence: number) =>
 
 export default function AdminDepartmentsPage() {
   const { t } = useI18n();
+  const askConfirm = useConfirm();
   const [items, setItems] = useState<Department[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -37,7 +40,7 @@ export default function AdminDepartmentsPage() {
       const response = await departmentsApi.list(true);
       setItems(response.data);
     } catch (err: any) {
-      setError(err.response?.data?.detail || t("Không thể tải danh sách phòng ban."));
+      setError(errorMessage(err, t("Không thể tải danh sách phòng ban.")));
     } finally {
       setLoading(false);
     }
@@ -87,14 +90,14 @@ export default function AdminDepartmentsPage() {
       resetForm();
       await load();
     } catch (err: any) {
-      setDialogError(err.response?.data?.detail || t("Không thể lưu phòng ban."));
+      setDialogError(errorMessage(err, t("Không thể lưu phòng ban.")));
     } finally {
       setSaving(false);
     }
   };
 
   const remove = async (department: Department) => {
-    if (!window.confirm(t("Xóa phòng ban {0}?", department.name))) return;
+    if (!(await askConfirm(t("Xóa phòng ban {0}?", department.name), { destructive: true }))) return;
     setError(null);
     setSuccess(null);
     try {
@@ -102,7 +105,7 @@ export default function AdminDepartmentsPage() {
       setSuccess(t("Đã xóa phòng ban."));
       await load();
     } catch (err: any) {
-      setError(err.response?.data?.detail || t("Không thể xóa phòng ban."));
+      setError(errorMessage(err, t("Không thể xóa phòng ban.")));
     }
   };
 

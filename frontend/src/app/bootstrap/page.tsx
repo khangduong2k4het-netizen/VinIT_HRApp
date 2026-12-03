@@ -7,6 +7,7 @@ import { Alert, Box, Button, Card, CardContent, CircularProgress, TextField, Typ
 import LanguageSwitcher from '@/i18n/LanguageSwitcher';
 import { useI18n } from '@/i18n/I18nProvider';
 import { authApi } from '@/lib/api';
+import { errorMessage } from '@/lib/errors';
 
 export default function BootstrapPage() {
   const { t } = useI18n();
@@ -39,7 +40,7 @@ export default function BootstrapPage() {
       await authApi.bootstrap({ email: email.trim(), display_name: name.trim(), password, setup_token: token });
       setPassword(''); setConfirm(''); setToken(''); setSuccess(true); setAvailable(false);
     } catch (err: any) {
-      setError(err.response?.data?.detail || t("Không thể khởi tạo Admin."));
+      setError(errorMessage(err, t("Không thể khởi tạo Admin.")));
     } finally { setLoading(false); }
   };
 

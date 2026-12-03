@@ -1,6 +1,7 @@
 'use client';
 
 import { useToast } from '@/components/common/ToastProvider';
+import { errorMessage } from '@/lib/errors';
 
 // F3.03 email channel: CVs received by email. HR places those HRA could not match to a position.
 import * as React from 'react';
@@ -74,7 +75,7 @@ export default function MailTriagePage() {
         data.forEach(item => { if (!next[item.message_id] && item.suggestions?.[0]) next[item.message_id] = item.suggestions[0].position_id; });
         return next;
       });
-    } catch (err: any) { setError(err.response?.data?.detail || t('Không thể tải hộp thư CV.')); setItems([]); }
+    } catch (err: any) { setError(errorMessage(err, t('Không thể tải hộp thư CV.'))); setItems([]); }
   }, [tab, t]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { positionsApi.listAll().then(all => setPositions(all.filter((p: any) => p.status === 'OPEN'))).catch(() => setPositions([])); }, []);
@@ -95,12 +96,12 @@ export default function MailTriagePage() {
       const res = await mailboxApi.assign(item.message_id, positionId);
       notify(res.data.status === 'DUPLICATE' ? t('CV này đã có trong vị trí, không tạo hồ sơ mới.') : t('Đã đưa CV vào vị trí. Hệ thống đang đọc và chấm CV.'));
       await load();
-    } catch (err: any) { setError(err.response?.data?.detail || t('Không thể đưa CV vào vị trí.')); }
+    } catch (err: any) { setError(errorMessage(err, t('Không thể đưa CV vào vị trí.'))); }
     finally { setBusy(null); }
   };
   const ignore = async (item: Item) => {
     try { setBusy(item.message_id); setError(null); await mailboxApi.ignore(item.message_id); notify(t('Đã bỏ qua thư.')); await load(); }
-    catch (err: any) { setError(err.response?.data?.detail || t('Không thể bỏ qua thư.')); }
+    catch (err: any) { setError(errorMessage(err, t('Không thể bỏ qua thư.'))); }
     finally { setBusy(null); }
   };
   const retry = async (item: Item) => {
@@ -109,7 +110,7 @@ export default function MailTriagePage() {
       await mailboxApi.retry(item.message_id);
       notify(t('Đã thử đọc lại thư.'));
       await load();
-    } catch (err: any) { setError(err.response?.data?.detail || t('Không thể đọc lại thư lúc này.')); }
+    } catch (err: any) { setError(errorMessage(err, t('Không thể đọc lại thư lúc này.'))); }
     finally { setBusy(null); }
   };
 

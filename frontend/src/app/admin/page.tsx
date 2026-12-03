@@ -10,6 +10,7 @@ import {
 } from '@mui/material';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import { adminApi } from '@/lib/api';
+import { errorMessage } from '@/lib/errors';
 
 type WorkerHealth = { pending: number; processing: number; stale_heartbeat: number; long_running: number; failed_24h: number; recoveries_24h: number; oldest_pending_seconds: number };
 type RuntimeConfig = { config_id?: string | null; provider: string; provider_name?: string | null; model_name: string; api_base?: string | null; temperature_default: number; external_api_allowed: boolean; api_key_configured?: boolean; api_key_hint?: string | null };
@@ -65,7 +66,7 @@ export default function AdminPage() {
       setTestResult(null);
       setTemperature(String(current.temperature_default));
     } catch (err: any) {
-      setError(err.response?.data?.detail || t("Không thể tải cấu hình AI và trạng thái hàng đợi."));
+      setError(errorMessage(err, t("Không thể tải cấu hình AI và trạng thái hàng đợi.")));
     } finally { setLoading(false); }
   }, [t]);
   useEffect(() => { load(); }, [load]);
@@ -99,7 +100,7 @@ export default function AdminPage() {
       await adminApi.enableAiConfig(created.data.config_id);
       await load();
       setSuccess(t("Đã kích hoạt phiên bản cấu hình. Tác vụ đang chạy tiếp tục dùng cấu hình đã ghim."));
-    } catch (err: any) { setError(err.response?.data?.detail || t("Không thể kích hoạt cấu hình AI.")); }
+    } catch (err: any) { setError(errorMessage(err, t("Không thể kích hoạt cấu hình AI."))); }
     finally { setSaving(false); }
   };
   const testConnection = async () => {
@@ -122,14 +123,14 @@ export default function AdminPage() {
       });
       setTestResult(response.data);
     } catch (err: any) {
-      setTestResult({ ok: false, message: err.response?.data?.detail || "Không thể kiểm tra kết nối tới nhà cung cấp." });
+      setTestResult({ ok: false, message: errorMessage(err, "Không thể kiểm tra kết nối tới nhà cung cấp.") });
     } finally { setTesting(false); }
   };
   const activate = async (id: string) => {
     try {
       setSaving(true); setError(null); setSuccess(null);
       await adminApi.enableAiConfig(id); await load(); setSuccess(t("Đã kích hoạt phiên bản cấu hình."));
-    } catch (err: any) { setError(err.response?.data?.detail || t("Không thể kích hoạt cấu hình AI.")); }
+    } catch (err: any) { setError(errorMessage(err, t("Không thể kích hoạt cấu hình AI."))); }
     finally { setSaving(false); }
   };
 

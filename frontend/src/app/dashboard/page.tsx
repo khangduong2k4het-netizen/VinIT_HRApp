@@ -26,6 +26,7 @@ import {
   EMPTY_FILTER, filterWorkQueue, isFiltering, parseWorkQueueFilter, serializeWorkQueueFilter, type WorkQueueFilter,
 } from '@/lib/workQueueFilters';
 import type { WorkQueueResponse } from '@/types';
+import { errorMessage } from '@/lib/errors';
 
 interface DashboardSummary {
   open_positions: number;
@@ -76,16 +77,16 @@ function DashboardContent() {
         setSummary(summaryResponse.value.data);
       } else {
         const err: any = summaryResponse.reason;
-        setError(err.response?.data?.detail || t("Không thể tải dữ liệu tổng hợp. Vui lòng thử lại."));
+        setError(errorMessage(err, t("Không thể tải dữ liệu tổng hợp. Vui lòng thử lại.")));
       }
       if (queueResponse.status === 'fulfilled') {
         setWorkQueue(queueResponse.value.data);
       } else {
         const err: any = queueResponse.reason;
-        setQueueError(err.response?.data?.detail || t("Không thể tải hàng đợi công việc. Vui lòng thử lại."));
+        setQueueError(errorMessage(err, t("Không thể tải hàng đợi công việc. Vui lòng thử lại.")));
       }
     } catch (err: any) {
-      setError(err.response?.data?.detail || t("Không thể tải dữ liệu tổng hợp. Vui lòng thử lại."));
+      setError(errorMessage(err, t("Không thể tải dữ liệu tổng hợp. Vui lòng thử lại.")));
     } finally {
       setLoading(false);
       setRefreshing(false);

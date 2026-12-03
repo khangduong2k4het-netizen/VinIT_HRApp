@@ -1,6 +1,7 @@
 'use client';
 
 import { useI18n } from '@/i18n/I18nProvider';
+import { useConfirm } from '@/components/common/ConfirmProvider';
 
 import * as React from 'react';
 import {
@@ -44,6 +45,7 @@ import PageHeader from '@/components/common/PageHeader';
 import EmptyState from '@/components/common/EmptyState';
 import StatusBadge from '@/components/common/StatusBadge';
 import { Department, JobFamily, Position, UserSummary } from '@/types';
+import { errorMessage } from '@/lib/errors';
 
 const renderDepartmentCode = (codeFormat: string, sequence: number) =>
   codeFormat.replace(/\{SEQ(?::(0+))?\}/, (_match, zeros: string | undefined) =>
@@ -51,6 +53,7 @@ const renderDepartmentCode = (codeFormat: string, sequence: number) =>
 
 export default function PositionsPage() {
   const { t } = useI18n();
+  const askConfirm = useConfirm();
   const router = useRouter();
   const [positions, setPositions] = useState<Position[]>([]);
   // Kept in the URL (?q=&status=) so Back and the sidebar reopen the same filtered list.
@@ -128,7 +131,7 @@ export default function PositionsPage() {
       if (mayCreate) rubricApi.listFamilies().then(res => setFamilies(res.data || [])).catch(() => setFamilies([]));
       setApplicationTotal(stats?.data?.total_applications ?? null);
     } catch (err: any) {
-      setError(err.response?.data?.detail || t("Không thể tải danh sách vị trí"));
+      setError(errorMessage(err, t("Không thể tải danh sách vị trí")));
     } finally {
       setLoading(false);
     }
@@ -159,7 +162,7 @@ export default function PositionsPage() {
       if (!sample) return;
       const current = formData.jd_content.trim();
       if (current && current !== jdFromTemplate.trim() && current !== sample
-          && !window.confirm(t("Mẫu này có JD mẫu. Thay nội dung JD hiện tại bằng JD mẫu?"))) return;
+          && !(await askConfirm(t("Mẫu này có JD mẫu. Thay nội dung JD hiện tại bằng JD mẫu?")))) return;
       setJdFromTemplate(sample);
       setFormData(prev => ({ ...prev, jd_content: sample }));
     } catch { /* the template is still applied; HR writes the JD */ }
@@ -203,7 +206,7 @@ export default function PositionsPage() {
       }
       await loadPositions();
     } catch (err: any) {
-      setCreateError(err.response?.data?.detail || t("Không thể tạo vị trí mới"));
+      setCreateError(errorMessage(err, t("Không thể tạo vị trí mới")));
     } finally {
       setCreateLoading(false);
     }
@@ -212,7 +215,7 @@ export default function PositionsPage() {
   const handleImportJd = async () => {
     const url = jdUrl.trim();
     if (!url || jdImporting) return;
-    if (formData.jd_content.trim() && !window.confirm(t("Nội dung JD hiện tại sẽ được thay bằng JD lấy từ đường dẫn. Tiếp tục?"))) return;
+    if (formData.jd_content.trim() && !(await askConfirm(t("Nội dung JD hiện tại sẽ được thay bằng JD lấy từ đường dẫn. Tiếp tục?")))) return;
     try {
       setJdImporting(true); setJdImportError(null); setJdImportResult(null);
       const res = await positionsApi.importJd(url);
@@ -232,7 +235,7 @@ export default function PositionsPage() {
       setAiFilled({ title: aiTitle, level: aiLevel, levelInferred: data.level_basis === 'INFERRED' });
       setJdImportResult({ ...data, keptTitle, keptLevel });
     } catch (err: any) {
-      setJdImportError(err.response?.data?.detail || t("Không lấy được JD từ đường dẫn này"));
+      setJdImportError(errorMessage(err, t("Không lấy được JD từ đường dẫn này")));
     } finally {
       setJdImporting(false);
     }
@@ -256,7 +259,7 @@ export default function PositionsPage() {
         setDepartments(departmentResult.value.data || []);
       } else {
         setDepartments([]);
-        setCreateError(departmentResult.reason?.response?.data?.detail || t("Không thể tải danh sách phòng ban."));
+        setCreateError(errorMessage(departmentResult.reason, t("Không thể tải danh sách phòng ban.")));
       }
       if (hmResult.status === 'fulfilled') {
         setHmOptions(hmResult.value.data || []);

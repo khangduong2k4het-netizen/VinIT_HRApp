@@ -22,6 +22,7 @@ import VerifiedUserOutlinedIcon from '@mui/icons-material/VerifiedUserOutlined';
 import FactCheckOutlinedIcon from '@mui/icons-material/FactCheckOutlined';
 import ShieldOutlinedIcon from '@mui/icons-material/ShieldOutlined';
 import { authApi } from '@/lib/api';
+import { errorMessage } from '@/lib/errors';
 
 export default function LoginPage() {
   const { t } = useI18n();
@@ -56,7 +57,7 @@ export default function LoginPage() {
       router.push(response.data.user?.must_change_password ? '/change-password' : '/positions');
     } catch (err: any) {
       setError(
-        err.response?.data?.detail || t("Đăng nhập thất bại, vui lòng kiểm tra lại email và mật khẩu")
+        errorMessage(err, t("Đăng nhập thất bại, vui lòng kiểm tra lại email và mật khẩu"))
       );
     } finally {
       setLoading(false);

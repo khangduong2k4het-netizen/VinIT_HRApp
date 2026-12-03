@@ -12,6 +12,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { authApi, rubricApi } from '@/lib/api';
 import type { JobFamily, RubricTemplateSummary } from '@/types';
+import { errorMessage } from '@/lib/errors';
 
 type StatusFilter = 'ALL' | 'PUBLISHED' | 'DRAFT_ONLY';
 
@@ -59,7 +60,7 @@ export default function RubricLibraryPage() {
         await loadFamilies(systemRoles.includes('ADMIN') || systemRoles.includes('HR_LEAD'));
         setError(null);
       } catch (err: any) {
-        setError(err.response?.data?.detail || t("Không thể tải thư viện rubric"));
+        setError(errorMessage(err, t("Không thể tải thư viện rubric")));
       } finally { setLoading(false); }
     })();
   }, [loadFamilies, t]);
@@ -67,7 +68,7 @@ export default function RubricLibraryPage() {
   useEffect(() => {
     if (loading) return;
     const timer = setTimeout(() => {
-      loadTemplates().catch((err: any) => setError(err.response?.data?.detail || t("Không thể tải danh sách template")));
+      loadTemplates().catch((err: any) => setError(errorMessage(err, t("Không thể tải danh sách template"))));
     }, 250);
     return () => clearTimeout(timer);
   }, [loadTemplates, loading, t]);

@@ -83,6 +83,7 @@ import {
 } from '@/lib/applicantReview';
 import type { RankingItem, UserSummary } from '@/types';
 import { APPLICATION_STATUSES, isApplicationStatus } from '@/lib/applicationStatus';
+import { errorMessage } from '@/lib/errors';
 
 const inScreening = (status?: string) => ['NEW', 'IN_REVIEW', 'SHORTLIST'].includes(status || '');
 
@@ -216,7 +217,7 @@ export default function ApplicantsRankingPage() {
       setRankingItems(merged);
     } catch (err: any) {
       if (err.response?.status === 403) { setForbidden(true); return; }
-      setRankingError(err.response?.data?.detail || t("Không thể tải bảng xếp hạng"));
+      setRankingError(errorMessage(err, t("Không thể tải bảng xếp hạng")));
     } finally {
       setLoading(false);
     }
@@ -301,7 +302,7 @@ export default function ApplicantsRankingPage() {
         pollOperation(opId);
       }
     } catch (err: any) {
-      setError(err.response?.data?.detail || t("Không thể chạy đánh giá"));
+      setError(errorMessage(err, t("Không thể chạy đánh giá")));
       setAssessing(false);
     }
   };
@@ -364,7 +365,7 @@ export default function ApplicantsRankingPage() {
       setShareAllowCv(false);
       notify(t("Đã chia sẻ shortlist. Hiring Manager có thể xem trong mục Shortlist."));
     } catch (err: any) {
-      setShareError(err.response?.data?.detail || t("Không thể chia sẻ shortlist"));
+      setShareError(errorMessage(err, t("Không thể chia sẻ shortlist")));
     } finally {
       setShareSubmitting(false);
     }
@@ -381,7 +382,7 @@ export default function ApplicantsRankingPage() {
       await applicationsApi.updateStatus(appId, newStatus, undefined, decision.overrideNote, decision.overrideReasonCode);
       await loadRanking();
     } catch (err: any) {
-      setError(err.response?.data?.detail || t("Không thể cập nhật trạng thái"));
+      setError(errorMessage(err, t("Không thể cập nhật trạng thái")));
     }
   };
 

@@ -7,6 +7,7 @@ import { Alert, Box, Button, Card, CardContent, CircularProgress, TextField, Typ
 import LanguageSwitcher from '@/i18n/LanguageSwitcher';
 import { useI18n } from '@/i18n/I18nProvider';
 import { authApi } from '@/lib/api';
+import { errorMessage } from '@/lib/errors';
 
 function ResetPasswordForm() {
   const { t } = useI18n();
@@ -29,7 +30,7 @@ function ResetPasswordForm() {
       await authApi.resetPassword(token, password);
       setPassword(''); setConfirm(''); setDone(true);
     } catch (err: any) {
-      setError(err.response?.data?.detail || t("Không thể đặt lại mật khẩu."));
+      setError(errorMessage(err, t("Không thể đặt lại mật khẩu.")));
     } finally { setLoading(false); }
   };
 

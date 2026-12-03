@@ -20,6 +20,7 @@ import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import { interviewsApi, type InterviewFormat, type InterviewStatus } from '@/lib/api';
 import { useI18n } from '@/i18n/I18nProvider';
 import InterviewQuestionSheet, { buildQuestionSheetText } from './InterviewQuestionSheet';
+import { errorMessage } from '@/lib/errors';
 
 type Panelist = { user_id: string; display_name: string; email: string | null; panel_role: 'LEAD_INTERVIEWER' | 'INTERVIEWER' | 'OBSERVER' };
 type Session = {
@@ -125,7 +126,7 @@ export default function InterviewPanel({
       setPanelOptions(res.data.panel_options || []);
       if ((res.data.sessions || []).length > 0) setExpanded(true);
     } catch (err: any) {
-      setError(err.response?.data?.detail || t('Không thể tải lịch phỏng vấn.'));
+      setError(errorMessage(err, t('Không thể tải lịch phỏng vấn.')));
     } finally {
       setLoading(false);
     }

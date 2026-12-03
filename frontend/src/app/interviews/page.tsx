@@ -19,6 +19,7 @@ import EmptyState from '@/components/common/EmptyState';
 import InterviewQuestionSheet, { type SheetQuestion } from '@/components/candidates/InterviewQuestionSheet';
 import { interviewsApi, type InterviewFormat, type InterviewStatus } from '@/lib/api';
 import { useI18n } from '@/i18n/I18nProvider';
+import { errorMessage } from '@/lib/errors';
 
 type ScheduleItem = {
   session_id: string; application_id: string; position_id: string;
@@ -77,7 +78,7 @@ export default function InterviewsPage() {
       });
       setItems(res.data.items || []);
     } catch (err: any) {
-      setError(err.response?.data?.detail || t('Không thể tải lịch phỏng vấn.'));
+      setError(errorMessage(err, t('Không thể tải lịch phỏng vấn.')));
       setItems([]);
     }
   }, [weekStart, weekEnd, t]);

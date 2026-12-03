@@ -10,6 +10,7 @@ import {
 } from '@mui/material';
 import { candidateEmailsApi, type EmailTemplateCode } from '@/lib/api';
 import { useI18n } from '@/i18n/I18nProvider';
+import { errorMessage } from '@/lib/errors';
 
 // POOL_INVITE is not offered here: it is only written from a Talent Pool scan (see poolScanId).
 export const COMPOSE_TEMPLATES: { code: EmailTemplateCode; label: string }[] = [
@@ -101,7 +102,7 @@ export default function CandidateEmailDialog({ open, applicationId, templateCode
           if (preTime) setInterviewTime(preTime);
           if (prePlace) setInterviewPlace(prePlace);
         });
-    load.catch((err: any) => { if (active) setError(err.response?.data?.detail || t('Không thể soạn thư.')); })
+    load.catch((err: any) => { if (active) setError(errorMessage(err, t('Không thể soạn thư.'))); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
     // A template change reloads the letter; the draft and application come with the open.
@@ -146,7 +147,7 @@ export default function CandidateEmailDialog({ open, applicationId, templateCode
       }
       onDone();
     } catch (err: any) {
-      setError(err.response?.data?.detail || t('Không thể lưu thư.'));
+      setError(errorMessage(err, t('Không thể lưu thư.')));
       setConfirmReject(false); setConfirmPool(false);
     } finally { setBusy(false); }
   };

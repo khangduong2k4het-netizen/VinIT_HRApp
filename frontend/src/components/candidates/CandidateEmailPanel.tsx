@@ -10,7 +10,9 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import MailOutlineIcon from '@mui/icons-material/MailOutline';
 import { candidateEmailsApi, type EmailTemplateCode } from '@/lib/api';
 import { useI18n } from '@/i18n/I18nProvider';
+import { useConfirm } from '@/components/common/ConfirmProvider';
 import CandidateEmailDialog, { TEMPLATE_LABELS, type EmailDraft } from './CandidateEmailDialog';
+import { errorMessage } from '@/lib/errors';
 
 type EmailRow = EmailDraft & {
   status: 'DRAFT' | 'RECORDED' | 'SENT' | 'FAILED' | 'CANCELLED';
@@ -36,6 +38,7 @@ export type EmailRequest = {
 
 export default function CandidateEmailPanel({ applicationId, request }: { applicationId: string; request?: EmailRequest }) {
   const { t, dateLocale } = useI18n();
+  const askConfirm = useConfirm();
   const [emails, setEmails] = useState<EmailRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -50,7 +53,7 @@ export default function CandidateEmailPanel({ applicationId, request }: { applic
 
   const load = useCallback(async () => {
     try { setError(null); setEmails((await candidateEmailsApi.forApplication(applicationId)).data.emails); }
-    catch (err: any) { setError(err.response?.data?.detail || t('Không thể tải thư đã gửi.')); }
+    catch (err: any) { setError(errorMessage(err, t('Không thể tải thư đã gửi.'))); }
     finally { setLoading(false); }
   }, [applicationId, t]);
   useEffect(() => { load(); }, [load]);
@@ -66,14 +69,14 @@ export default function CandidateEmailPanel({ applicationId, request }: { applic
   const [retrying, setRetrying] = useState<string | null>(null);
 
   const cancel = async (emailId: string) => {
-    if (!window.confirm(t('Hủy bản nháp này?'))) return;
+    if (!(await askConfirm(t('Hủy bản nháp này?'), { destructive: true }))) return;
     try { await candidateEmailsApi.cancelDraft(emailId); await load(); }
-    catch (err: any) { setError(err.response?.data?.detail || t('Không thể hủy bản nháp.')); }
+    catch (err: any) { setError(errorMessage(err, t('Không thể hủy bản nháp.'))); }
   };
 
   const retry = async (email: EmailRow) => {
     const isRej = email.template_code === 'REJECTION';
-    if (isRej && !window.confirm(t('Xác nhận gửi lại thư từ chối cho ứng viên này?'))) return;
+    if (isRej && !(await askConfirm(t('Xác nhận gửi lại thư từ chối cho ứng viên này?'), { destructive: true }))) return;
     try {
       setRetrying(email.email_id);
       setError(null);
@@ -83,7 +86,7 @@ export default function CandidateEmailPanel({ applicationId, request }: { applic
       }
       await load();
     } catch (err: any) {
-      setError(err.response?.data?.detail || t('Không thể gửi lại thư.'));
+      setError(errorMessage(err, t('Không thể gửi lại thư.')));
     } finally {
       setRetrying(null);
     }

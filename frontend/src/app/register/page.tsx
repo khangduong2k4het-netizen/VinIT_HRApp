@@ -7,6 +7,7 @@ import { Alert, Box, Button, Card, CardContent, CircularProgress, Link, TextFiel
 import LanguageSwitcher from '@/i18n/LanguageSwitcher';
 import { useI18n } from '@/i18n/I18nProvider';
 import { authApi } from '@/lib/api';
+import { errorMessage } from '@/lib/errors';
 
 export default function RegisterPage() {
   const { t } = useI18n();
@@ -46,7 +47,7 @@ export default function RegisterPage() {
       setDevLink(response.data.dev_verify_link || null);
       setPassword(''); setConfirm(''); setSuccess(true);
     } catch (err: any) {
-      setError(err.response?.data?.detail || t("Không thể gửi đăng ký."));
+      setError(errorMessage(err, t("Không thể gửi đăng ký.")));
     } finally { setLoading(false); }
   };
 

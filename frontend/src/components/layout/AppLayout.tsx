@@ -9,6 +9,7 @@ import { useState, useEffect } from 'react';
 import Sidebar, { DRAWER_COLLAPSED_WIDTH, DRAWER_WIDTH } from './Sidebar';
 import Header, { APPBAR_HEIGHT } from './Header';
 import { authApi } from '@/lib/api';
+import { errorMessage } from '@/lib/errors';
 
 // Pages that never require (or show) the signed-in workspace: login, first-admin
 // setup, forced password change, and the candidate-facing application portal.
@@ -67,7 +68,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         if (active && err.response?.status !== 401) {
           setAuthenticated(false);
           setAuthError(err.response?.status === 403
-            ? (err.response?.data?.detail || t('Tài khoản không có quyền truy cập.'))
+            ? (errorMessage(err, t('Tài khoản không có quyền truy cập.')))
             : t('Không thể kết nối máy chủ để xác thực. Vui lòng kiểm tra kết nối và thử lại.'));
         }
       } finally { if (active) setIsLoading(false); }

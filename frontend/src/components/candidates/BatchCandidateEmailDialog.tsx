@@ -36,6 +36,7 @@ import { candidateEmailsApi, type EmailTemplateCode } from '@/lib/api';
 import { COMPOSE_TEMPLATES, unresolvedPlaceholders } from '@/components/candidates/CandidateEmailDialog';
 import { APPLICATION_STATUSES, isApplicationStatus } from '@/lib/applicationStatus';
 import { useI18n } from '@/i18n/I18nProvider';
+import { errorMessage } from '@/lib/errors';
 
 const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 const MAX_BATCH_SIZE = 20;
@@ -155,7 +156,7 @@ export default function BatchCandidateEmailDialog({
       setBody(applyShared(d.body));
       setWarnings(d.warnings || []);
     } catch (err: any) {
-      setError(err.response?.data?.detail || t('Không thể soạn thư cho ứng viên này.'));
+      setError(errorMessage(err, t('Không thể soạn thư cho ứng viên này.')));
       setToAddress('');
       setSubject('');
       setBody('');
@@ -228,7 +229,7 @@ export default function BatchCandidateEmailDialog({
         });
       }
     } catch (err: any) {
-      setError(err.response?.data?.detail || t('Không thể gửi thư. Bạn có thể sửa lại hoặc bỏ qua ứng viên này.'));
+      setError(errorMessage(err, t('Không thể gửi thư. Bạn có thể sửa lại hoặc bỏ qua ứng viên này.')));
     } finally {
       setSending(false);
     }

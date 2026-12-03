@@ -53,6 +53,7 @@ import PageHeader from '@/components/common/PageHeader';
 import ActionOverflowMenu from '@/components/common/ActionOverflowMenu';
 import PositionIntakeChannelsCard from '@/components/positions/PositionIntakeChannelsCard';
 import { JdFlagBanner, PositionOwnerCard } from '@/components/positions/PositionOwnerPanel';
+import { errorMessage } from '@/lib/errors';
 
 const TAB_SLUGS = ['criteria', 'applications', 'shortlist', 'jd', 'history'] as const;
 const tabFromSlug = (slug: string | null) => { const i = (TAB_SLUGS as readonly string[]).indexOf(slug || ''); return i >= 0 ? i : null; };
@@ -274,7 +275,7 @@ export default function PositionDetailPage() {
         } catch { setError(t("Không thể tải tiến trình xử lý. Vui lòng làm mới trang.")); }
       }
     } catch (err: any) {
-      setError(err.response?.data?.detail || t("Không thể tải thông tin vị trí"));
+      setError(errorMessage(err, t("Không thể tải thông tin vị trí")));
     } finally {
       setLoading(false);
     }
@@ -331,7 +332,7 @@ export default function PositionDetailPage() {
       await criteriaApi.generateDraft(positionId);
       await loadData();
     } catch (err: any) {
-      setError(err.response?.data?.detail || t("Không thể tạo đề xuất tiêu chí"));
+      setError(errorMessage(err, t("Không thể tạo đề xuất tiêu chí")));
     } finally { setGenerating(false); }
   };
 
@@ -342,7 +343,7 @@ export default function PositionDetailPage() {
       await positionsApi.setPublicApply(positionId, enabled);
       setPosition({ ...position, public_apply_enabled: enabled });
     } catch (err: any) {
-      setError(err.response?.data?.detail || t("Không thể cập nhật cổng ứng tuyển công khai"));
+      setError(errorMessage(err, t("Không thể cập nhật cổng ứng tuyển công khai")));
     } finally { setPublicApplyBusy(false); }
   };
 
@@ -355,7 +356,7 @@ export default function PositionDetailPage() {
       setSelfApproveOpen(false); setAcceptResponsibility(false);
       await loadData();
     } catch (err: any) {
-      setError(err.response?.data?.detail || t("Thao tác không thành công"));
+      setError(errorMessage(err, t("Thao tác không thành công")));
       setApprovalAction(null);
     } finally { setApproving(false); }
   };
@@ -379,7 +380,7 @@ export default function PositionDetailPage() {
       setEditingCriterion(null);
       await loadData();
     } catch (err: any) {
-      setCriterionError(err.response?.data?.detail || t("Không thể lưu tiêu chí"));
+      setCriterionError(errorMessage(err, t("Không thể lưu tiêu chí")));
     } finally { setSavingCriterion(false); }
   };
 
@@ -405,7 +406,7 @@ export default function PositionDetailPage() {
       setDeletingCriterion(null);
       await loadData();
     } catch (err: any) {
-      const detail = err.response?.data?.detail || t("Không thể xóa tiêu chí");
+      const detail = errorMessage(err, t("Không thể xóa tiêu chí"));
       setCriterionError(detail);
       setError(detail);
       setDeletingCriterion(null);
@@ -436,7 +437,7 @@ export default function PositionDetailPage() {
       setItemWeightsOpen(false);
       await loadData();
     } catch (err: any) {
-      setItemWeightError(err.response?.data?.detail || t("Không thể lưu trọng số tiêu chí"));
+      setItemWeightError(errorMessage(err, t("Không thể lưu trọng số tiêu chí")));
     } finally { setSavingItemWeights(false); }
   };
 
@@ -466,7 +467,7 @@ export default function PositionDetailPage() {
         ...(editingForOwner && jdNote.trim() ? { note_to_owner: jdNote.trim() } : {}) });
       setJdDialogOpen(false); setSelectedJdId(response.data.jd_version_id);
       await loadData();
-    } catch (err: any) { setJdError(err.response?.data?.detail || t("Không thể lưu phiên bản JD.")); }
+    } catch (err: any) { setJdError(errorMessage(err, t("Không thể lưu phiên bản JD."))); }
     finally { setSavingJd(false); }
   };
 
@@ -527,7 +528,7 @@ export default function PositionDetailPage() {
       setActiveTab(0);
       await loadData();
     } catch (err: any) {
-      setError(err.response?.data?.detail || t("Không thể tạo phiên bản tiêu chí mới"));
+      setError(errorMessage(err, t("Không thể tạo phiên bản tiêu chí mới")));
     } finally { setCreatingVersion(false); }
   };
 
@@ -539,7 +540,7 @@ export default function PositionDetailPage() {
       setTemplateMatches(res.data || []);
       if (res.data?.length) setSelectedTemplateId(res.data[0].template_version_id);
     } catch (err: any) {
-      setTemplateError(err.response?.data?.detail || t("Không thể tải template phù hợp"));
+      setTemplateError(errorMessage(err, t("Không thể tải template phù hợp")));
     } finally { setTemplatesLoading(false); }
   };
 
@@ -564,7 +565,7 @@ export default function PositionDetailPage() {
       const [fam, tpl] = await Promise.all([rubricApi.listFamilies(), rubricApi.listTemplates({ status: 'ALL' })]);
       setFamilies(fam.data || []); setSaveTplTemplates(tpl.data || []);
     } catch (err: any) {
-      setSaveTplError(err.response?.data?.detail || t("Không thể tải thư viện rubric"));
+      setSaveTplError(errorMessage(err, t("Không thể tải thư viện rubric")));
     }
   };
 
@@ -649,7 +650,7 @@ export default function PositionDetailPage() {
       setSelectedFiles([]);
       await updateCounts();
     } catch (err: any) {
-      setUploadError(err.response?.data?.detail || t("Tải lên không thành công"));
+      setUploadError(errorMessage(err, t("Tải lên không thành công")));
     } finally { setUploading(false); }
   };
 

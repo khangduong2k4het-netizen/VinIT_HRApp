@@ -6,6 +6,7 @@ import { Alert, Box, Button, Card, CardContent, Chip, CircularProgress, Grid, Me
 import { authApi, positionsApi, qualityApi } from '@/lib/api';
 import { useI18n } from '@/i18n/I18nProvider';
 import { REVIEW_LABELS } from '@/lib/reviewLabels';
+import { errorMessage } from '@/lib/errors';
 
 type Case = { inspection_id: string; position_id: string; position_title: string; candidate_name: string;
   reasons: string[]; status: string; revision: number; assigned_to: string | null; reviewer_name: string | null };
@@ -52,7 +53,7 @@ function Inspection({ id, onChanged }: { id: string; onChanged: () => void }) {
         flags: verdict === 'ISSUES_FOUND' ? flags : [] });
       else await qualityApi.claim(id, detail.case.revision);
       setDetail((await qualityApi.detail(id)).data); onChanged();
-    } catch (err: any) { setError(err.response?.data?.detail || t('Không thể lưu kiểm định')); }
+    } catch (err: any) { setError(errorMessage(err, t('Không thể lưu kiểm định'))); }
     finally { setBusy(false); }
   };
   const exportFeedback = async () => {
@@ -148,7 +149,7 @@ export default function QualityPage() {
   const [notice, setNotice] = useState('');
   const load = useCallback(async () => {
     try { setCases((await qualityApi.list({ position_id: position || undefined, status: status || undefined, offset })).data); setError(''); }
-    catch (err: any) { setError(err.response?.data?.detail || t('Không thể tải danh sách kiểm định')); setCases([]); }
+    catch (err: any) { setError(errorMessage(err, t('Không thể tải danh sách kiểm định'))); setCases([]); }
   }, [position, status, offset, t]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { positionsApi.listAll().then(setPositions).catch(() => {}); }, []);
@@ -156,7 +157,7 @@ export default function QualityPage() {
     if (!position || busy) return;
     setBusy(true);
     try { const r = await qualityApi.sample(position); setNotice(t('Đã tạo {0} mẫu kiểm định.', r.data.created_count)); await load(); }
-    catch (err: any) { setError(err.response?.data?.detail || t('Không thể tạo mẫu kiểm định')); }
+    catch (err: any) { setError(errorMessage(err, t('Không thể tạo mẫu kiểm định'))); }
     finally { setBusy(false); }
   };
   return <>

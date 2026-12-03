@@ -9,6 +9,7 @@ import {
 import RefreshIcon from '@mui/icons-material/Refresh';
 import { useCallback, useEffect, useState } from 'react';
 import { retentionApi } from '@/lib/api';
+import { errorMessage } from '@/lib/errors';
 
 type CaseStatus = 'PENDING' | 'SCHEDULED_FOR_DELETION' | 'ON_HOLD' | 'DELETED' | 'CANCELLED';
 type HoldReason = 'COMPLAINT' | 'INSPECTION' | 'LEGAL_REQUEST' | 'OTHER_LEGAL_BASIS';
@@ -103,7 +104,7 @@ export default function RetentionPage() {
         setNotifications(notes.data || []);
       } catch { setNotifications([]); }
     } catch (err: any) {
-      setError(err.response?.data?.detail || t("Không thể tải danh sách retention"));
+      setError(errorMessage(err, t("Không thể tải danh sách retention")));
     } finally { setLoading(false); }
   }, [statusFilter, t]);
 
@@ -117,7 +118,7 @@ export default function RetentionPage() {
       setNotice(t("Đã quét vị trí: {0} hồ sơ đến hạn hoặc sắp đến hạn.", res.data.created_count ?? 0));
       await load();
     } catch (err: any) {
-      setError(err.response?.data?.detail || t("Không thể quét hồ sơ đến hạn"));
+      setError(errorMessage(err, t("Không thể quét hồ sơ đến hạn")));
     } finally { setBusy(false); }
   };
 

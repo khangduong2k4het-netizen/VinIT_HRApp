@@ -11,6 +11,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { analyticsApi, positionsApi } from '@/lib/api';
 import type { Position } from '@/types';
+import { errorMessage } from '@/lib/errors';
 
 interface OverrideCase {
   event_id: string; changed_at: string; application_id: string; position_id: string; position_title: string; position_code: string;
@@ -107,7 +108,7 @@ export default function ReportsPage() {
       const res = await analyticsApi.operations({ date_from: dateFrom, date_to: dateTo, position_id: positionId || undefined });
       setReport(res.data); setError(null);
     } catch (err: any) {
-      setError(err.response?.data?.detail || t("Không thể tải báo cáo vận hành"));
+      setError(errorMessage(err, t("Không thể tải báo cáo vận hành")));
     } finally { setLoading(false); }
   }, [dateFrom, dateTo, positionId, t]);
 

@@ -9,6 +9,7 @@ import {
 import VerifiedUserIcon from '@mui/icons-material/VerifiedUser';
 import { useCallback, useEffect, useState } from 'react';
 import { auditApi } from '@/lib/api';
+import { errorMessage } from '@/lib/errors';
 
 interface AuditEvent {
   event_id: string;
@@ -51,7 +52,7 @@ export default function AuditLogPage() {
       setItems(res.data.items || []); setTotal(res.data.total || 0); setActionTypes(res.data.action_types || []);
       setError(null);
     } catch (err: any) {
-      setError(err.response?.data?.detail || t("Không thể tải nhật ký audit"));
+      setError(errorMessage(err, t("Không thể tải nhật ký audit")));
     } finally { setLoading(false); }
   }, [actionType, dateFrom, dateTo, page, pageSize, t]);
 
@@ -62,7 +63,7 @@ export default function AuditLogPage() {
       setVerifying(true);
       setIntegrity((await auditApi.verify()).data);
     } catch (err: any) {
-      setError(err.response?.data?.detail || t("Không thể kiểm tra tính toàn vẹn"));
+      setError(errorMessage(err, t("Không thể kiểm tra tính toàn vẹn")));
     } finally { setVerifying(false); }
   };
 

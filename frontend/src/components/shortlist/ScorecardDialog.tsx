@@ -11,6 +11,7 @@ import {
 import { useCallback, useEffect, useState } from 'react';
 import { scorecardApi } from '@/lib/api';
 import type { Recommendation, Scorecard, ScorecardCriterion } from '@/types';
+import { errorMessage } from '@/lib/errors';
 
 export const RECOMMENDATION_LABELS: Record<Recommendation, string> = {
   STRONG_YES: 'Rất nên mời phỏng vấn',
@@ -65,7 +66,7 @@ export default function ScorecardDialog({ scorecardId, onClose, onChanged }: {
       setLoading(true); setError(null);
       apply((await scorecardApi.get(id)).data);
     } catch (err: any) {
-      setError(err.response?.data?.detail || t("Không thể tải scorecard"));
+      setError(errorMessage(err, t("Không thể tải scorecard")));
     } finally { setLoading(false); }
   }, [t]);
 

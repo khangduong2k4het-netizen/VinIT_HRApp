@@ -13,6 +13,7 @@ import { useSearchParams } from 'next/navigation';
 import PageHeader from '@/components/common/PageHeader';
 import { mailboxApi } from '@/lib/api';
 import { useI18n } from '@/i18n/I18nProvider';
+import { errorMessage } from '@/lib/errors';
 
 const ERRORS: Record<string, string> = {
   STATE_INVALID: 'Phiên kết nối đã hết hạn hoặc không hợp lệ. Vui lòng bấm "Kết nối Gmail" lại.',
@@ -45,7 +46,7 @@ function MailboxAdmin() {
 
   const load = useCallback(async () => {
     try { setData((await mailboxApi.status()).data); }
-    catch (err: any) { setError(err.response?.data?.detail || t('Không thể tải trạng thái hộp thư.')); }
+    catch (err: any) { setError(errorMessage(err, t('Không thể tải trạng thái hộp thư.'))); }
   }, [t]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
@@ -56,11 +57,11 @@ function MailboxAdmin() {
 
   const connect = async () => {
     try { setBusy('connect'); setError(null); window.location.href = (await mailboxApi.connectGmail()).data.auth_url; }
-    catch (err: any) { setError(err.response?.data?.detail || t('Không thể bắt đầu kết nối.')); setBusy(null); }
+    catch (err: any) { setError(errorMessage(err, t('Không thể bắt đầu kết nối.'))); setBusy(null); }
   };
   const disconnect = async () => {
     try { setBusy('disconnect'); setError(null); await mailboxApi.disconnect(); setNotice(t('Đã ngắt kết nối hộp thư.')); await load(); }
-    catch (err: any) { setError(err.response?.data?.detail || t('Không thể ngắt kết nối.')); }
+    catch (err: any) { setError(errorMessage(err, t('Không thể ngắt kết nối.'))); }
     finally { setBusy(null); }
   };
   const sync = async () => {
@@ -69,7 +70,7 @@ function MailboxAdmin() {
       const c = (await mailboxApi.syncNow()).data;
       setNotice(t('Đã đọc thư mới: {0} vào hồ sơ, {1} chờ phân loại, {2} bỏ qua.', c.MATCHED || 0, c.NEEDS_TRIAGE || 0, c.IGNORED || 0));
       await load();
-    } catch (err: any) { setError(err.response?.data?.detail || t('Không thể đọc thư lúc này.')); }
+    } catch (err: any) { setError(errorMessage(err, t('Không thể đọc thư lúc này.'))); }
     finally { setBusy(null); }
   };
   const copy = async (value: string) => { try { await navigator.clipboard.writeText(value); setNotice(t('Đã sao chép.')); } catch { /* ignore */ } };

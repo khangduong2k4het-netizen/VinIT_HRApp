@@ -10,6 +10,7 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import PageHeader from '@/components/common/PageHeader';
 import { candidateEmailsApi, type EmailTemplateCode } from '@/lib/api';
 import { useI18n } from '@/i18n/I18nProvider';
+import { errorMessage } from '@/lib/errors';
 
 type Template = { template_code: EmailTemplateCode; name: string; subject_template: string; body_template: string; updated_at: string };
 
@@ -34,7 +35,7 @@ export default function EmailTemplatesPage() {
     candidateEmailsApi.templates().then(res => {
       setTemplates(res.data.templates); setCanEdit(res.data.can_edit); setVariables(res.data.variables);
       setEdits(Object.fromEntries(res.data.templates.map((tpl: Template) => [tpl.template_code, { subject: tpl.subject_template, body: tpl.body_template }])));
-    }).catch((err: any) => { setError(err.response?.data?.detail || t('Không thể tải mẫu thư.')); setTemplates([]); });
+    }).catch((err: any) => { setError(errorMessage(err, t('Không thể tải mẫu thư.'))); setTemplates([]); });
   }, [t]);
 
   const save = async (code: EmailTemplateCode) => {
@@ -46,7 +47,7 @@ export default function EmailTemplatesPage() {
       setTemplates(prev => (prev || []).map(tpl => tpl.template_code === code ? res.data : tpl));
       setSaved(code);
     } catch (err: any) {
-      setError(err.response?.data?.detail || t('Không thể lưu mẫu thư.'));
+      setError(errorMessage(err, t('Không thể lưu mẫu thư.')));
     } finally { setSaving(null); }
   };
 

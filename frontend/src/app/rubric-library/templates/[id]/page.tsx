@@ -17,6 +17,7 @@ import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { authApi, rubricApi } from '@/lib/api';
 import type { RubricTemplateDetail, RubricTemplateVersion, TemplateItem, TemplateItemInput } from '@/types';
+import { errorMessage } from '@/lib/errors';
 
 type ItemForm = TemplateItemInput & { template_item_id?: string; keywordsText: string };
 
@@ -67,7 +68,7 @@ export default function RubricTemplatePage() {
       if (target) { setSelectedVersionId(target); await loadVersion(target); }
       setError(null);
     } catch (err: any) {
-      setError(err.response?.data?.detail || t("Không thể tải template"));
+      setError(errorMessage(err, t("Không thể tải template")));
     } finally { setLoading(false); }
   }, [templateId, loadVersion, t]);
 

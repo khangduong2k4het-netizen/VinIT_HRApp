@@ -7,6 +7,7 @@ import { Alert, Box, Button, Card, CardContent, CircularProgress, TextField, Typ
 import LanguageSwitcher from '@/i18n/LanguageSwitcher';
 import { useI18n } from '@/i18n/I18nProvider';
 import { authApi } from '@/lib/api';
+import { errorMessage } from '@/lib/errors';
 
 export default function ChangePasswordPage() {
   const { t } = useI18n();
@@ -40,7 +41,7 @@ export default function ChangePasswordPage() {
       await authApi.changePassword(current, password);
       localStorage.removeItem('hra_access_token');
       setCurrent(''); setPassword(''); setConfirm(''); setSuccess(true);
-    } catch (err: any) { setError(err.response?.data?.detail || t("Không thể đổi mật khẩu.")); }
+    } catch (err: any) { setError(errorMessage(err, t("Không thể đổi mật khẩu."))); }
     finally { setLoading(false); }
   };
 

@@ -13,7 +13,9 @@ import {
 import AddIcon from '@mui/icons-material/Add';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import { useI18n } from '@/i18n/I18nProvider';
+import { useConfirm } from '@/components/common/ConfirmProvider';
 import { adminApi, authApi } from '@/lib/api';
+import { errorMessage } from '@/lib/errors';
 
 type Role = 'ADMIN' | 'HR_LEAD' | 'HR_RECRUITER' | 'HIRING_MANAGER' | 'VIEWER';
 type AccountStatus = 'ACTIVE' | 'INACTIVE' | 'SUSPENDED' | 'PENDING';
@@ -32,6 +34,7 @@ const allStatuses = Object.keys(statusKeys) as AccountStatus[];
 
 export default function AdminUsersPage() {
   const { t } = useI18n();
+  const askConfirm = useConfirm();
   const [items, setItems] = useState<Account[]>([]);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
@@ -74,7 +77,7 @@ export default function AdminUsersPage() {
       authApi.me(),
     ]).then(([response, me]) => {
       if (active) { setItems(response.data.items); setHasMore(response.data.has_more); setCurrentUser(me.data.user_id); }
-    }).catch((err: any) => { if (active) setError(err.response?.data?.detail || t("Không thể tải danh sách tài khoản.")); })
+    }).catch((err: any) => { if (active) setError(errorMessage(err, t("Không thể tải danh sách tài khoản."))); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [search, roleFilter, statusFilter, page, revision, t]);
@@ -99,9 +102,9 @@ export default function AdminUsersPage() {
     }
     const removed = editing?.roles.filter(role => !roles.includes(role)) || [];
     if (editing && (removed.length > 0 || editing.account_status !== accountStatus) &&
-        !window.confirm(t("Thay đổi vai trò hoặc trạng thái có thể ảnh hưởng quyền truy cập và phân công vị trí. Tiếp tục?"))) return;
+        !(await askConfirm(t("Thay đổi vai trò hoặc trạng thái có thể ảnh hưởng quyền truy cập và phân công vị trí. Tiếp tục?")))) return;
     const newPrivilegedRole = roles.some(role => ['ADMIN', 'HR_LEAD'].includes(role) && !editing?.roles.includes(role));
-    if (newPrivilegedRole && !window.confirm(t("Admin và Trưởng nhóm HR có quyền truy cập rộng. Xác nhận cấp quyền này?"))) return;
+    if (newPrivilegedRole && !(await askConfirm(t("Admin và Trưởng nhóm HR có quyền truy cập rộng. Xác nhận cấp quyền này?")))) return;
     try {
       setSaving(true);
       if (editing) {
@@ -112,7 +115,7 @@ export default function AdminUsersPage() {
         notify(t("Đã tạo tài khoản. Hãy chuyển mật khẩu tạm thời qua kênh an toàn; người dùng phải đổi khi đăng nhập."));
       }
       resetForm(); setPage(1); setRevision(value => value + 1);
-    } catch (err: any) { setDialogError(err.response?.data?.detail || t("Không thể lưu tài khoản.")); }
+    } catch (err: any) { setDialogError(errorMessage(err, t("Không thể lưu tài khoản."))); }
     finally { setSaving(false); }
   };
   const openReset = (account: Account) => {
@@ -132,7 +135,7 @@ export default function AdminUsersPage() {
       setResetTarget(null); setResetPassword(''); setResetConfirm('');
       notify(t("Đã đặt lại mật khẩu. Hãy chuyển mật khẩu tạm thời qua kênh an toàn; thành viên phải đổi khi đăng nhập lại."));
       setRevision(value => value + 1);
-    } catch (err: any) { setResetError(err.response?.data?.detail || t("Không thể đặt lại mật khẩu.")); }
+    } catch (err: any) { setResetError(errorMessage(err, t("Không thể đặt lại mật khẩu."))); }
     finally { setResetting(false); }
   };
   const roleChips = (account: Account) => <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
