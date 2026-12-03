@@ -55,3 +55,18 @@ include = ["app*"]
 
 [tool.pytest.ini_options]
 asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+extend-exclude = ["storage"]
+
+[tool.ruff.lint]
+# Real-bug rules only, enforced in CI on the whole backend (app, tests, scripts).
+# F = pyflakes, E9 = syntax/IO errors, B = bugbear.
+select = ["F", "E9", "B"]
+ignore = [
+    "B008",  # FastAPI's Depends()/Query() in default arguments is the framework's idiom
+    "B904",  # raise ... from err inside except: to adopt gradually
+    "B905",  # zip(strict=...): to adopt gradually
+]

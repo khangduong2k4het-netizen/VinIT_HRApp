@@ -180,7 +180,7 @@ FIELD_FILLER = {
     "professional", "hands", "on", "hands-on", "industry", "practical", "total",
     "least", "at", "over", "more", "than", "preferred", "preferably", "ideally",
     "good", "solid", "plus", "nganh", "chuyen", "lien", "quan", "tuong", "duong",
-    "it's", "e", "g", "eg", "etc", "such", "like", "relevant", "bang", "dai", "hoc",
+    "it's", "e", "g", "eg", "etc", "such", "like", "bang", "dai", "hoc",
     "tot", "nghiep", "toi", "thieu", "tren", "building", "build", "developing",
     "designing", "implementing", "maintaining", "managing", "leading", "delivering",
     "education", "educational", "qualification", "qualifications", "academic", "trinh", "do", "van",

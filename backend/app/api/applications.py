@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Query
 from fastapi.responses import FileResponse
 from typing import List, Optional
 from uuid import UUID, uuid4
@@ -20,9 +20,6 @@ from app.schemas.applications import (
     ApplicationWithAssessment,
     ApplicationStatus,
     ApplicationStatusUpdate,
-    CVBatch,
-    CVUploadItem,
-    FileProcessingStatus,
 )
 from app.schemas.common import OperationResponse
 from app.db.supabase import get_supabase_client

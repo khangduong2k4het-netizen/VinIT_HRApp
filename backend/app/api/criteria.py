@@ -1,15 +1,14 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, status
 from typing import List, Optional
 from uuid import UUID
 from app.core.security import get_current_user
 from app.core.permissions import check_position_access, can_update_application_status
 from app.core.logging import get_logger
-from app.core.exceptions import CriteriaNotApprovedError, NotFoundError
+from app.core.exceptions import NotFoundError
 from app.core.config import settings
 from app.schemas.criteria import (
     CriteriaItemWeightsUpdate,
     CriteriaVersion,
-    CriteriaVersionCreate,
     CriteriaWeightsUpdate,
     Criterion,
     CriterionCreate,
@@ -17,8 +16,6 @@ from app.schemas.criteria import (
     ApprovalAction,
     CriteriaApprovalRequest
 )
-from app.schemas.common import OperationResponse
-from app.db.supabase import get_supabase_client
 from app.db.database import SessionLocal
 from sqlalchemy import text
 import json

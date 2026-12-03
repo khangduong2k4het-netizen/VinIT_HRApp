@@ -7,6 +7,7 @@ import pytest
 from docx import Document
 from fastapi.testclient import TestClient
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 
 from app.core.security import get_current_user
 from app.db.database import engine
@@ -1767,7 +1768,7 @@ def test_retention_workflow_purges_candidate_and_audit_chain_is_append_only(clie
     assert verified.status_code == 200, verified.text
     assert verified.json()["valid"] is True and verified.json()["checked_events"] >= len(audit_rows)
 
-    with pytest.raises(Exception):
+    with pytest.raises(DBAPIError):  # the append-only trigger rejects the update
         with engine.begin() as conn:
             conn.execute(text("UPDATE app_private.audit_events SET outcome = 'TAMPERED' WHERE object_id = :case_id"),
                          {"case_id": case_id})

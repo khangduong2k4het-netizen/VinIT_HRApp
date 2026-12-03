@@ -185,7 +185,7 @@ def main() -> int:
         e["candidates"] = scored
 
         def key(label):  # higher is better; unranked/None sorts last
-            s = scored[label]
+            s = scored[label]  # noqa: B023 - key() is only called within this iteration
             return (s["status"] == "MEETS_MANDATORY", s["score"] if s["score"] is not None else -1.0)
 
         evaluated += 1

@@ -493,7 +493,7 @@ class LLMClient:
                     )
                     return parsed
 
-            except json.JSONDecodeError as e:
+            except json.JSONDecodeError:
                 logger.error("LLM returned invalid JSON")
                 raise LLMError("Failed to parse LLM response as JSON")
             except httpx.HTTPStatusError as e:
@@ -549,7 +549,7 @@ RULES:
         # Validate against schema
         try:
             JD_Criteria_Schema.model_validate(result)
-        except ValidationError as e:
+        except ValidationError:
             logger.error("LLM criteria output failed schema validation")
             raise LLMError("Generated criteria failed validation")
 
