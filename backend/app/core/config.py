@@ -228,9 +228,8 @@ class Settings(BaseSettings):
     CANDIDATE_ACCOUNTS_ENABLED: bool = False
     CANDIDATE_GOOGLE_CLIENT_ID: Optional[str] = None
     CANDIDATE_GOOGLE_CLIENT_SECRET: Optional[str] = None
-    CANDIDATE_GOOGLE_REDIRECT_URI: str = (
-        ""  # empty = APP_PUBLIC_URL + /v1/public/candidate/google/callback (through the web proxy)
-    )
+    # empty = APP_PUBLIC_URL + /v1/public/candidate/google/callback (through the web proxy)
+    CANDIDATE_GOOGLE_REDIRECT_URI: str = ""
     CANDIDATE_SESSION_HOURS: int = 24 * 7
 
     # Outbound email (retention reminders and purge OTP). Disabled when empty.

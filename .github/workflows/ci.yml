@@ -48,6 +48,9 @@ jobs:
       - name: Ruff (whole backend; rules in backend/pyproject.toml)
         run: python -m ruff check backend/app backend/tests backend/scripts
 
+      - name: Ruff format
+        run: python -m ruff format --check backend/app backend/tests backend/scripts
+
       - name: Migration file names
         run: bash scripts/ci/check_migration_names.sh
 

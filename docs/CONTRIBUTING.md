@@ -20,9 +20,11 @@ Backend (chạy trong `backend/`):
 
 ```bash
 python -m ruff check app tests scripts      # quy tắc trong backend/pyproject.toml
+python -m ruff format app tests scripts     # định dạng; CI chạy --check
 python -m pytest -q                         # cần TEST_DATABASE_URL trỏ tới CSDL tên kết thúc bằng _test
 ```
 
+Nên chạy một lần `git config blame.ignoreRevsFile .git-blame-ignore-revs` để `git blame` bỏ qua commit chỉ định dạng.
 Trên Windows nên thêm `--basetemp=C:/t1 -p no:cacheprovider` để không vượt giới hạn độ dài đường dẫn.
 **Không chạy hai lệnh pytest cùng lúc trên một CSDL test**: các fixture xóa sạch bảng trước mỗi test.
 
