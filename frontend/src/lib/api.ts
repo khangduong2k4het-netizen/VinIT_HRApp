@@ -124,7 +124,14 @@ export const positionsApi = {
   getStatusEvents: (id: string) => apiClient.get(`/positions/${id}/status-events`),
   getJdVersions: (id: string) => apiClient.get(`/positions/${id}/jd-versions`),
   getJdVersion: (id: string, jdVersionId: string) => apiClient.get(`/positions/${id}/jd-versions/${jdVersionId}`),
-  createJdVersion: (id: string, data: { content_text: string; language_code: string; expected_jd_version_id: string }) => apiClient.post(`/positions/${id}/jd-versions`, data),
+  createJdVersion: (id: string, data: { content_text: string; language_code: string; expected_jd_version_id: string; note_to_owner?: string }) => apiClient.post(`/positions/${id}/jd-versions`, data),
+  // HR Lead / Admin hand the position to another recruiter.
+  changeOwner: (id: string, ownerUserId: string, keepPrevious = false) =>
+    apiClient.put(`/positions/${id}/owner`, { owner_user_id: ownerUserId, keep_previous: keepPrevious }),
+  // JD flag: HR Lead asks the owner to change the JD / takes the flag off; the owner marks an edit as seen.
+  requestJdChange: (id: string, message: string) => apiClient.post(`/positions/${id}/jd-flag/request`, { message }),
+  acknowledgeJdFlag: (id: string) => apiClient.post(`/positions/${id}/jd-flag/acknowledge`),
+  clearJdFlag: (id: string) => apiClient.delete(`/positions/${id}/jd-flag`),
 };
 
 export const departmentsApi = {
@@ -268,7 +275,7 @@ export const assessmentsApi = {
 };
 
 export const usersApi = {
-  list: (params?: { search?: string; position_id?: string; role?: 'HIRING_MANAGER' }) =>
+  list: (params?: { search?: string; position_id?: string; role?: 'HIRING_MANAGER' | 'HR_RECRUITER' }) =>
     apiClient.get('/users', { params }),
 };
 

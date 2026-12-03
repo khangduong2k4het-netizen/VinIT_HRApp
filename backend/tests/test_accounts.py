@@ -389,21 +389,36 @@ def test_removing_last_hr_capable_role_revokes_recruiter_assignments(client, fak
     assert bootstrap(client).status_code == 201
     admin = bearer(login(client, 'admin@example.org')['access_token'])
     creator = fake_auth.seed('creator@example.org', [creator_role], name='Creator')
+    recruiter = fake_auth.seed('recruiter@example.org', ['HR_RECRUITER'], name='Recruiter')
     hm = fake_auth.seed('hm@example.org', ['HIRING_MANAGER'], name='HM')
     headers = bearer(fake_auth.token(creator, 'creator@example.org'))
+    recruiter_headers = bearer(fake_auth.token(recruiter, 'recruiter@example.org'))
     payload = {'department_id': make_department('Creator', 'REQ-CREATOR-{SEQ:000}'), 'title': 'Engineer', 'jd_content': 'Synthetic JD',
                'hiring_manager_user_id': hm}
-    created = client.post('/v1/positions', headers=headers, json=payload)
+    # HR Lead / Admin hand a new position to a recruiter, who owns it.
+    assert client.post('/v1/positions', headers=headers, json=payload).status_code == 400
+    created = client.post('/v1/positions', headers=headers, json={**payload, 'owner_user_id': recruiter})
     assert created.status_code == 201, created.text
     position = created.json()['position_id']
-    result = client.patch(f'/v1/admin/users/{creator}', headers=admin, json=update('Creator', 'ACTIVE', ['VIEWER']))
+    assert created.json()['owner_user_id'] == recruiter
+    assert [p['position_id'] for p in client.get('/v1/positions', headers=recruiter_headers).json()] == [position]
+    # Removing the recruiter's last HR-capable role revokes the assignment and leaves the position without an owner.
+    result = client.patch(f'/v1/admin/users/{recruiter}', headers=admin, json=update('Recruiter', 'ACTIVE', ['VIEWER']))
     assert result.status_code == 200, result.text
     with engine.connect() as conn:
         assignment = conn.execute(text("""SELECT revoked_at FROM app_private.position_assignments
-            WHERE position_id=:p AND user_id=:u AND position_role='HR_RECRUITER'"""), {'p': position, 'u': creator}).scalar_one()
-    assert assignment is not None
+            WHERE position_id=:p AND user_id=:u AND position_role='HR_RECRUITER'"""), {'p': position, 'u': recruiter}).scalar_one()
+        owner = conn.execute(text("SELECT owner_user_id FROM app_private.positions WHERE position_id=:p"), {'p': position}).scalar_one()
+    assert assignment is not None and owner is None
+    assert client.get('/v1/positions', headers=recruiter_headers).json() == []
+    assert client.post('/v1/positions', headers=recruiter_headers, json={**payload, 'title': 'Must fail'}).status_code == 403
+    # The creator (HR Lead / Admin) still sees it, flagged as having no owner, until they lose their own role.
+    unowned = client.get('/v1/positions', headers=headers, params={'owner_id': 'none'}).json()
+    assert [p['position_id'] for p in unowned] == [position]
+    result = client.patch(f'/v1/admin/users/{creator}', headers=admin, json=update('Creator', 'ACTIVE', ['VIEWER']))
+    assert result.status_code == 200, result.text
     assert client.get('/v1/positions', headers=headers).json() == []
-    assert client.post('/v1/positions', headers=headers, json={**payload, 'title': 'Must fail'}).status_code == 403
+    assert client.post('/v1/positions', headers=headers, json={**payload, 'owner_user_id': recruiter, 'title': 'Must fail'}).status_code == 403
 
 
 def test_suspended_then_reactivated_account_cannot_reuse_old_access_token(client, fake_auth):

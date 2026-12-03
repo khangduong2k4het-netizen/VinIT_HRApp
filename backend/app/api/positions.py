@@ -5,7 +5,8 @@ from app.core.security import get_current_user
 from app.core.exceptions import NotFoundError
 from app.core.permissions import check_position_access, can_update_application_status
 from app.schemas.positions import (Position, PositionCreate, PositionUpdate, PositionWithStats, PositionStatus,
-                                   PositionStatusEvent, JDVersionCreate)
+                                   PositionStatusEvent, JDVersionCreate, PositionOwnerChange, JDChangeRequest)
+from app.services import position_owner
 from app.db.database import SessionLocal
 from app.services.retention_automation import cancel_cases_of_reopened_positions
 from app.services.departments import DepartmentError, next_position_code
@@ -34,6 +35,8 @@ _POSITION_WITH_STATS = """
         ) AS global_access
     )
     SELECT p.*, d.name AS department_name, d.code_format AS department_code_format, latest.status AS criteria_status,
+        owner.display_name AS owner_name, owner_user.email AS owner_email, assigner.display_name AS owner_assigned_by_name,
+        flagger.display_name AS jd_flag_by_name, flag_jd.version_number AS jd_flag_version_number,
         EXISTS (SELECT 1 FROM app_private.criteria_versions approved
                 WHERE approved.position_id = p.position_id AND approved.status = 'APPROVED'
                   AND approved.jd_version_id = (SELECT jd_version_id FROM app_private.jd_versions
@@ -42,6 +45,11 @@ _POSITION_WITH_STATS = """
     FROM app_private.positions p
     CROSS JOIN privileges priv
     LEFT JOIN app_private.departments d ON d.department_id = p.department_id
+    LEFT JOIN app_private.user_profiles owner ON owner.user_id = p.owner_user_id
+    LEFT JOIN auth.users owner_user ON owner_user.id = p.owner_user_id
+    LEFT JOIN app_private.user_profiles assigner ON assigner.user_id = p.owner_assigned_by
+    LEFT JOIN app_private.user_profiles flagger ON flagger.user_id = p.jd_flag_by
+    LEFT JOIN app_private.jd_versions flag_jd ON flag_jd.jd_version_id = p.jd_flag_version_id
     LEFT JOIN LATERAL (
         SELECT status FROM app_private.criteria_versions
         WHERE position_id = p.position_id ORDER BY version_number DESC LIMIT 1
@@ -85,6 +93,8 @@ def _active_family_name(db, job_family_id) -> str:
 async def list_positions(
     status_filter: Optional[PositionStatus] = Query(None, alias="status"),
     q: Optional[str] = Query(None, max_length=200, description="Search by position title or code"),
+    owner_id: Optional[str] = Query(None, max_length=40, description="Owner user id, 'me', or 'none' (no owner)"),
+    jd_flag: Optional[str] = Query(None, pattern="^(any|EDITED_BY_LEAD|CHANGE_REQUESTED)$"),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     current_user: dict = Depends(get_current_user)
@@ -93,19 +103,33 @@ async def list_positions(
     search = (q or "").strip()
     # Escape LIKE wildcards so the search is a plain substring match.
     pattern = "%" + search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%" if search else None
+    owner_filter, owner_none = None, False
+    if owner_id == "none":
+        owner_none = True
+    elif owner_id == "me":
+        owner_filter = str(current_user["user_id"])
+    elif owner_id:
+        try:
+            owner_filter = str(UUID(owner_id))
+        except ValueError:
+            raise HTTPException(status_code=400, detail="owner_id không hợp lệ") from None
     db = SessionLocal()
     try:
         rows = db.execute(text(_POSITION_WITH_STATS + """
             WHERE (CAST(:status_filter AS text) IS NULL OR p.status = :status_filter)
               AND (CAST(:pattern AS text) IS NULL
                    OR p.title ILIKE :pattern ESCAPE '\\' OR p.position_code ILIKE :pattern ESCAPE '\\')
+              AND (CAST(:owner_filter AS uuid) IS NULL OR p.owner_user_id = CAST(:owner_filter AS uuid))
+              AND (NOT :owner_none OR p.owner_user_id IS NULL)
+              AND (CAST(:jd_flag AS text) IS NULL OR (:jd_flag = 'any' AND p.jd_flag IS NOT NULL) OR p.jd_flag = :jd_flag)
               AND (priv.global_access OR EXISTS (
                   SELECT 1 FROM app_private.position_assignments pa
                   WHERE pa.position_id = p.position_id AND pa.user_id = :user_id AND pa.revoked_at IS NULL
               ))
             ORDER BY p.created_at DESC, p.position_id DESC LIMIT :page_size OFFSET :offset
         """), {"user_id": current_user["user_id"], "status_filter": status_filter.value if status_filter else None,
-                "pattern": pattern, "page_size": page_size, "offset": (page - 1) * page_size}).mappings().all()
+                "pattern": pattern, "owner_filter": owner_filter, "owner_none": owner_none, "jd_flag": jd_flag,
+                "page_size": page_size, "offset": (page - 1) * page_size}).mappings().all()
         return [dict(row) for row in rows]
     finally:
         db.close()
@@ -224,6 +248,22 @@ async def create_position(
             raise HTTPException(status_code=403, detail="Chỉ HR được phép tạo vị trí tuyển dụng")
         if hm_id == str(user_id):
             raise HTTPException(status_code=400, detail="HR và Hiring Manager phải là hai tài khoản khác nhau.")
+        # The owner: a recruiter owns what they create; HR Lead / Admin hand it to a recruiter.
+        requested_owner = str(position_data.owner_user_id) if position_data.owner_user_id else None
+        if set(actor_roles) & {"ADMIN", "HR_LEAD"}:
+            if not requested_owner:
+                raise HTTPException(status_code=400, detail="Vui lòng chọn HR Recruiter phụ trách vị trí")
+            if requested_owner != str(user_id) and not position_owner.is_active_recruiter(db, requested_owner):
+                raise HTTPException(status_code=400, detail="Người phụ trách phải là HR Recruiter đang hoạt động")
+            if requested_owner == str(user_id) and "HR_RECRUITER" not in actor_roles:
+                raise HTTPException(status_code=400, detail="Người phụ trách phải là HR Recruiter đang hoạt động")
+            owner_id = requested_owner
+        else:
+            if requested_owner and requested_owner != str(user_id):
+                raise HTTPException(status_code=403, detail="Chỉ HR Lead hoặc Admin được giao vị trí cho Recruiter khác")
+            owner_id = str(user_id)
+        if hm_id == owner_id:
+            raise HTTPException(status_code=400, detail="Người phụ trách và Hiring Manager phải là hai tài khoản khác nhau.")
         hm_status = db.execute(text("""
             SELECT account_status FROM app_private.user_profiles WHERE user_id = :user_id FOR SHARE
         """), {"user_id": hm_id}).scalar_one_or_none()
@@ -242,7 +282,7 @@ async def create_position(
         if not department["is_active"]:
             raise HTTPException(status_code=400, detail="Đơn vị/phòng ban đã ngừng hoạt động")
         position_code, department_sequence = next_position_code(db, dict(department))
-        params = position_data.model_dump(exclude={"jd_content", "hiring_manager_user_id"})
+        params = position_data.model_dump(exclude={"jd_content", "hiring_manager_user_id", "owner_user_id"})
         params.update({
             "position_code": position_code,
             "org_unit": department["name"],
@@ -250,6 +290,7 @@ async def create_position(
             "department_sequence": department_sequence,
             "created_by": user_id,
             "posting_content": (position_data.posting_content or "").strip() or None,
+            "owner_user_id": owner_id,
         })
         # F2.01: an ACTIVE job family drives rubric template suggestions; its
         # name is mirrored into the legacy job_family text column.
@@ -260,10 +301,11 @@ async def create_position(
             params["job_family_id"] = None
         new_position = db.execute(text("""
             INSERT INTO app_private.positions (position_code, title, job_family, job_family_id, org_unit, level, work_location,
-                work_mode, employment_type, headcount, created_by, department_id, department_sequence, posting_content)
+                work_mode, employment_type, headcount, created_by, department_id, department_sequence, posting_content,
+                owner_user_id, owner_assigned_at, owner_assigned_by)
             VALUES (:position_code, :title, :job_family, :job_family_id, :org_unit, :level, :work_location,
                 :work_mode, :employment_type, :headcount, :created_by, :department_id, :department_sequence,
-                :posting_content) RETURNING *
+                :posting_content, :owner_user_id, NOW(), :created_by) RETURNING *
         """), params).mappings().one()
         position_id = new_position["position_id"]
         db.execute(text("""
@@ -275,7 +317,7 @@ async def create_position(
             INSERT INTO app_private.jd_versions (position_id, version_number, content_text, language_code, created_by)
             VALUES (:position_id, 1, :content, 'en', :user_id)
         """), {"position_id": position_id, "content": position_data.jd_content, "user_id": user_id})
-        for assigned_user, role in ((user_id, "HR_RECRUITER"), (hm_id, "HIRING_MANAGER")):
+        for assigned_user, role in ((owner_id, "HR_RECRUITER"), (hm_id, "HIRING_MANAGER")):
             db.execute(text("""
                 INSERT INTO app_private.position_assignments (position_id, user_id, position_role, assigned_by)
                 VALUES (:position_id, :assigned_user, :role, :user_id)
@@ -580,8 +622,91 @@ async def create_jd_version(position_id: UUID, request: JDVersionCreate, current
             INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, position_id, outcome)
             VALUES (:user_id, 'CREATE_JD_VERSION', 'JD_VERSION', :id, :position, 'SUCCESS')
         """), {"user_id": current_user["user_id"], "id": row["jd_version_id"], "position": position})
+        # Someone other than the owner (usually HR Lead) edited the JD: flag it for the owner.
+        # The owner saving a new version resolves a pending change request.
+        flag = position_owner.after_jd_version_saved(db, position, current_user["user_id"], str(row["jd_version_id"]),
+                                                     row["version_number"], request.note_to_owner)
         db.commit()
-        return dict(row)
+        return {**dict(row), "jd_flag": flag}
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+def _require_global(db, user_id: str) -> None:
+    if not position_owner.has_global_access(db, user_id):
+        raise HTTPException(status_code=403, detail="Chỉ HR Lead hoặc Admin được thực hiện thao tác này")
+
+
+def _position_exists(db, position_id: UUID) -> None:
+    if not db.execute(text("SELECT 1 FROM app_private.positions WHERE position_id = :id"), {"id": str(position_id)}).first():
+        raise NotFoundError("Position")
+
+
+@router.put("/{position_id}/owner")
+async def change_position_owner(position_id: UUID, body: PositionOwnerChange, current_user: dict = Depends(get_current_user)):
+    """HR Lead / Admin hand the position to another HR Recruiter."""
+    db = SessionLocal()
+    try:
+        _require_global(db, current_user["user_id"])
+        _position_exists(db, position_id)
+        result = position_owner.change_owner(db, str(position_id), str(body.owner_user_id), current_user["user_id"],
+                                             body.keep_previous)
+        db.commit()
+        return result
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+@router.post("/{position_id}/jd-flag/request")
+async def request_jd_change(position_id: UUID, body: JDChangeRequest, current_user: dict = Depends(get_current_user)):
+    """HR Lead / Admin ask the owner to change the JD; cleared when a new JD version is saved."""
+    message = body.message.strip()
+    if not message:
+        raise HTTPException(status_code=400, detail="Vui lòng nhập nội dung yêu cầu")
+    db = SessionLocal()
+    try:
+        _require_global(db, current_user["user_id"])
+        position_owner.request_change(db, str(position_id), current_user["user_id"], message)
+        db.commit()
+        return {"jd_flag": position_owner.CHANGE_REQUESTED}
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+@router.post("/{position_id}/jd-flag/acknowledge")
+async def acknowledge_jd_flag(position_id: UUID, current_user: dict = Depends(get_current_user)):
+    """The owner has seen the JD HR Lead edited."""
+    await check_position_access(position_id, current_user)
+    db = SessionLocal()
+    try:
+        position_owner.acknowledge(db, str(position_id), current_user["user_id"])
+        db.commit()
+        return {"jd_flag": None}
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+@router.delete("/{position_id}/jd-flag")
+async def remove_jd_flag(position_id: UUID, current_user: dict = Depends(get_current_user)):
+    """HR Lead / Admin take the JD flag off."""
+    db = SessionLocal()
+    try:
+        _require_global(db, current_user["user_id"])
+        position_owner.remove_flag(db, str(position_id), current_user["user_id"])
+        db.commit()
+        return {"jd_flag": None}
     except Exception:
         db.rollback()
         raise

@@ -333,6 +333,8 @@ def build_work_queue_items(
     is_hm: bool,
     share_without_feedback: int = 0,
     criteria_approved: bool = False,
+    is_owner: bool = False,
+    jd_flag: str | None = None,
 ) -> list[dict[str, Any]]:
     """Build role-appropriate work items for one visible position."""
     position_id = str(position["position_id"])
@@ -378,6 +380,13 @@ def build_work_queue_items(
 
     if is_hr or is_hm:
         add("SHARE_WITHOUT_FEEDBACK", "LOW", share_without_feedback, _target(position_id, "/shortlist"))
+
+    # The JD flag HR Lead set is work for the position owner only.
+    if is_owner and position.get("status") != "CLOSED":
+        if jd_flag == "CHANGE_REQUESTED":
+            add("JD_CHANGE_REQUESTED", "HIGH", 1, _position_target(position_id, "jd"))
+        elif jd_flag == "EDITED_BY_LEAD":
+            add("JD_EDITED_BY_LEAD", "MEDIUM", 1, _position_target(position_id, "jd"))
 
     items.sort(key=lambda item: (_PRIORITY_RANK[item["priority"]], -item["count"], item["position_title"] or ""))
     return items

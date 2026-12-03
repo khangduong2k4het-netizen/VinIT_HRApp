@@ -47,7 +47,20 @@ export interface Position {
   criteria_status?: 'DRAFT' | 'PENDING_HR_REVIEW' | 'PENDING_HM_APPROVAL' | 'APPROVED' | 'REJECTED' | null;
   criteria_approved?: boolean;
   public_intake_enabled?: boolean;
+  // Position owner (the HR Recruiter who runs it) and the JD flag HR Lead set for them.
+  owner_user_id?: string | null;
+  owner_name?: string | null;
+  owner_email?: string | null;
+  owner_assigned_at?: string | null;
+  owner_assigned_by_name?: string | null;
+  jd_flag?: JdFlag | null;
+  jd_flag_note?: string | null;
+  jd_flag_at?: string | null;
+  jd_flag_by_name?: string | null;
+  jd_flag_version_number?: number | null;
 }
+
+export type JdFlag = 'EDITED_BY_LEAD' | 'CHANGE_REQUESTED';
 
 export type WorkQueueItemType =
   | 'POSITION_SETUP'
@@ -59,7 +72,9 @@ export type WorkQueueItemType =
   | 'DUPLICATE_PENDING'
   | 'POSSIBLE_MISMATCH'
   | 'NOT_ASSESSED'
-  | 'SHARE_WITHOUT_FEEDBACK';
+  | 'SHARE_WITHOUT_FEEDBACK'
+  | 'JD_EDITED_BY_LEAD'
+  | 'JD_CHANGE_REQUESTED';
 
 export interface WorkQueueItem {
   item_id: string;
