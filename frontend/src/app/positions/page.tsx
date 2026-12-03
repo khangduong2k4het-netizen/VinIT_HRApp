@@ -58,6 +58,13 @@ export default function PositionsPage() {
   const [search, setSearch] = useUrlState<string>('q', '');
   const [statusFilter, setStatusFilter] = useUrlState<'ALL' | Position['status']>('status', 'ALL', ['ALL', 'OPEN', 'PAUSED', 'CLOSED']);
   const [deptFilter, setDeptFilter] = useUrlState<string>('dept', 'ALL');
+  // Position owner / JD flag filters ('ME' = positions I run, 'NONE' = nobody runs it yet).
+  const [ownerFilter, setOwnerFilter] = useUrlState<'ALL' | 'ME' | 'NONE'>('owner', 'ALL', ['ALL', 'ME', 'NONE']);
+  const [flagFilter, setFlagFilter] = useUrlState<'ALL' | 'ANY'>('flag', 'ALL', ['ALL', 'ANY']);
+  const [myId, setMyId] = useState('');
+  // ADMIN / HR_LEAD hand each new position to a recruiter; a recruiter runs what they create.
+  const [isGlobal, setIsGlobal] = useState(false);
+  const [recruiterOptions, setRecruiterOptions] = useState<UserSummary[]>([]);
   const [families, setFamilies] = useState<JobFamily[]>([]);
   const [loading, setLoading] = useState(true);
   useScrollMemory(!loading);
@@ -74,6 +81,7 @@ export default function PositionsPage() {
     title: '',
     jd_content: '',
     hiring_manager_user_id: '',
+    owner_user_id: '',
     job_family_id: '',
     level: '',
     posting_content: '',
@@ -117,6 +125,8 @@ export default function PositionsPage() {
       const mayCreate = me.data.system_roles?.some((role: string) => ['ADMIN', 'HR_LEAD', 'HR_RECRUITER'].includes(role)) ||
         me.data.position_assignments?.some((a: any) => ['HR_RECRUITER', 'HR_LEAD'].includes(a.position_role)) || false;
       setCanCreate(mayCreate);
+      setMyId(me.data.user_id || '');
+      setIsGlobal(me.data.system_roles?.some((role: string) => role === 'ADMIN' || role === 'HR_LEAD') || false);
       setPositions(positions);
       setError(null);
       // Job families (F2.01) only feed the create dialog; HM accounts cannot read them,
@@ -178,6 +188,7 @@ export default function PositionsPage() {
         title: formData.title,
         jd_content: formData.jd_content,
         hiring_manager_user_id: formData.hiring_manager_user_id,
+        ...(isGlobal && formData.owner_user_id ? { owner_user_id: formData.owner_user_id } : {}),
         ...(formData.job_family_id ? { job_family_id: formData.job_family_id } : {}),
         ...(formData.level.trim() ? { level: formData.level.trim() } : {}),
         ...(formData.posting_content.trim() ? { posting_content: formData.posting_content.trim() } : {}),
@@ -186,7 +197,7 @@ export default function PositionsPage() {
       const templateVersionId = startTemplateVersionId;
       setCreateDialogOpen(false);
       setStartTemplateVersionId(''); setJdFromTemplate('');
-      setFormData({ department_id: '', title: '', jd_content: '', hiring_manager_user_id: '', job_family_id: '', level: '', posting_content: '' });
+      setFormData({ department_id: '', title: '', jd_content: '', hiring_manager_user_id: '', owner_user_id: '', job_family_id: '', level: '', posting_content: '' });
       setJdUrl(''); setJdImportResult(null); setJdImportError(null); setAiFilled({ title: '', level: '', levelInferred: false });
       setHmSelectedName('');
       setHmSearchQuery('');
@@ -262,8 +273,10 @@ export default function PositionsPage() {
     Promise.allSettled([
       departmentsApi.list(false),
       usersApi.list({ role: 'HIRING_MANAGER' }),
-    ]).then(([departmentResult, hmResult]) => {
+      isGlobal ? usersApi.list({ role: 'HR_RECRUITER' }) : Promise.resolve({ data: [] }),
+    ]).then(([departmentResult, hmResult, recruiterResult]) => {
       if (!active) return;
+      setRecruiterOptions(recruiterResult.status === 'fulfilled' ? recruiterResult.value.data || [] : []);
       if (departmentResult.status === 'fulfilled') {
         setDepartments(departmentResult.value.data || []);
       } else {
@@ -282,7 +295,7 @@ export default function PositionsPage() {
       }
     });
     return () => { active = false; };
-  }, [createDialogOpen, t]);
+  }, [createDialogOpen, isGlobal, t]);
 
   const getPositionStatusBadge = (status: string) => {
     switch (status) {
@@ -316,9 +329,24 @@ export default function PositionsPage() {
   const departmentOptions = Array.from(
     new Set(positions.map(p => (p.department_name || p.org_unit || '').trim()).filter(Boolean)),
   ).sort((a, b) => a.localeCompare(b));
+  const jdFlagChip = (pos: Position) => pos.jd_flag ? (
+    <Tooltip title={pos.jd_flag_note || ''}>
+      <Chip size="small" variant="outlined" color={pos.jd_flag === 'CHANGE_REQUESTED' ? 'error' : 'warning'} sx={{ ml: 1 }}
+        label={pos.jd_flag === 'CHANGE_REQUESTED' ? t("Lead yêu cầu sửa JD") : t("Lead đã sửa JD")} />
+    </Tooltip>
+  ) : null;
+
+  const ownerLabel = (pos: Position) => !pos.owner_user_id
+    ? <Chip size="small" color="warning" variant="outlined" label={t("Chưa có người phụ trách")} />
+    : pos.owner_user_id === myId
+      ? <Chip size="small" color="primary" label={t("Bạn phụ trách")} />
+      : <Typography variant="body2" color="text.secondary">{pos.owner_name || '-'}</Typography>;
+
   const searchTerm = search.trim().toLowerCase();
   const visiblePositions = positions.filter(p =>
     (statusFilter === 'ALL' || p.status === statusFilter) &&
+    (ownerFilter === 'ALL' || (ownerFilter === 'ME' ? p.owner_user_id === myId : !p.owner_user_id)) &&
+    (flagFilter === 'ALL' || !!p.jd_flag) &&
     (deptFilter === 'ALL' || (p.department_name || p.org_unit || '').trim() === deptFilter) &&
     (!searchTerm || p.title.toLowerCase().includes(searchTerm) || p.position_code.toLowerCase().includes(searchTerm)));
   const emptyMessage = positions.length === 0 ? t("Chưa có vị trí trong phạm vi của bạn") : t("Không có vị trí phù hợp với bộ lọc");
@@ -428,6 +456,21 @@ export default function PositionsPage() {
               ))}
             </TextField>
           )}
+          {canCreate && (
+            <TextField size="small" select label={t("Người phụ trách")} value={ownerFilter} sx={{ minWidth: 200 }}
+              onChange={e => setOwnerFilter(e.target.value as 'ALL' | 'ME' | 'NONE')}>
+              <MenuItem value="ALL">{t("Tất cả")}</MenuItem>
+              <MenuItem value="ME">{t("Bạn phụ trách")}</MenuItem>
+              <MenuItem value="NONE">{t("Chưa có người phụ trách")}</MenuItem>
+            </TextField>
+          )}
+          {canCreate && (
+            <TextField size="small" select label={t("Cờ JD")} value={flagFilter} sx={{ minWidth: 180 }}
+              onChange={e => setFlagFilter(e.target.value as 'ALL' | 'ANY')}>
+              <MenuItem value="ALL">{t("Tất cả")}</MenuItem>
+              <MenuItem value="ANY">{t("JD có cờ của HR Lead")}</MenuItem>
+            </TextField>
+          )}
           <Typography variant="caption" color="text.secondary" className="tabular-nums" sx={{ ml: 'auto' }}>
             {visiblePositions.length}/{positions.length}
           </Typography>
@@ -443,13 +486,14 @@ export default function PositionsPage() {
             <CardContent>
               <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1 }}>
                 <Box sx={{ minWidth: 0 }}>
-                  <Typography variant="subtitle1" sx={{ fontWeight: 700, color: 'primary.main', overflowWrap: 'anywhere' }}>{pos.title}</Typography>
+                  <Typography variant="subtitle1" sx={{ fontWeight: 700, color: 'primary.main', overflowWrap: 'anywhere' }}>{pos.title}{jdFlagChip(pos)}</Typography>
                   <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{pos.position_code} · {pos.department_name || pos.org_unit || t("Chưa có đơn vị")}</Typography>
                 </Box>
                 {getPositionStatusBadge(pos.status)}
               </Box>
               <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 1, mt: 2 }}>
                 <Box><Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>{t("Tiêu chí mới nhất")}</Typography>{getCriteriaBadge(pos)}</Box>
+                <Box><Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>{t("Người phụ trách")}</Typography>{ownerLabel(pos)}</Box>
                 <Button variant="outlined" size="small" onClick={() => router.push(`/positions/${pos.position_id}`)} aria-label={t("Xem vị trí {0}", pos.title)}>{t("Xem vị trí")}</Button>
               </Box>
             </CardContent>
@@ -470,6 +514,7 @@ export default function PositionsPage() {
                 <TableCell>{t("Mã vị trí")}</TableCell>
                 <TableCell>{t("Tên vị trí")}</TableCell>
                 <TableCell>{t("Đơn vị")}</TableCell>
+                <TableCell>{t("Người phụ trách")}</TableCell>
                 <TableCell>{t("Trạng thái")}</TableCell>
                 <TableCell>{t("Tiêu chí mới nhất")}</TableCell>
                 <TableCell align="right">{t("Thao tác")}</TableCell>
@@ -489,11 +534,12 @@ export default function PositionsPage() {
                     </Typography>
                   </TableCell>
                   <TableCell>
-                    <Typography variant="body2" sx={{ fontWeight: 600 }}>{pos.title}</Typography>
+                    <Typography variant="body2" sx={{ fontWeight: 600 }}>{pos.title}{jdFlagChip(pos)}</Typography>
                   </TableCell>
                   <TableCell>
                     <Typography variant="body2" color="text.secondary">{pos.department_name || pos.org_unit || '-'}</Typography>
                   </TableCell>
+                  <TableCell>{ownerLabel(pos)}</TableCell>
                   <TableCell>{getPositionStatusBadge(pos.status)}</TableCell>
                   <TableCell>
                     {getCriteriaBadge(pos)}
@@ -671,6 +717,23 @@ export default function PositionsPage() {
               />
             </Grid>
             <Grid item xs={12}>
+              {isGlobal ? (
+                <TextField select fullWidth required label={t("Giao cho Recruiter")} value={formData.owner_user_id}
+                  onChange={(e) => setFormData({ ...formData, owner_user_id: e.target.value })}
+                  helperText={recruiterOptions.length
+                    ? t("Người phụ trách vị trí: nhận CV, xác minh, đề xuất tiêu chí và sửa JD. Có thể đổi sau trên trang vị trí.")
+                    : t("Chưa có HR Recruiter đang hoạt động. Admin cần cấp vai trò HR Recruiter trước.")}>
+                  {recruiterOptions.filter(user => user.user_id !== formData.hiring_manager_user_id).map(user => (
+                    <MenuItem key={user.user_id} value={user.user_id}>
+                      {user.display_name}{user.user_id === myId ? ` (${t("bạn")})` : ''}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              ) : (
+                <Alert severity="info" icon={false}>{t("Bạn sẽ là người phụ trách vị trí này.")}</Alert>
+              )}
+            </Grid>
+            <Grid item xs={12}>
               <Box sx={{ p: 2, border: '1px dashed #C9D3E0', borderRadius: 2, backgroundColor: '#F8FAFC' }}>
                 <Typography variant="subtitle2" sx={{ color: '#0A2B57', mb: 0.5 }}>{t("Lấy JD từ đường dẫn tin tuyển dụng (tùy chọn)")}</Typography>
                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>
@@ -758,7 +821,8 @@ export default function PositionsPage() {
             onClick={handleCreatePosition}
             variant="contained"
             color="secondary"
-            disabled={createLoading || !formData.department_id || !formData.title.trim() || !formData.jd_content.trim() || !formData.hiring_manager_user_id}
+            disabled={createLoading || !formData.department_id || !formData.title.trim() || !formData.jd_content.trim() || !formData.hiring_manager_user_id
+              || (isGlobal && !formData.owner_user_id)}
           >
             {createLoading ? <CircularProgress size={20} color="inherit" /> : t("Tạo vị trí")}
           </Button>

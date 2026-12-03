@@ -46,6 +46,9 @@ class PositionCreate(PositionBase):
         None,
         description="User ID of the Hiring Manager responsible for this position (will auto-assign HIRING_MANAGER role)"
     )
+    # The HR Recruiter who owns the position. Required when HR Lead or Admin creates it;
+    # a recruiter creating a position owns it (any other value is refused).
+    owner_user_id: Optional[UUID] = None
 
 
 class PositionUpdate(BaseSchema):
@@ -83,6 +86,12 @@ class Position(PositionBase, TimestampMixin):
     closed_at: Optional[datetime] = None
     # P3-3: shown on the public /apply portal (HR opt-in per position).
     public_apply_enabled: bool = False
+    # Position owner (HR Recruiter) and the JD flag set by HR Lead.
+    owner_user_id: Optional[UUID] = None
+    owner_assigned_at: Optional[datetime] = None
+    jd_flag: Optional[str] = None  # EDITED_BY_LEAD | CHANGE_REQUESTED
+    jd_flag_note: Optional[str] = None
+    jd_flag_at: Optional[datetime] = None
 
 
 class PositionWithStats(Position):
@@ -94,6 +103,11 @@ class PositionWithStats(Position):
     criteria_status: Optional[str] = None  # Latest version, which can be newer than the approved version.
     public_apply_enabled: bool = False  # This position accepts CVs from the public /apply form.
     public_intake_enabled: bool = False  # The /apply portal itself is switched on (PUBLIC_INTAKE_ENABLED).
+    owner_name: Optional[str] = None
+    owner_email: Optional[str] = None
+    owner_assigned_by_name: Optional[str] = None
+    jd_flag_by_name: Optional[str] = None
+    jd_flag_version_number: Optional[int] = None
 
 
 class JDVersionCreate(BaseModel):
@@ -101,3 +115,14 @@ class JDVersionCreate(BaseModel):
     # F1.01: JDs are English by default; Vietnamese is still accepted.
     language_code: str = Field(default="en", pattern="^(vi|en)$")
     expected_jd_version_id: UUID
+    # HR Lead editing someone else's position can leave a note for the owner (shown with the flag).
+    note_to_owner: Optional[str] = Field(default=None, max_length=2000)
+
+
+class PositionOwnerChange(BaseModel):
+    owner_user_id: UUID
+    keep_previous: bool = False  # keep the previous owner on the position as a supporting recruiter
+
+
+class JDChangeRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=2000)

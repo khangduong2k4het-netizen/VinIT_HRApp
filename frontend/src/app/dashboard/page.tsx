@@ -3,7 +3,8 @@
 import { useI18n } from '@/i18n/I18nProvider';
 
 import * as React from 'react';
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
   Alert, Box, Button, Card, CardActionArea, CardContent, Chip, Grid, LinearProgress, Skeleton,
@@ -20,6 +21,10 @@ import { APPLICATION_STATUSES, type ApplicationStatus } from '@/lib/applicationS
 import StatusBadge from '@/components/common/StatusBadge';
 import PageHeader from '@/components/common/PageHeader';
 import WorkQueueList from '@/components/workflow/WorkQueueList';
+import WorkQueueFilterBar from '@/components/workflow/WorkQueueFilterBar';
+import {
+  EMPTY_FILTER, filterWorkQueue, isFiltering, parseWorkQueueFilter, serializeWorkQueueFilter, type WorkQueueFilter,
+} from '@/lib/workQueueFilters';
 import type { WorkQueueResponse } from '@/types';
 
 interface DashboardSummary {
@@ -39,8 +44,18 @@ interface DashboardSummary {
 const percent = (value: number | null | undefined) =>
   value == null ? '—' : `${Math.round(value * 100)}%`;
 
-export default function DashboardPage() {
+function DashboardContent() {
   const { t } = useI18n();
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  // The filter lives in the URL, so a reload or a shared link keeps it.
+  const [filter, setFilter] = useState<WorkQueueFilter>(() => parseWorkQueueFilter(searchParams));
+  const changeFilter = useCallback((next: WorkQueueFilter) => {
+    setFilter(next);
+    const query = serializeWorkQueueFilter(next);
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  }, [pathname, router]);
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [workQueue, setWorkQueue] = useState<WorkQueueResponse | null>(null);
   const [queueError, setQueueError] = useState<string | null>(null);
@@ -78,6 +93,8 @@ export default function DashboardPage() {
   }, [t]);
 
   useEffect(() => { loadData(true); }, [loadData]);
+
+  const shownItems = useMemo(() => (workQueue ? filterWorkQueue(workQueue.items, filter) : []), [workQueue, filter]);
 
   const cards = summary ? [
     { label: t("Vị trí đang mở"), value: summary.open_positions, icon: <WorkOutlineIcon />, color: '#134D8B', bg: '#EAF3FC', href: '/positions?status=OPEN' },
@@ -157,7 +174,13 @@ export default function DashboardPage() {
               {workQueue && <Chip label={t("Cập nhật theo quyền truy cập")} size="small" variant="outlined" />}
             </Box>
             {queueError && <Alert severity="warning" sx={{ mb: 2 }} action={<Button color="inherit" onClick={() => loadData()}>{t("Thử lại")}</Button>}>{t(queueError)}</Alert>}
-            {workQueue ? <WorkQueueList items={workQueue.items} /> : !queueError ? <Skeleton variant="rounded" height={180} /> : null}
+            {workQueue && workQueue.items.length > 0 && (
+              <WorkQueueFilterBar items={workQueue.items} filter={filter} shown={shownItems.length} onChange={changeFilter} />
+            )}
+            {workQueue
+              ? <WorkQueueList items={shownItems} byPosition={filter.byPosition} filtered={workQueue.items.length > 0}
+                  onClearFilters={isFiltering(filter) ? () => changeFilter({ ...EMPTY_FILTER, byPosition: filter.byPosition }) : undefined} />
+              : !queueError ? <Skeleton variant="rounded" height={180} /> : null}
           </Box>
 
           <Typography variant="h2" sx={{ fontSize: 19, color: '#0A2B57', mb: 2 }}>{t("Tổng quan phân tích")}</Typography>
@@ -250,4 +273,9 @@ export default function DashboardPage() {
       )}
     </Box>
   );
+}
+
+// useSearchParams needs a Suspense boundary for the static build.
+export default function DashboardPage() {
+  return <Suspense fallback={<Skeleton variant="rounded" height={260} />}><DashboardContent /></Suspense>;
 }

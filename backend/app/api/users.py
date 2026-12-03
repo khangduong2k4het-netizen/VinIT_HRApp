@@ -13,7 +13,7 @@ router = APIRouter()
 
 @router.get("")
 async def list_users(search: Optional[str] = Query(None, max_length=120), position_id: Optional[UUID] = Query(None),
-                     role: Optional[Literal["HIRING_MANAGER"]] = None,
+                     role: Optional[Literal["HIRING_MANAGER", "HR_RECRUITER"]] = None,
                      current_user: dict = Depends(get_current_user)):
     """Search active basic profiles, optionally restricted to a visible position."""
     if position_id:
@@ -41,7 +41,8 @@ async def list_users(search: Optional[str] = Query(None, max_length=120), positi
             WHERE p.account_status = 'ACTIVE'
               AND (CAST(:position_id AS uuid) IS NULL OR pa.user_id IS NOT NULL)
               AND (CAST(:search AS text) IS NULL OR p.display_name ILIKE :pattern)
-              AND (CAST(:role AS text) IS NULL OR (p.user_id <> CAST(:current_user AS uuid) AND EXISTS (
+              -- A Hiring Manager must be someone else; a recruiter (position owner) may be the caller.
+              AND (CAST(:role AS text) IS NULL OR ((:role = 'HR_RECRUITER' OR p.user_id <> CAST(:current_user AS uuid)) AND EXISTS (
                   SELECT 1 FROM app_private.user_role_assignments r WHERE r.user_id = p.user_id
                     AND r.role_code = :role AND r.revoked_at IS NULL
               )))

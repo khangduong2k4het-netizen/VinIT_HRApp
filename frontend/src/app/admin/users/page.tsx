@@ -1,5 +1,7 @@
 'use client';
 
+import { useToast } from '@/components/common/ToastProvider';
+
 import ResetRequestsPanel from '@/components/admin/ResetRequestsPanel';
 import PasswordField from '@/components/common/PasswordField';
 import { useEffect, useState } from 'react';
@@ -42,7 +44,7 @@ export default function AdminUsersPage() {
   const [saving, setSaving] = useState(false);
   const [currentUser, setCurrentUser] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
+  const notify = useToast();
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [activeAdmins, setActiveAdmins] = useState<number | null>(null);
@@ -81,10 +83,10 @@ export default function AdminUsersPage() {
     setOpen(false); setEditing(null); setName(''); setEmail(''); setPassword(''); setConfirm('');
     setRoles(['HR_RECRUITER']); setAccountStatus('ACTIVE'); setDialogError(null);
   };
-  const create = () => { resetForm(); setSuccess(null); setOpen(true); };
+  const create = () => { resetForm(); setOpen(true); };
   const edit = (account: Account) => {
     setEditing(account); setName(account.display_name); setEmail(account.email || ''); setRoles(account.roles);
-    setAccountStatus(isPending(account) ? 'ACTIVE' : account.account_status); setPassword(''); setConfirm(''); setDialogError(null); setSuccess(null); setOpen(true);
+    setAccountStatus(isPending(account) ? 'ACTIVE' : account.account_status); setPassword(''); setConfirm(''); setDialogError(null); setOpen(true);
   };
   const save = async (event: React.FormEvent) => {
     event.preventDefault(); setDialogError(null);
@@ -104,17 +106,17 @@ export default function AdminUsersPage() {
       setSaving(true);
       if (editing) {
         await adminApi.updateUser(editing.user_id, { display_name: name.trim(), account_status: accountStatus, roles });
-        setSuccess(t("Đã cập nhật tài khoản."));
+        notify(t("Đã cập nhật tài khoản."));
       } else {
         await adminApi.createUser({ display_name: name.trim(), email: email.trim(), password, roles });
-        setSuccess(t("Đã tạo tài khoản. Hãy chuyển mật khẩu tạm thời qua kênh an toàn; người dùng phải đổi khi đăng nhập."));
+        notify(t("Đã tạo tài khoản. Hãy chuyển mật khẩu tạm thời qua kênh an toàn; người dùng phải đổi khi đăng nhập."));
       }
       resetForm(); setPage(1); setRevision(value => value + 1);
     } catch (err: any) { setDialogError(err.response?.data?.detail || t("Không thể lưu tài khoản.")); }
     finally { setSaving(false); }
   };
   const openReset = (account: Account) => {
-    setResetTarget(account); setResetPassword(''); setResetConfirm(''); setResetError(null); setSuccess(null);
+    setResetTarget(account); setResetPassword(''); setResetConfirm(''); setResetError(null);
   };
   const closeReset = () => { if (!resetting) { setResetTarget(null); setResetPassword(''); setResetConfirm(''); setResetError(null); } };
   const submitReset = async (event: React.FormEvent) => {
@@ -128,7 +130,7 @@ export default function AdminUsersPage() {
       setResetting(true);
       await adminApi.resetUserPassword(resetTarget.user_id, resetPassword);
       setResetTarget(null); setResetPassword(''); setResetConfirm('');
-      setSuccess(t("Đã đặt lại mật khẩu. Hãy chuyển mật khẩu tạm thời qua kênh an toàn; thành viên phải đổi khi đăng nhập lại."));
+      notify(t("Đã đặt lại mật khẩu. Hãy chuyển mật khẩu tạm thời qua kênh an toàn; thành viên phải đổi khi đăng nhập lại."));
       setRevision(value => value + 1);
     } catch (err: any) { setResetError(err.response?.data?.detail || t("Không thể đặt lại mật khẩu.")); }
     finally { setResetting(false); }
@@ -147,7 +149,6 @@ export default function AdminUsersPage() {
       </Box>
     </Box>
     {error && <Alert severity="error" sx={{ mb: 2 }}>{t(error)}</Alert>}
-    {success && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setSuccess(null)}>{t(success)}</Alert>}
     <Alert severity="info" sx={{ mb: 3 }}>{t("Việc cấp vai trò HM không tự gán HM vào vị trí; HR phải chọn HM khi tạo vị trí.")}</Alert>
     {activeAdmins !== null && activeAdmins <= 1 && <Alert severity="warning" sx={{ mb: 3 }}>{t("Hệ thống chỉ có 1 Admin đang hoạt động. Hãy tạo thêm một Admin dự phòng để có người đặt lại mật khẩu khi Admin này quên.")}</Alert>}
     <ResetRequestsPanel />

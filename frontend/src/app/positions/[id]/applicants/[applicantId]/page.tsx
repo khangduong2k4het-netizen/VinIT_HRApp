@@ -1,5 +1,7 @@
 'use client';
 
+import { useToast } from '@/components/common/ToastProvider';
+
 import { useI18n } from '@/i18n/I18nProvider';
 import { localizeServerMessage } from '@/i18n/serverMessages';
 import TalentPoolPanel from '@/components/talent-pool/TalentPoolPanel';
@@ -28,7 +30,6 @@ import {
   Select,
   InputLabel,
   FormControl,
-  Snackbar,
   Accordion,
   AccordionSummary,
   AccordionDetails,
@@ -94,11 +95,10 @@ export default function ApplicantDetailPage() {
   const [statusSubmitting, setStatusSubmitting] = useState(false);
   // After moving to interview or rejection, offer the matching letter (HR still reviews and sends it).
   const [emailRequest, setEmailRequest] = useState<EmailRequest>(null);
-  const [success, setSuccess] = useState(false);
+  const notify = useToast();
   const [reprocessing, setReprocessing] = useState(false);
   const [reprocessError, setReprocessError] = useState<string | null>(null);
   const [reprocessOperationId, setReprocessOperationId] = useState<string | null>(null);
-  const [reprocessNotice, setReprocessNotice] = useState(false);
   const [history, setHistory] = useState<StatusEvent[]>([]);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [selectedPage, setSelectedPage] = useState(1);
@@ -233,7 +233,7 @@ export default function ApplicantDetailPage() {
       if (!decision) return;
       const note = [statusNote.trim(), decision.overrideNote].filter(Boolean).join('\n') || undefined;
       await applicationsApi.updateStatus(applicantId, newStatus, statusReason.trim() || undefined, note, decision.overrideReasonCode);
-      setStatusDialogOpen(false); setSuccess(true);
+      setStatusDialogOpen(false); notify(t("Đã cập nhật trạng thái hồ sơ"));
       if (newStatus === 'INTERVIEW') setEmailRequest({ applicationId: applicantId, template: 'INTERVIEW_INVITE', trigger: 'STATUS_CHANGE', nonce: Date.now() });
       else if (rejected) setEmailRequest({ applicationId: applicantId, template: 'REJECTION', trigger: 'STATUS_CHANGE', nonce: Date.now() });
       await loadData();
@@ -249,7 +249,7 @@ export default function ApplicantDetailPage() {
       setReprocessError(null);
       const res = await applicationsApi.reprocess(applicantId);
       setReprocessOperationId(res.data.operation_id);
-      setReprocessNotice(true);
+      notify(t("Đã đưa CV vào hàng đợi xử lý lại."), 'info');
     } catch (err: any) {
       setReprocessError(err.response?.data?.detail || t("Không thể đưa CV vào hàng đợi xử lý lại."));
       setReprocessing(false);
@@ -299,7 +299,7 @@ export default function ApplicantDetailPage() {
         await applicationsApi.updateStatus(applicantId, 'IN_REVIEW');
       }
       await applicationsApi.updateStatus(applicantId, targetStatus, undefined, decision.overrideNote, decision.overrideReasonCode);
-      setSuccess(true);
+      notify(t("Đã cập nhật trạng thái hồ sơ"));
       if (targetStatus === 'INTERVIEW') {
         setEmailRequest({ applicationId: applicantId, template: 'INTERVIEW_INVITE', trigger: 'STATUS_CHANGE', nonce: Date.now() });
       }
@@ -769,10 +769,6 @@ export default function ApplicantDetailPage() {
           </Button>
         </DialogActions>
       </Dialog>
-      <Snackbar open={success} autoHideDuration={4000} onClose={() => setSuccess(false)}
-        message={t("Đã cập nhật trạng thái hồ sơ")} />
-      <Snackbar open={reprocessNotice} autoHideDuration={4000} onClose={() => setReprocessNotice(false)}
-        message={t("Đã đưa CV vào hàng đợi xử lý lại.")} />
       {overrideGate.dialog}
     </Box>
   );
