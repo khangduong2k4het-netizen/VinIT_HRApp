@@ -34,7 +34,7 @@ test('Each session shows an editable question sheet only to people allowed to vi
   // Replacing existing text is confirmed inside the page; window.confirm can be suppressed and leave Save grey.
   assert.ok(!/window\.confirm/.test(sheet));
   assert.match(sheet, /setConfirmFill\(true\)/);
-  assert.match(read('src/lib/api.ts'), /question-notes/);
+  assert.match(read('src/lib/api'), /question-notes/);
 });
 
 test('Every label of the question list and the question sheet has an English translation', () => {

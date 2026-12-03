@@ -20,9 +20,11 @@ function filesUnder(dir) {
   return out;
 }
 
-/** Source of `relativePath` (from the frontend root); for a page.tsx, plus its _components/ and hooks/ files. */
+/** Source of `relativePath` (from the frontend root): a file, every file of a folder, or a page.tsx plus its
+ * _components/ and hooks/ files. */
 function readSource(relativePath) {
   const file = path.join(ROOT, relativePath);
+  if (fs.statSync(file).isDirectory()) return filesUnder(file).map(f => fs.readFileSync(f, 'utf8')).join('\n');
   const parts = [fs.readFileSync(file, 'utf8')];
   if (path.basename(file) === 'page.tsx') {
     const dir = path.dirname(file);

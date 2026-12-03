@@ -32,7 +32,7 @@ test('the invitation opens only from the scan contact dialog, not from the pool 
 });
 
 test('the client passes the scan to compose and create', () => {
-  const api = read('lib/api.ts');
+  const api = read('lib/api');
   assert.match(api, /compose: \(applicationId: string, templateCode: EmailTemplateCode, scanId\?: string\)/);
   assert.match(api, /scan_id\?: string/);
 });

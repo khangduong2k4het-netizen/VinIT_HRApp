@@ -5,7 +5,7 @@ const { readSource } = require('./helpers/source.cjs');
 const read = readSource;
 
 test('API error interceptor keeps structured detail objects (409 interview conflicts) and only localizes their message', () => {
-  const api = read('src/lib/api.ts');
+  const api = read('src/lib/api');
   const start = api.indexOf('interceptors.response.use');
   const block = api.slice(start, api.indexOf("status === 401", start));
   assert.match(block, /typeof detail\.message === 'string'/);
