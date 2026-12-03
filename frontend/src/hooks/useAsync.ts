@@ -4,7 +4,7 @@
  * Load data for a component: `data`, `loading`, `error` and `reload` (plan 6.4).
  *
  *   const { data, loading, error, reload } = useAsync(
- *     () => positionsApi.getById(id).then(res => res.data), [id], t('Không thể tải vị trí'));
+ *     () => positionsApi.getById(id).then(res => res.data), [id], fallbackMessage);
  *
  * Runs again when a dependency changes. A response that arrives after a newer request started, or after
  * the component unmounted, is ignored. `error` is a message ready to show (see lib/errors.ts).

@@ -42,7 +42,8 @@ test('all literal UI translation keys have an English entry', () => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const file = path.join(dir, entry.name);
       if (entry.isDirectory()) { walk(file); continue; }
-      if (!/\.tsx$/.test(file) || file.includes(`${path.sep}i18n${path.sep}`)) continue;
+      // .ts too: page hooks (plan 6.5) call t() outside JSX.
+      if (!/\.tsx?$/.test(file) || file.includes(`${path.sep}i18n${path.sep}`)) continue;
       const content = fs.readFileSync(file, 'utf8');
       for (const match of content.matchAll(/\bt\(("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/g)) {
         let key;

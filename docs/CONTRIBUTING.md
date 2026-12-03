@@ -32,7 +32,27 @@ Frontend (chạy trong `frontend/`):
 npm run type-check && npm run lint && npm run test:unit && npm run build
 ```
 
-## Quy ước
+## Đa ngôn ngữ (i18n)
 
-- Chuỗi giao diện viết tiếng Việt và bọc trong `t("…")`. Bản tiếng Anh thêm vào `frontend/src/i18n/en.json`; test sẽ báo nếu thiếu khóa.
+Giao diện có tiếng Việt (mặc định) và tiếng Anh. Mã nằm trong `frontend/src/i18n/`.
+
+- **Khóa chính là câu tiếng Việt.** Viết chuỗi giao diện bằng tiếng Việt và bọc trong `t("…")` lấy từ `useI18n()`. Ở chế độ tiếng Việt, `t()` trả lại đúng chuỗi đó.
+- **Bản tiếng Anh** thêm vào `en.json` với dạng `"câu tiếng Việt": "English sentence"`. Không có file `vi.json`.
+- **Truyền tham số** bằng `{0}`, `{1}`: `t("Hồ sơ {0}/{1} trong hàng đợi đang xem", index, total)`. Không ghép chuỗi đã dịch với biến.
+- **Khóa phải là chuỗi viết thẳng** trong lời gọi `t("…")`. Không viết `t(bien)`, `t(cond ? a : b)` hay `t(\`…${x}\`)` vì test không đọc được và sẽ không báo thiếu. Cần chọn giữa hai câu thì viết `cond ? t("A") : t("B")`.
+- **Test** `frontend/tests/i18n.test.cjs` quét mọi file `.ts`/`.tsx` trong `src/` (trừ `src/i18n/`) và báo các khóa `t("…")` chưa có trong `en.json`.
+- **Ngày giờ** dùng `dateLocale` từ `useI18n()` (`vi-VN` / `en-US`), ví dụ `toLocaleString(dateLocale)`.
+- **Thông báo lỗi từ backend** (tiếng Anh) được đổi sang tiếng Việt qua `serverMessages.ts` (`localizeServerMessage`). Lỗi mới mà người dùng sẽ thấy thì thêm vào bảng ở đó.
+- **Không dịch dữ liệu do người dùng nhập** (tên vị trí, JD, nội dung CV, ghi chú). `t()` chỉ dùng cho chuỗi cố định của giao diện.
+- **Ngôn ngữ đã chọn** lưu trong `localStorage` (`hra_locale`) và chỉ `I18nProvider` được ghi khóa này.
+- `en.json` hiện là một file. Nếu sau này tách theo khu vực thì giữ nguyên dạng khóa tiếng Việt để test vẫn chạy.
+
+## Màu sắc
+
+- Trong `sx`, dùng token của theme (`frontend/src/lib/theme.ts`) thay vì mã hex: `primary.main`, `secondary.main`, `text.primary`, `text.secondary`, `text.muted`, `success.main`, `warning.main`, `error.main`, `background.default` / `paper` / `subtle` / `muted` / `tint`, `divider`.
+- Cần màu mới dùng ở nhiều nơi thì thêm vào palette trong `theme.ts` (khai báo kiểu ở đầu file) thay vì lặp mã hex.
+
+## Quy ước chung
+
+- Trang lớn tách theo mẫu: dữ liệu và polling ở `hooks/`, giao diện ở `_components/` cạnh `page.tsx`. Test UI đọc `page.tsx` kèm hai thư mục này (`tests/helpers/source.cjs`).
 - Mỗi PR một chủ đề. Không gộp refactor với tính năng mới.
