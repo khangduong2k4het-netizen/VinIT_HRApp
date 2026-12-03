@@ -148,3 +148,36 @@ def test_candidate_cannot_see_another_candidates_applications(client, accounts, 
     monkeypatch.setattr(ca, "_google_profile", lambda code: {"sub": "other-sub", "email": "other@example.com", "name": "Người Khác"})
     _sign_in(client)
     assert client.get("/v1/public/candidate/applications").json()["applications"] == []
+
+
+def _identity_rows():
+    with engine.connect() as conn:
+        return conn.execute(text("""SELECT a.candidate_account_id, i.application_id, i.display_name, i.email, i.phone
+            FROM app_private.applications a JOIN app_private.application_identities i USING (application_id)
+            ORDER BY a.created_at DESC LIMIT 2""")).mappings().all()
+
+
+def test_cv_text_does_not_overwrite_verified_account_details(client, accounts, portal):
+    from app.workers.processor import apply_extracted_identity
+    other_pdf = PDF + b"\n% a second, different CV"
+    assert _apply(client, portal, content=other_pdf).status_code == 202  # anonymous
+    _sign_in(client)
+    assert _complete(client).status_code == 200
+    assert _apply(client, portal).status_code == 202  # signed in
+    rows = {r["candidate_account_id"] is not None: r for r in _identity_rows()}
+    signed_in, anonymous = rows[True], rows[False]
+    with engine.begin() as conn:
+        for row in (signed_in, anonymous):
+            apply_extracted_identity(conn, row["application_id"], "Tên Trong CV", "cv@example.org", "0999 000 111")
+    after = {r["candidate_account_id"] is not None: r for r in _identity_rows()}
+    assert (after[True]["display_name"], after[True]["email"], after[True]["phone"]) == ("Nguyễn Văn An", "an@example.com", "0912 345 678")
+    assert (after[False]["display_name"], after[False]["email"], after[False]["phone"]) == ("Tên Trong CV", "cv@example.org", "0999 000 111")
+
+
+def test_same_cv_sent_anonymously_before_is_shown_under_the_signed_in_account(client, accounts, portal):
+    assert _apply(client, portal).status_code == 202  # anonymous first
+    _sign_in(client)
+    assert _complete(client).status_code == 200
+    assert _apply(client, portal).status_code == 202  # same file again, now signed in
+    listed = client.get("/v1/public/candidate/applications").json()["applications"]
+    assert len(listed) == 1

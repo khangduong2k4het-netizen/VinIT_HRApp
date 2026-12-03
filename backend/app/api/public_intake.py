@@ -225,9 +225,16 @@ def _commit_application(pos, *, filename: str, content: bytes, mime: str, declar
             raise HTTPException(status_code=404, detail="Vị trí không còn nhận hồ sơ.")
         # Checked under the position lock, so two simultaneous identical uploads cannot both pass.
         duplicate = db.execute(text("""
-            SELECT 1 FROM app_private.application_documents d JOIN app_private.applications a USING (application_id)
+            SELECT a.application_id FROM app_private.application_documents d JOIN app_private.applications a USING (application_id)
             WHERE a.position_id = :p AND d.content_sha256 = :sha LIMIT 1"""), {"p": position_id, "sha": sha}).first()
         if duplicate:
+            if candidate:
+                # The same CV was received before (for example anonymously). Show it under this signed-in account
+                # so "applications sent" is not empty; only an application with no account yet is linked.
+                db.execute(text("""UPDATE app_private.applications SET candidate_account_id = :acc
+                    WHERE application_id = :a AND candidate_account_id IS NULL"""),
+                           {"acc": str(candidate["account_id"]), "a": str(duplicate.application_id)})
+                db.commit()
             if receipt_extra:  # a trusted partner site may know the CV was already received
                 return {"status": "duplicate"}
             return _received(consent_talent_pool)  # idempotent: no second application, no signal to the sender

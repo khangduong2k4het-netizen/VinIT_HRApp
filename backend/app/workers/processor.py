@@ -51,6 +51,29 @@ from datetime import date
 logger = get_logger(__name__)
 
 
+def apply_extracted_identity(db, application_id, display_name, email, phone) -> None:
+    """Fill the application's name, email and phone from the CV text.
+
+    A CV received by email already has the sender's name and address, and an application from a signed-in
+    candidate has the verified Google name and email plus the phone they entered. Both are more reliable than
+    what the CV text gives, so those values are kept; CV values only fill what is empty.
+    """
+    db.execute(text("""
+        UPDATE app_private.application_identities i
+        SET display_name = CASE WHEN (a.source_code = 'EMAIL' OR a.candidate_account_id IS NOT NULL)
+                                     AND i.display_name IS NOT NULL
+                                THEN i.display_name ELSE :display_name END,
+            email = CASE WHEN (a.source_code = 'EMAIL' OR a.candidate_account_id IS NOT NULL)
+                              AND i.email IS NOT NULL
+                         THEN i.email ELSE :email END,
+            phone = CASE WHEN a.candidate_account_id IS NOT NULL AND i.phone IS NOT NULL
+                         THEN i.phone ELSE :phone END,
+            updated_at = NOW()
+        FROM app_private.applications a
+        WHERE i.application_id = :application_id AND a.application_id = i.application_id
+    """), {"application_id": application_id, "display_name": display_name, "email": email, "phone": phone})
+
+
 def _database_error_metadata(exc: BaseException) -> dict:
     """Safe PostgreSQL diagnostics for logs: identifiers only, never values."""
     orig = getattr(exc, "orig", None)
@@ -669,21 +692,7 @@ class ProcessingWorker:
                             """), fact)
 
                     # Update application identity
-                    # A CV received by email already has the sender's name and address,
-                    # which are more reliable than what the CV text gives; keep them.
-                    db.execute(text("""
-                        UPDATE app_private.application_identities i
-                        SET display_name = CASE WHEN a.source_code = 'EMAIL' AND i.display_name IS NOT NULL
-                                                THEN i.display_name ELSE :display_name END,
-                            email = CASE WHEN a.source_code = 'EMAIL' AND i.email IS NOT NULL
-                                         THEN i.email ELSE :email END,
-                            phone = :phone, updated_at = NOW()
-                        FROM app_private.applications a
-                        WHERE i.application_id = :application_id AND a.application_id = i.application_id
-                    """), {
-                        "application_id": application_id,
-                        "display_name": display_name, "email": email, "phone": phone
-                    })
+                    apply_extracted_identity(db, application_id, display_name, email, phone)
                     from app.services.cross_duplicates import refresh_application
                     refresh_application(db, str(application_id))
                     db.commit()

@@ -125,6 +125,8 @@ def _google_profile(code: str) -> Optional[dict]:
 @router.get("/candidate/google/callback")
 def google_callback(request: Request, code: str = "", state: str = "", error: str = ""):
     _require_enabled()
+    from app.api.auth import _limit_public_calls
+    _limit_public_calls(request)
     expected = request.cookies.get(STATE_COOKIE)
     if error or not code or not state or not expected or _hash(state) != expected:
         response = _back("cancelled" if error else "failed")
@@ -141,7 +143,7 @@ def google_callback(request: Request, code: str = "", state: str = "", error: st
         account_id = db.execute(text("""INSERT INTO app_private.candidate_accounts
                 (google_sub, email, display_name, email_verified_at, last_login_at)
             VALUES (:s, :e, :n, NOW(), NOW())
-            ON CONFLICT (google_sub) DO UPDATE SET last_login_at = NOW()
+            ON CONFLICT (google_sub) DO UPDATE SET last_login_at = NOW(), email = EXCLUDED.email
             RETURNING account_id"""), {"s": profile["sub"], "e": profile["email"], "n": profile["name"]}).scalar_one()
         db.execute(text("""INSERT INTO app_private.candidate_sessions(session_hash, account_id, expires_at)
             VALUES (:h, :a, :e)"""), {"h": _hash(session_token), "a": account_id,
