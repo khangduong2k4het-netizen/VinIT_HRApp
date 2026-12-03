@@ -74,7 +74,7 @@ export default function Header({ onOpenMenu, profile, drawerWidth = DRAWER_WIDTH
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         // Avoid stacking the palette over an open scorecard, confirm, or email dialog.
-        if (!paletteOpen && document.querySelector('[role="dialog"], .MuiModal-root')) return;
+        if (!paletteOpen && document.querySelector('[role="dialog"], .MuiModal-root:not(.MuiModal-hidden)')) return;
         e.preventDefault();
         setPaletteOpen(prev => !prev);
       }

@@ -36,7 +36,7 @@ test('Header ROUTE_TITLES covers interviews, mail-triage, email-templates, and a
   for (const route of ['/interviews', '/mail-triage', '/email-templates', '/admin/mailbox']) {
     assert.ok(header.includes(`'${route}'`), `Missing ROUTE_TITLES entry for ${route}`);
   }
-  assert.match(header, /document\.querySelector\('\[role="dialog"\], \.MuiModal-root'\)/);
+  assert.match(header, /document\.querySelector\('\[role="dialog"\], \.MuiModal-root:not\(\.MuiModal-hidden\)'\)/);
 });
 
 test('Withdraw page uses PublicShell and displays live 64-character counter', () => {
