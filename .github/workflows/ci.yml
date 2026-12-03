@@ -51,6 +51,9 @@ jobs:
       - name: Migration file names
         run: bash scripts/ci/check_migration_names.sh
 
+      - name: OpenAPI document used by the frontend is up to date
+        run: python backend/scripts/export_openapi.py --check
+
   frontend:
     name: Frontend checks
     runs-on: ubuntu-latest
@@ -74,6 +77,9 @@ jobs:
 
       - name: Run i18n tests
         run: npm run test:i18n
+
+      - name: Generated API types match openapi.json
+        run: npm run check:types-gen
 
       - name: Type-check
         run: npm run type-check
