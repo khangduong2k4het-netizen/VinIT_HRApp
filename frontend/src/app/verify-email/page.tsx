@@ -23,10 +23,10 @@ function VerifyEmail() {
     return () => { active = false; };
   }, [token]);
 
-  return <Box sx={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: '#F8FAFC', p: 2 }}>
+  return <Box sx={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: 'background.subtle', p: 2 }}>
     <Card sx={{ width: '100%', maxWidth: 440 }}><CardContent sx={{ p: { xs: 3, sm: 4 } }}>
       <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}><LanguageSwitcher /></Box>
-      <Typography variant="h1" sx={{ fontSize: 24, color: '#0A2B57', mb: 2 }}>{t("Xác minh email")}</Typography>
+      <Typography variant="h1" sx={{ fontSize: 24, color: 'primary.main', mb: 2 }}>{t("Xác minh email")}</Typography>
       {state === 'working' && <CircularProgress size={24} aria-label={t("Đang kiểm tra")} />}
       {state === 'done' && <Alert severity="success">{t("Đã xác minh email. Tài khoản đang chờ Admin duyệt; bạn có thể đăng nhập sau khi được duyệt.")}</Alert>}
       {state === 'failed' && <Alert severity="warning">{t(error || "Liên kết xác minh không hợp lệ hoặc đã hết hạn.")}</Alert>}

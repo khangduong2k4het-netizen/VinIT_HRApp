@@ -151,7 +151,7 @@ function DashboardContent() {
           <Box sx={{ mb: 4 }}>
             <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 2, flexWrap: 'wrap', mb: 2 }}>
               <Box>
-                <Typography variant="h2" sx={{ fontSize: 19, color: '#0A2B57' }}>{t("Việc cần làm")}</Typography>
+                <Typography variant="h2" sx={{ fontSize: 19, color: 'primary.main' }}>{t("Việc cần làm")}</Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
                   {workQueue
                     ? t("{0} vị trí cần chú ý · {1} file cần kiểm tra · {2} hồ sơ cần xác minh", workQueue.summary.positions_needing_attention, workQueue.summary.files_needing_review, workQueue.summary.applications_needing_verification)
@@ -170,12 +170,12 @@ function DashboardContent() {
               : !queueError ? <Skeleton variant="rounded" height={180} /> : null}
           </Box>
 
-          <Typography variant="h2" sx={{ fontSize: 19, color: '#0A2B57', mb: 2 }}>{t("Tổng quan phân tích")}</Typography>
+          <Typography variant="h2" sx={{ fontSize: 19, color: 'primary.main', mb: 2 }}>{t("Tổng quan phân tích")}</Typography>
           <Grid container spacing={3}>
             <Grid item xs={12} md={6}>
               <Card sx={{ height: '100%', border: '1px solid #E9EEF4' }}>
                 <CardContent>
-                  <Typography variant="h2" sx={{ fontSize: 18, color: '#0A2B57' }}>{t("Trạng thái hồ sơ")}</Typography>
+                  <Typography variant="h2" sx={{ fontSize: 18, color: 'primary.main' }}>{t("Trạng thái hồ sơ")}</Typography>
                   <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, mb: 2 }}>{t("Các giai đoạn do HR cập nhật")}</Typography>
                   <TableContainer>
                     <Table size="small" aria-label={t("Phân bố trạng thái hồ sơ")}>
@@ -196,7 +196,7 @@ function DashboardContent() {
             <Grid item xs={12} md={6}>
               <Card sx={{ height: '100%', border: '1px solid #E9EEF4' }}>
                 <CardContent>
-                  <Typography variant="h2" sx={{ fontSize: 18, color: '#0A2B57' }}>{t("Chất lượng xử lý")}</Typography>
+                  <Typography variant="h2" sx={{ fontSize: 18, color: 'primary.main' }}>{t("Chất lượng xử lý")}</Typography>
                   <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, mb: 3 }}>{t("Tính theo hồ sơ trong phạm vi được phân quyền")}</Typography>
                   <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, mb: 1 }}>
                     <Typography variant="body2">{t("Độ phủ bằng chứng trung bình")}</Typography>

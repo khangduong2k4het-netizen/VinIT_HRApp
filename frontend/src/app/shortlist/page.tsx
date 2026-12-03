@@ -340,7 +340,7 @@ export default function ShortlistPage() {
                   <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                     <Tooltip title={t("Xem chi tiết & phản hồi")}>
                       <IconButton
-                        sx={{ color: '#0A2B57' }}
+                        sx={{ color: 'primary.main' }}
                         aria-label={t("Xem chi tiết và phản hồi")}
                         onClick={() => handleOpenDetail(share)}
                       >
@@ -436,7 +436,7 @@ export default function ShortlistPage() {
                     ) : (
                       selectedShare.feedback!.map((f) => (
                         <Box key={f.feedback_id} sx={{ display: 'flex', gap: 1.5, mb: 2 }}>
-                          <Avatar sx={{ width: 32, height: 32, bgcolor: '#0A2B57' }}>
+                          <Avatar sx={{ width: 32, height: 32, bgcolor: 'primary.main' }}>
                             <PersonIcon fontSize="small" />
                           </Avatar>
                           <Box sx={{ flex: 1 }}>

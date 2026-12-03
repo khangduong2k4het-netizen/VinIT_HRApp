@@ -71,7 +71,7 @@ export default function AuditLogPage() {
     <Box>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap', mb: 3 }}>
         <Box>
-          <Typography variant="h1" sx={{ fontSize: 28, color: '#0A2B57', mb: 0.5 }}>{t("Nhật ký audit")}</Typography>
+          <Typography variant="h1" sx={{ fontSize: 28, color: 'primary.main', mb: 0.5 }}>{t("Nhật ký audit")}</Typography>
           <Typography variant="body2" color="text.secondary">{t("Ai đã làm gì, trên đối tượng nào và kết quả ra sao. Không hiển thị nội dung CV, ghi chú hay thông tin cá nhân.")}</Typography>
         </Box>
         <Button variant="outlined" startIcon={verifying ? <CircularProgress size={16} /> : <VerifiedUserIcon />} onClick={verify} disabled={verifying}>

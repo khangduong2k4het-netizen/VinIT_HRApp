@@ -44,10 +44,10 @@ export default function BootstrapPage() {
     } finally { setLoading(false); }
   };
 
-  return <Box sx={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: '#F8FAFC', p: 2 }}>
+  return <Box sx={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: 'background.subtle', p: 2 }}>
     <Card sx={{ width: '100%', maxWidth: 540 }}><CardContent sx={{ p: { xs: 3, sm: 4 } }}>
       <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}><LanguageSwitcher /></Box>
-      <Typography variant="h1" sx={{ fontSize: 24, color: '#0A2B57', mb: 1 }}>{t("Khởi tạo Admin đầu tiên")}</Typography>
+      <Typography variant="h1" sx={{ fontSize: 24, color: 'primary.main', mb: 1 }}>{t("Khởi tạo Admin đầu tiên")}</Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>{t("Bước thiết lập này chỉ thực hiện một lần cho hệ thống.")}</Typography>
       {error && <Alert severity="error" sx={{ mb: 2 }}>{t(error)}</Alert>}
       {success ? <Alert severity="success" sx={{ mb: 2 }}>{t("Đã tạo Admin. Hãy đăng nhập bằng tài khoản vừa tạo.")}</Alert>

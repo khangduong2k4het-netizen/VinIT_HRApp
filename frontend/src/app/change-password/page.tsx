@@ -45,10 +45,10 @@ export default function ChangePasswordPage() {
     finally { setLoading(false); }
   };
 
-  return <Box sx={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: '#F8FAFC', p: 2 }}>
+  return <Box sx={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: 'background.subtle', p: 2 }}>
     <Card sx={{ width: '100%', maxWidth: 500 }}><CardContent sx={{ p: { xs: 3, sm: 4 } }}>
       <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}><LanguageSwitcher /></Box>
-      <Typography variant="h1" sx={{ fontSize: 24, color: '#0A2B57', mb: 1 }}>{forced ? t("Đổi mật khẩu tạm thời") : t("Đổi mật khẩu")}</Typography>
+      <Typography variant="h1" sx={{ fontSize: 24, color: 'primary.main', mb: 1 }}>{forced ? t("Đổi mật khẩu tạm thời") : t("Đổi mật khẩu")}</Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>{forced ? t("Bạn cần đổi mật khẩu do Admin cấp trước khi sử dụng hệ thống.") : t("Nhập mật khẩu hiện tại để xác minh trước khi đặt mật khẩu mới.")}</Typography>
       {error && <Alert severity="error" sx={{ mb: 2 }}>{t(error)}</Alert>}
       {checking ? <Box sx={{ textAlign: 'center', py: 4 }}><CircularProgress color="secondary" aria-label={t("Đang kiểm tra")} /></Box> : success ? <Alert severity="success">{t("Đã đổi mật khẩu. Vui lòng chờ vài giây rồi đăng nhập lại.")}</Alert> : <Box component="form" onSubmit={submit}>

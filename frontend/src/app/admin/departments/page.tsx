@@ -112,7 +112,7 @@ export default function AdminDepartmentsPage() {
   return <Box>
     <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 2, mb: 3 }}>
       <Box>
-        <Typography variant="h1" sx={{ fontSize: 26, color: '#0A2B57' }}>{t("Quản lý phòng ban")}</Typography>
+        <Typography variant="h1" sx={{ fontSize: 26, color: 'primary.main' }}>{t("Quản lý phòng ban")}</Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
           {t("Quản lý đơn vị/phòng ban và mã định dạng dùng để tự sinh mã vị trí")}
         </Typography>
@@ -186,7 +186,7 @@ export default function AdminDepartmentsPage() {
             helperText={t("Dùng {SEQ} hoặc {SEQ:000} cho số thứ tự. Ví dụ: REQ-IT-{SEQ:000} → REQ-IT-001.")}
             inputProps={{ maxLength: 80 }}
           />
-          <Box sx={{ mt: 1, p: 1.5, backgroundColor: '#F8FAFC', borderRadius: 1 }}>
+          <Box sx={{ mt: 1, p: 1.5, backgroundColor: 'background.subtle', borderRadius: 1 }}>
             <Typography variant="body2" color="text.secondary">{t("Mã vị trí tiếp theo")}</Typography>
             <Typography fontWeight={700}>{codeFormat.trim() ? renderCode(codeFormat.trim().toUpperCase(), editing?.next_sequence || 1) : '—'}</Typography>
           </Box>

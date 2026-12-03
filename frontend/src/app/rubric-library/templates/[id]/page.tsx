@@ -177,7 +177,7 @@ export default function RubricTemplatePage() {
 
       <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap', mb: 3 }}>
         <Box>
-          <Typography variant="h1" sx={{ fontSize: 28, color: '#0A2B57', mb: 0.5 }}>{template.title}</Typography>
+          <Typography variant="h1" sx={{ fontSize: 28, color: 'primary.main', mb: 0.5 }}>{template.title}</Typography>
           <Typography variant="body2" color="text.secondary">{template.job_family_name}{template.level_band ? ` · ${template.level_band}` : ''}</Typography>
         </Box>
         <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'flex-start' }}>
@@ -260,7 +260,7 @@ export default function RubricTemplatePage() {
               </Box>
             </>
           ) : version.jd_template ? (
-            <Box sx={{ whiteSpace: 'pre-wrap', bgcolor: '#F8FAFC', border: '1px solid #EDF1F5', borderRadius: 1, p: 1.5,
+            <Box sx={{ whiteSpace: 'pre-wrap', bgcolor: 'background.subtle', border: '1px solid #EDF1F5', borderRadius: 1, p: 1.5,
                        maxHeight: 320, overflow: 'auto', fontSize: 14 }}>{version.jd_template}</Box>
           ) : (
             <Typography variant="body2" color="text.secondary">{t("Chưa có JD mẫu.")}</Typography>

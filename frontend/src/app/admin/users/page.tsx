@@ -144,7 +144,7 @@ export default function AdminUsersPage() {
 
   return <Box>
     <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 2, mb: 3 }}>
-      <Box><Typography variant="h1" sx={{ fontSize: 26, color: '#0A2B57' }}>{t("Quản lý tài khoản")}</Typography>
+      <Box><Typography variant="h1" sx={{ fontSize: 26, color: 'primary.main' }}>{t("Quản lý tài khoản")}</Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{t("Tạo tài khoản và quản lý vai trò, trạng thái truy cập")}</Typography></Box>
       <Box sx={{ display: 'flex', gap: 1 }}>
         <Button variant="outlined" startIcon={<RefreshIcon />} onClick={() => setRevision(value => value + 1)} disabled={loading}>{t("Làm mới")}</Button>

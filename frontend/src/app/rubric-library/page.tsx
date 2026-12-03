@@ -129,7 +129,7 @@ export default function RubricLibraryPage() {
     <Box>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap', mb: 3 }}>
         <Box>
-          <Typography variant="h1" sx={{ fontSize: 28, color: '#0A2B57', mb: 0.5 }}>{t("Thư viện rubric")}</Typography>
+          <Typography variant="h1" sx={{ fontSize: 28, color: 'primary.main', mb: 0.5 }}>{t("Thư viện rubric")}</Typography>
           <Typography variant="body2" color="text.secondary">{t("Bộ tiêu chí mẫu theo nhóm ngành. HR soạn bản nháp, HR Lead xuất bản; áp dụng vào vị trí vẫn cần HR và Hiring Manager duyệt.")}</Typography>
         </Box>
         {canCreateTemplates && (

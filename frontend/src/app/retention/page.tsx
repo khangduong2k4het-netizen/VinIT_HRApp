@@ -191,7 +191,7 @@ export default function RetentionPage() {
     <Box>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap', mb: 3 }}>
         <Box>
-          <Typography variant="h1" sx={{ fontSize: 28, color: '#0A2B57', mb: 0.5 }}>{t("Lưu trữ & xóa dữ liệu")}</Typography>
+          <Typography variant="h1" sx={{ fontSize: 28, color: 'primary.main', mb: 0.5 }}>{t("Lưu trữ & xóa dữ liệu")}</Typography>
           <Typography variant="body2" color="text.secondary">{t("Hồ sơ ứng tuyển đến hạn xem xét retention. Hệ thống không tự xóa: người có quyền phải xác nhận rồi thực hiện xóa, và mọi thao tác đều được ghi audit.")}</Typography>
         </Box>
         <Button variant="outlined" startIcon={<RefreshIcon />} onClick={() => load()}>{t("Làm mới")}</Button>

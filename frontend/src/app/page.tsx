@@ -87,7 +87,7 @@ export default function LoginPage() {
           justifyContent: 'space-between',
           p: 6,
           bgcolor: 'primary.main',
-          color: '#FFFFFF',
+          color: 'common.white',
           position: 'relative',
           overflow: 'hidden',
           borderRight: '4px solid',
@@ -101,7 +101,7 @@ export default function LoginPage() {
             sx={{
               display: 'inline-flex',
               alignItems: 'center',
-              bgcolor: '#FFFFFF',
+              bgcolor: 'background.paper',
               px: 2,
               py: 1,
               borderRadius: 2,
@@ -119,7 +119,7 @@ export default function LoginPage() {
           >
             {t('Nền tảng sàng lọc hồ sơ nội bộ')}
           </Typography>
-          <Typography variant="h1" sx={{ fontSize: 32, lineHeight: 1.25, color: '#FFFFFF', mb: 2 }}>
+          <Typography variant="h1" sx={{ fontSize: 32, lineHeight: 1.25, color: 'common.white', mb: 2 }}>
             CV Screening Application
           </Typography>
           <Typography variant="body1" sx={{ color: 'rgba(255,255,255,0.82)', mb: 4, lineHeight: 1.65 }}>

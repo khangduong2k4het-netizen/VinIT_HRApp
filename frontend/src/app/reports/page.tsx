@@ -85,7 +85,7 @@ function StatTile({ label, value, sub }: { label: string; value: string; sub?: s
   return (
     <Card variant="outlined" sx={{ height: '100%' }}><CardContent>
       <Typography variant="caption" color="text.secondary">{label}</Typography>
-      <Typography sx={{ fontSize: 26, fontWeight: 700, color: '#0A2B57', mt: 0.5 }}>{value}</Typography>
+      <Typography sx={{ fontSize: 26, fontWeight: 700, color: 'primary.main', mt: 0.5 }}>{value}</Typography>
       {sub && <Typography variant="caption" color="text.secondary">{sub}</Typography>}
     </CardContent></Card>
   );
@@ -134,7 +134,7 @@ export default function ReportsPage() {
   return (
     <Box>
       <Box sx={{ mb: 3 }}>
-        <Typography variant="h1" sx={{ fontSize: 28, color: '#0A2B57', mb: 0.5 }}>{t("Báo cáo vận hành")}</Typography>
+        <Typography variant="h1" sx={{ fontSize: 28, color: 'primary.main', mb: 0.5 }}>{t("Báo cáo vận hành")}</Typography>
         <Typography variant="body2" color="text.secondary">{t("Số liệu pilot để cải tiến quy trình và tiêu chí. Không dùng làm KPI hay xếp hạng cá nhân recruiter.")}</Typography>
       </Box>
 

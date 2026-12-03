@@ -34,10 +34,10 @@ function ResetPasswordForm() {
     } finally { setLoading(false); }
   };
 
-  return <Box sx={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: '#F8FAFC', p: 2 }}>
+  return <Box sx={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: 'background.subtle', p: 2 }}>
     <Card sx={{ width: '100%', maxWidth: 440 }}><CardContent sx={{ p: { xs: 3, sm: 4 } }}>
       <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}><LanguageSwitcher /></Box>
-      <Typography variant="h1" sx={{ fontSize: 24, color: '#0A2B57', mb: 1 }}>{t("Đặt lại mật khẩu")}</Typography>
+      <Typography variant="h1" sx={{ fontSize: 24, color: 'primary.main', mb: 1 }}>{t("Đặt lại mật khẩu")}</Typography>
       {error && <Alert severity="error" sx={{ my: 2 }}>{t(error)}</Alert>}
       {done ? <Alert severity="success" sx={{ my: 2 }}>{t("Đã đặt lại mật khẩu. Hãy đăng nhập bằng mật khẩu mới.")}</Alert>
         : !token ? <Alert severity="warning" sx={{ my: 2 }}>{t("Liên kết đặt lại mật khẩu không hợp lệ. Hãy yêu cầu liên kết mới.")}</Alert>

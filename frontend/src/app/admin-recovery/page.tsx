@@ -91,15 +91,15 @@ export default function AdminRecoveryPage() {
 
   const option = (title: string, text: string, action: string, onClick: () => void) =>
     <Box sx={{ border: '1px solid #E4E7EC', borderRadius: 2, p: 2.5, display: 'flex', flexDirection: 'column', gap: 1.25 }}>
-      <Typography variant="subtitle1" fontWeight={700} sx={{ color: '#0A2B57' }}>{title}</Typography>
+      <Typography variant="subtitle1" fontWeight={700} sx={{ color: 'primary.main' }}>{title}</Typography>
       <Typography variant="body2" color="text.secondary">{text}</Typography>
       <Box><Button variant="outlined" color="secondary" onClick={onClick}>{action}</Button></Box>
     </Box>;
 
-  return <Box sx={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: '#F8FAFC', p: 2 }}>
+  return <Box sx={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: 'background.subtle', p: 2 }}>
     <Card sx={{ width: '100%', maxWidth: 520 }}><CardContent sx={{ p: { xs: 3, sm: 4 } }}>
       <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}><LanguageSwitcher /></Box>
-      <Typography variant="h1" sx={{ fontSize: 24, color: '#0A2B57', mb: 0.5 }}>{t("Khôi phục tài khoản Admin")}</Typography>
+      <Typography variant="h1" sx={{ fontSize: 24, color: 'primary.main', mb: 0.5 }}>{t("Khôi phục tài khoản Admin")}</Typography>
       {error && <Alert severity="error" sx={{ my: 2 }}>{t(error)}</Alert>}
 
       {mode === 'choose' && <>

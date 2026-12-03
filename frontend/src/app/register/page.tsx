@@ -51,10 +51,10 @@ export default function RegisterPage() {
     } finally { setLoading(false); }
   };
 
-  return <Box sx={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: '#F8FAFC', p: 2 }}>
+  return <Box sx={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: 'background.subtle', p: 2 }}>
     <Card sx={{ width: '100%', maxWidth: 480 }}><CardContent sx={{ p: { xs: 3, sm: 4 } }}>
       <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}><LanguageSwitcher /></Box>
-      <Typography variant="h1" sx={{ fontSize: 24, color: '#0A2B57', mb: 1 }}>{t("Đăng ký tài khoản")}</Typography>
+      <Typography variant="h1" sx={{ fontSize: 24, color: 'primary.main', mb: 1 }}>{t("Đăng ký tài khoản")}</Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
         {t("Tài khoản mới chỉ dùng được sau khi Admin duyệt và cấp vai trò.")}
       </Typography>
