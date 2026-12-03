@@ -8,7 +8,6 @@ from collections import defaultdict, deque
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, SecretStr
-from sqlalchemy import text
 from supabase import create_client
 
 from app.core.config import settings
@@ -18,6 +17,7 @@ from app.db.database import SessionLocal
 from app.schemas.accounts import (BootstrapRequest, ForgotPasswordRequest, PasswordChange, PasswordResetRequestInput,
                                   RegisterRequest,
                                   ResetPasswordRequest, VerifyEmailRequest)
+from app.services.accounts import auth_repository as repo
 from app.services.accounts import local_auth, password_reset
 from app.services.candidates.mailer import MailError, email_enabled, send_email
 from app.services.accounts.accounts import provision_user
@@ -57,11 +57,7 @@ def bootstrap_status():
         return {"available": False}
     db = SessionLocal()
     try:
-        available = db.execute(text("""
-            SELECT initialized_at IS NULL AND NOT EXISTS (
-                SELECT 1 FROM app_private.user_role_assignments WHERE role_code = 'ADMIN'
-            ) FROM app_private.account_initialization WHERE singleton = TRUE
-        """)).scalar_one()
+        available = repo.bootstrap_available(db)
         return {"available": bool(available)}
     finally:
         db.close()
@@ -81,14 +77,7 @@ def bootstrap_admin(request: BootstrapRequest):
         raise HTTPException(status_code=403, detail="Mã khởi tạo không hợp lệ.")
     db = SessionLocal()
     try:
-        marker = db.execute(text("""
-            SELECT initialized_at FROM app_private.account_initialization
-            WHERE singleton = TRUE FOR UPDATE
-        """)).mappings().one()
-        already_has_admin = db.execute(text("""
-            SELECT EXISTS (SELECT 1 FROM app_private.user_role_assignments WHERE role_code = 'ADMIN')
-        """)).scalar_one()
-        if marker["initialized_at"] is not None or already_has_admin:
+        if repo.lock_bootstrap_marker(db):
             raise HTTPException(status_code=409, detail="Hệ thống đã được khởi tạo Admin; không thể khởi tạo lại.")
         user_id = provision_user(db, email=str(request.email), password=request.password.get_secret_value(),
                                  display_name=request.display_name, roles=["ADMIN"], actor_id=None, bootstrap=True)
@@ -107,9 +96,7 @@ def _local_login(credentials: LoginRequest) -> LoginResponse:
             raise HTTPException(status_code=429, detail="Tài khoản tạm khóa do nhập sai mật khẩu nhiều lần. Vui lòng thử lại sau.") from None
         if not identity:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Email hoặc mật khẩu không đúng")
-        profile = db.execute(text("""
-            SELECT account_status, must_change_password, tokens_valid_after FROM app_private.user_profiles WHERE user_id = :id
-        """), {"id": identity["user_id"]}).mappings().first()
+        profile = repo.login_profile(db, identity["user_id"])
         if not profile or profile["account_status"] != "ACTIVE":
             raise HTTPException(status_code=403, detail="Tài khoản chưa được kích hoạt (đang chờ Admin duyệt) hoặc đã bị khóa")
         token, expires_in = local_auth.issue_token(identity["user_id"], identity["email"])
@@ -157,9 +144,7 @@ def login(credentials: LoginRequest):
                             detail="Dịch vụ đăng nhập tạm thời không khả dụng. Vui lòng thử lại sau.") from None
     db = SessionLocal()
     try:
-        profile = db.execute(text("""
-            SELECT account_status, must_change_password, tokens_valid_after FROM app_private.user_profiles WHERE user_id = :id
-        """), {"id": str(response.user.id)}).mappings().first()
+        profile = repo.login_profile(db, str(response.user.id))
         if not profile or profile["account_status"] != "ACTIVE":
             raise HTTPException(status_code=403, detail="Tài khoản chưa được kích hoạt (đang chờ Admin duyệt) hoặc đã bị khóa")
         if profile["tokens_valid_after"] is not None:
@@ -184,20 +169,15 @@ def get_current_user_info(current_user: dict = Depends(get_active_user)):
     user_id = current_user["user_id"]
     db = SessionLocal()
     try:
-        row = db.execute(text("""
-            SELECT user_id, display_name, preferred_locale, account_status, must_change_password
-            FROM app_private.user_profiles WHERE user_id = :id
-        """), {"id": user_id}).mappings().first()
+        row = repo.own_profile(db, user_id)
         if not row or row["account_status"] != "ACTIVE":
             raise HTTPException(status_code=403, detail="Tài khoản chưa được kích hoạt hoặc đã bị khóa")
-        profile = dict(row)
-        roles = db.execute(text("SELECT role_code FROM app_private.user_role_assignments WHERE user_id = :id AND revoked_at IS NULL"), {"id": user_id}).scalars().all()
-        assignments = db.execute(text("""
-            SELECT position_id, position_role FROM app_private.position_assignments WHERE user_id = :id AND revoked_at IS NULL
-        """), {"id": user_id}).mappings().all()
+        profile = row
+        roles = repo.active_system_roles(db, user_id)
+        assignments = repo.active_position_assignments(db, user_id)
         return {"user_id": user_id, "email": current_user.get("email"), "profile": profile,
                 "display_name": profile["display_name"], "must_change_password": profile["must_change_password"],
-                "system_roles": list(roles), "position_assignments": [dict(item) for item in assignments]}
+                "system_roles": roles, "position_assignments": assignments}
     finally:
         db.close()
 
@@ -221,10 +201,7 @@ def change_own_password(request: PasswordChange, current_user: dict = Depends(ge
         raise HTTPException(status_code=403, detail="Không thể xác minh email của tài khoản.")
     db = SessionLocal()
     try:
-        profile = db.execute(text("""
-            SELECT account_status, must_change_password, tokens_valid_after
-            FROM app_private.user_profiles WHERE user_id = :id FOR UPDATE
-        """), {"id": current_user["user_id"]}).mappings().first()
+        profile = repo.login_profile(db, current_user["user_id"], for_update=True)
         if not profile or profile["account_status"] != "ACTIVE":
             raise HTTPException(status_code=403, detail="Tài khoản chưa được kích hoạt hoặc đã bị khóa")
         ensure_token_is_current(current_user["token_payload"], profile["tokens_valid_after"])
@@ -235,10 +212,7 @@ def change_own_password(request: PasswordChange, current_user: dict = Depends(ge
             local_auth.set_password(db, current_user["user_id"], new_password)
         else:
             _change_supabase_password(current_user, old_password, new_password)
-        db.execute(text("""
-            UPDATE app_private.user_profiles SET must_change_password = FALSE,
-                tokens_valid_after = clock_timestamp(), updated_at = NOW() WHERE user_id = :id
-        """), {"id": current_user["user_id"]})
+        repo.password_changed(db, current_user["user_id"])
         audit.record(db, "CHANGE_TEMPORARY_PASSWORD" if was_forced_change else "CHANGE_OWN_PASSWORD", "USER",
                      actor=current_user["user_id"], object_id=current_user["user_id"])
         db.commit()
@@ -370,10 +344,7 @@ def verify_email(request: VerifyEmailRequest):
         if not user_id:
             db.rollback()
             raise invalid
-        db.execute(text("""
-            UPDATE app_private.user_profiles SET email_verified_at = COALESCE(email_verified_at, NOW()), updated_at = NOW()
-            WHERE user_id = :id
-        """), {"id": user_id})
+        repo.mark_email_verified(db, user_id)
         audit.record(db, "VERIFY_EMAIL", "USER", actor=user_id, object_id=user_id)
         db.commit()
         return {"verified": True}
@@ -403,39 +374,18 @@ def request_password_reset(body: PasswordResetRequestInput, http_request: Reques
     try:
         from app.api.reset_requests import expire_old_requests
         expire_old_requests(db)
-        row = db.execute(text("""
-            SELECT u.id FROM auth.users u JOIN app_private.user_profiles p ON p.user_id = u.id
-            WHERE lower(u.email) = :email AND p.account_status = 'ACTIVE'
-        """), {"email": email}).first()
+        user_id = repo.active_user_id_by_email(db, email)
         values = {"email": email, "reason": body.reason, "ip": ip_hash, "name": body.full_name, "unit": body.unit}
-        if row:
-            user_id = str(row[0])
-            recent = db.execute(text("""
-                SELECT COUNT(*) AS day_count
-                FROM app_private.password_reset_requests WHERE user_id = :id AND requested_at > NOW() - INTERVAL '1 day'
-            """), {"id": user_id}).one()
-            pending = db.execute(text("SELECT 1 FROM app_private.password_reset_requests WHERE user_id = :id AND status = 'PENDING'"),
-                                 {"id": user_id}).first()
-            if not pending and recent.day_count < MAX_REQUESTS_PER_DAY:
-                request_id = db.execute(text("""
-                    INSERT INTO app_private.password_reset_requests (user_id, email, reason, requested_ip_hash, full_name, unit)
-                    VALUES (:id, :email, :reason, :ip, :name, :unit) RETURNING request_id
-                """), {**values, "id": user_id}).scalar_one()
+        if user_id:
+            if not repo.has_pending_reset_request(db, user_id) and repo.reset_requests_today(db, user_id) < MAX_REQUESTS_PER_DAY:
+                request_id = repo.insert_reset_request(db, user_id, values)
                 audit.record(db, "REQUEST_PASSWORD_RESET_APPROVAL", "USER", actor=user_id, object_id=user_id,
                              outcome="PENDING", metadata={"request_id": str(request_id)})
         else:
-            same_email = db.execute(text("""SELECT 1 FROM app_private.password_reset_requests WHERE kind = 'UNMATCHED'
-                AND status = 'PENDING' AND lower(email) = :email AND requested_at > NOW() - INTERVAL '1 day'"""),
-                                    {"email": email}).first()
-            counts = db.execute(text("""SELECT
-                COUNT(*) FILTER (WHERE requested_ip_hash = :ip AND requested_at > NOW() - INTERVAL '1 day') AS from_ip,
-                COUNT(*) FILTER (WHERE status = 'PENDING') AS open_count
-                FROM app_private.password_reset_requests WHERE kind = 'UNMATCHED'"""), {"ip": ip_hash}).one()
+            same_email = repo.has_pending_unmatched_today(db, email)
+            counts = repo.unmatched_counts(db, ip_hash)
             if not same_email and counts.from_ip < MAX_UNMATCHED_PER_IP_PER_DAY and counts.open_count < MAX_UNMATCHED_OPEN:
-                request_id = db.execute(text("""
-                    INSERT INTO app_private.password_reset_requests (user_id, kind, email, reason, requested_ip_hash, full_name, unit)
-                    VALUES (NULL, 'UNMATCHED', :email, :reason, :ip, :name, :unit) RETURNING request_id
-                """), values).scalar_one()
+                request_id = repo.insert_unmatched_request(db, values)
                 audit.record(db, "REQUEST_PASSWORD_RESET_UNMATCHED", "PASSWORD_RESET_REQUEST", object_id=request_id,
                              outcome="PENDING")
         db.commit()
@@ -459,13 +409,9 @@ def forgot_password(request: ForgotPasswordRequest, http_request: Request):
     email = str(request.email).strip().lower()
     db = SessionLocal()
     try:
-        row = db.execute(text("""
-            SELECT u.id FROM auth.users u JOIN app_private.user_profiles p ON p.user_id = u.id
-            WHERE lower(u.email) = :email AND p.account_status = 'ACTIVE'
-        """), {"email": email}).first()
-        if not row:
+        user_id = repo.active_user_id_by_email(db, email)
+        if not user_id:
             return result
-        user_id = str(row[0])
         token = password_reset.issue_token(db, user_id)
         if token is None:
             db.rollback()
@@ -499,9 +445,7 @@ def reset_password(request: ResetPasswordRequest):
         if not user_id:
             db.rollback()
             raise invalid
-        status_row = db.execute(text("SELECT account_status FROM app_private.user_profiles WHERE user_id = :id FOR UPDATE"),
-                                {"id": user_id}).first()
-        if not status_row or status_row[0] != "ACTIVE":
+        if repo.lock_account_status(db, user_id) != "ACTIVE":
             db.rollback()
             raise invalid
         new_password = request.new_password.get_secret_value()
@@ -518,10 +462,7 @@ def reset_password(request: ResetPasswordRequest):
             except Exception:
                 db.rollback()
                 raise HTTPException(status_code=400, detail="Mật khẩu mới không đáp ứng chính sách của dịch vụ xác thực.") from None
-        db.execute(text("""
-            UPDATE app_private.user_profiles SET must_change_password = FALSE,
-                tokens_valid_after = clock_timestamp(), updated_at = NOW() WHERE user_id = :id
-        """), {"id": user_id})
+        repo.password_changed(db, user_id)
         audit.record(db, "RESET_PASSWORD_BY_TOKEN", "USER", actor=user_id, object_id=user_id)
         db.commit()
         return {"changed": True}
