@@ -3,7 +3,8 @@
 import { useI18n } from '@/i18n/I18nProvider';
 
 import * as React from 'react';
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
   Alert, Box, Button, Card, CardContent, Chip, Grid, LinearProgress, Skeleton,
@@ -18,6 +19,14 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 import { dashboardApi } from '@/lib/api';
 import { APPLICATION_STATUSES, type ApplicationStatus } from '@/lib/applicationStatus';
 import StatusBadge from '@/components/common/StatusBadge';
+import PageHeader from '@/components/common/PageHeader';
+import WorkQueueList from '@/components/workflow/WorkQueueList';
+import WorkQueueFilterBar from '@/components/workflow/WorkQueueFilterBar';
+import {
+  EMPTY_FILTER, filterWorkQueue, isFiltering, parseWorkQueueFilter, serializeWorkQueueFilter, type WorkQueueFilter,
+} from '@/lib/workQueueFilters';
+import type { WorkQueueResponse } from '@/types';
+import { errorMessage } from '@/lib/errors';
 
 interface DashboardSummary {
   open_positions: number;
@@ -36,9 +45,21 @@ interface DashboardSummary {
 const percent = (value: number | null | undefined) =>
   value == null ? '—' : `${Math.round(value * 100)}%`;
 
-export default function DashboardPage() {
+function DashboardContent() {
   const { t } = useI18n();
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  // The filter lives in the URL, so a reload or a shared link keeps it.
+  const [filter, setFilter] = useState<WorkQueueFilter>(() => parseWorkQueueFilter(searchParams));
+  const changeFilter = useCallback((next: WorkQueueFilter) => {
+    setFilter(next);
+    const query = serializeWorkQueueFilter(next);
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  }, [pathname, router]);
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const [workQueue, setWorkQueue] = useState<WorkQueueResponse | null>(null);
+  const [queueError, setQueueError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,10 +68,25 @@ export default function DashboardPage() {
     try {
       if (initial) setLoading(true); else setRefreshing(true);
       setError(null);
-      const response = await dashboardApi.getSummary();
-      setSummary(response.data);
+      setQueueError(null);
+      const [summaryResponse, queueResponse] = await Promise.allSettled([
+        dashboardApi.getSummary(),
+        dashboardApi.getWorkQueue(),
+      ]);
+      if (summaryResponse.status === 'fulfilled') {
+        setSummary(summaryResponse.value.data);
+      } else {
+        const err: any = summaryResponse.reason;
+        setError(errorMessage(err, t("Không thể tải dữ liệu tổng hợp. Vui lòng thử lại.")));
+      }
+      if (queueResponse.status === 'fulfilled') {
+        setWorkQueue(queueResponse.value.data);
+      } else {
+        const err: any = queueResponse.reason;
+        setQueueError(errorMessage(err, t("Không thể tải hàng đợi công việc. Vui lòng thử lại.")));
+      }
     } catch (err: any) {
-      setError(err.response?.data?.detail || t("Không thể tải dữ liệu tổng hợp. Vui lòng thử lại."));
+      setError(errorMessage(err, t("Không thể tải dữ liệu tổng hợp. Vui lòng thử lại.")));
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -58,6 +94,8 @@ export default function DashboardPage() {
   }, [t]);
 
   useEffect(() => { loadData(true); }, [loadData]);
+
+  const shownItems = useMemo(() => (workQueue ? filterWorkQueue(workQueue.items, filter) : []), [workQueue, filter]);
 
   const cards = summary ? [
     { label: t("Vị trí đang mở"), value: summary.open_positions, icon: <WorkOutlineIcon />, color: '#134D8B', bg: '#EAF3FC' },
@@ -68,16 +106,16 @@ export default function DashboardPage() {
 
   return (
     <Box>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 2, flexWrap: 'wrap', mb: 3 }}>
-        <Box>
-          <Typography variant="overline" color="secondary.main">{t("TỔNG QUAN TUYỂN DỤNG")}</Typography>
-          <Typography component="h1" variant="h1" sx={{ color: '#0A2B57', mt: 0.5 }}>{t("Bảng điều khiển")}</Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>{t("Số liệu theo vị trí và hồ sơ bạn được phép xem.")}</Typography>
-        </Box>
-        <Button variant="outlined" startIcon={<RefreshIcon />} onClick={() => loadData()} disabled={refreshing || loading}>
-          {refreshing ? t("Đang cập nhật…") : t("Làm mới")}
-        </Button>
-      </Box>
+      <PageHeader
+        eyebrow={t("HÀNG ĐỢI CÔNG VIỆC")}
+        title={t("Tổng quan công việc")}
+        description={t("Bắt đầu từ việc cần xử lý, sau đó xem số liệu tổng quan theo phạm vi bạn được phép xem.")}
+        actions={(
+          <Button variant="outlined" startIcon={<RefreshIcon />} onClick={() => loadData()} disabled={refreshing || loading}>
+            {refreshing ? t("Đang cập nhật…") : t("Làm mới")}
+          </Button>
+        )}
+      />
 
       {error && <Alert severity="error" sx={{ mb: 3 }} action={<Button color="inherit" onClick={() => loadData(!summary)}>{t("Thử lại")}</Button>}>{t(error)}</Alert>}
       {loading && (
@@ -110,11 +148,34 @@ export default function DashboardPage() {
             <Alert severity="info" sx={{ mb: 3 }} action={<Button component={Link} href="/positions" color="inherit">{t("Xem vị trí")}</Button>}>{t("Chưa có hồ sơ trong phạm vi bạn được phép xem. Hãy bắt đầu từ một vị trí tuyển dụng.")}</Alert>
           )}
 
+          <Box sx={{ mb: 4 }}>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 2, flexWrap: 'wrap', mb: 2 }}>
+              <Box>
+                <Typography variant="h2" sx={{ fontSize: 19, color: 'primary.main' }}>{t("Việc cần làm")}</Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                  {workQueue
+                    ? t("{0} vị trí cần chú ý · {1} file cần kiểm tra · {2} hồ sơ cần xác minh", workQueue.summary.positions_needing_attention, workQueue.summary.files_needing_review, workQueue.summary.applications_needing_verification)
+                    : t("Danh sách việc theo từng vị trí và hành động tiếp theo.")}
+                </Typography>
+              </Box>
+              {workQueue && <Chip label={t("Cập nhật theo quyền truy cập")} size="small" variant="outlined" />}
+            </Box>
+            {queueError && <Alert severity="warning" sx={{ mb: 2 }} action={<Button color="inherit" onClick={() => loadData()}>{t("Thử lại")}</Button>}>{t(queueError)}</Alert>}
+            {workQueue && workQueue.items.length > 0 && (
+              <WorkQueueFilterBar items={workQueue.items} filter={filter} shown={shownItems.length} onChange={changeFilter} />
+            )}
+            {workQueue
+              ? <WorkQueueList items={shownItems} byPosition={filter.byPosition} filtered={workQueue.items.length > 0}
+                  onClearFilters={isFiltering(filter) ? () => changeFilter({ ...EMPTY_FILTER, byPosition: filter.byPosition }) : undefined} />
+              : !queueError ? <Skeleton variant="rounded" height={180} /> : null}
+          </Box>
+
+          <Typography variant="h2" sx={{ fontSize: 19, color: 'primary.main', mb: 2 }}>{t("Tổng quan phân tích")}</Typography>
           <Grid container spacing={3}>
             <Grid item xs={12} md={6}>
               <Card sx={{ height: '100%', border: '1px solid #E9EEF4' }}>
                 <CardContent>
-                  <Typography variant="h2" sx={{ fontSize: 18, color: '#0A2B57' }}>{t("Trạng thái hồ sơ")}</Typography>
+                  <Typography variant="h2" sx={{ fontSize: 18, color: 'primary.main' }}>{t("Trạng thái hồ sơ")}</Typography>
                   <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, mb: 2 }}>{t("Các giai đoạn do HR cập nhật")}</Typography>
                   <TableContainer>
                     <Table size="small" aria-label={t("Phân bố trạng thái hồ sơ")}>
@@ -135,7 +196,7 @@ export default function DashboardPage() {
             <Grid item xs={12} md={6}>
               <Card sx={{ height: '100%', border: '1px solid #E9EEF4' }}>
                 <CardContent>
-                  <Typography variant="h2" sx={{ fontSize: 18, color: '#0A2B57' }}>{t("Chất lượng xử lý")}</Typography>
+                  <Typography variant="h2" sx={{ fontSize: 18, color: 'primary.main' }}>{t("Chất lượng xử lý")}</Typography>
                   <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, mb: 3 }}>{t("Tính theo hồ sơ trong phạm vi được phân quyền")}</Typography>
                   <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, mb: 1 }}>
                     <Typography variant="body2">{t("Độ phủ bằng chứng trung bình")}</Typography>
@@ -176,4 +237,9 @@ export default function DashboardPage() {
       )}
     </Box>
   );
+}
+
+// useSearchParams needs a Suspense boundary for the static build.
+export default function DashboardPage() {
+  return <Suspense fallback={<Skeleton variant="rounded" height={260} />}><DashboardContent /></Suspense>;
 }

@@ -16,7 +16,8 @@ dependencies = [
     "pytesseract>=0.3.10",
     "pdf2image>=1.17.0",
     "Pillow>=10.0.0",
-    "PyJWT>=2.10.1",
+    "PyJWT[crypto]>=2.10.1",
+    "cryptography>=42.0.0",
     "passlib[bcrypt]>=1.7.4",
     "structlog>=23.2.0",
     "python-dotenv>=1.0.0",
@@ -26,6 +27,9 @@ dependencies = [
     "aiofiles>=23.0.0",
     "sqlalchemy>=2.0.0",
     "psycopg2-binary>=2.9.0",
+    "langfuse>=4,<5",
+    "openpyxl>=3.1",
+    "fpdf2>=2.7.9",
 ]
 
 [project.optional-dependencies]
@@ -37,10 +41,6 @@ dev = [
     "ruff>=0.1.0",
     "mypy>=1.8.0",
 ]
-worker = [
-    "celery>=5.3.0",
-    "redis>=5.0.0",
-]
 
 [build-system]
 requires = ["setuptools>=84.1.0"]
@@ -51,3 +51,25 @@ include = ["app*"]
 
 [tool.pytest.ini_options]
 asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+extend-exclude = ["storage"]
+
+[tool.ruff.lint]
+# Real-bug rules only, enforced in CI on the whole backend (app, tests, scripts).
+# F = pyflakes, E9 = syntax/IO errors, B = bugbear.
+select = ["F", "E9", "B"]
+ignore = [
+    "B008",  # FastAPI's Depends()/Query() in default arguments is the framework's idiom
+    "B904",  # raise ... from err inside except: to adopt gradually
+    "B905",  # zip(strict=...): to adopt gradually
+]
+
+[tool.ruff.format]
+# Same formatting as `ruff format` defaults (black style) at line-length 120.
+# The one-time reformat commit is listed in /.git-blame-ignore-revs.
+quote-style = "double"
+indent-style = "space"
+line-ending = "auto"  # repo stores LF; Windows checkouts may be CRLF

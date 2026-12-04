@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, CircularProgress, TextField, Typography } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { applicationsApi } from '@/lib/api';
+import { errorMessage } from '@/lib/errors';
 
 type Note = { note_id: string; content: string; created_at: string; author_name: string | null };
 
@@ -19,14 +20,14 @@ export default function HRNotesPanel({ applicationId }: { applicationId: string 
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(async () => {
     try { setError(null); setNotes((await applicationsApi.getPrivateNotes(applicationId)).data); }
-    catch (err: any) { setError(err.response?.data?.detail || t("Không thể tải ghi chú nội bộ.")); }
+    catch (err: any) { setError(errorMessage(err, t("Không thể tải ghi chú nội bộ."))); }
     finally { setLoading(false); }
   }, [applicationId, t]);
   useEffect(() => { load(); }, [load]);
   const add = async () => {
     if (!content.trim() || saving) return;
     try { setSaving(true); setError(null); await applicationsApi.addPrivateNote(applicationId, content.trim()); setContent(''); await load(); }
-    catch (err: any) { setError(err.response?.data?.detail || t("Không thể lưu ghi chú.")); }
+    catch (err: any) { setError(errorMessage(err, t("Không thể lưu ghi chú."))); }
     finally { setSaving(false); }
   };
   return <Accordion disableGutters elevation={0} sx={{ mb: 3, border: '1px solid #E4E7EC', borderRadius: '8px !important', '&:before': { display: 'none' } }}>

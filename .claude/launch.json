@@ -1,0 +1,41 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "hra-backend-local",
+      "runtimeExecutable": "C:/Users/khang/Downloads/Vinuni-IT-CV/VinIT_HRApp/backend/.venv/Scripts/python.exe",
+      "runtimeArgs": ["C:/Users/khang/Downloads/Vinuni-IT-CV/VinIT_HRApp/.claude/run_backend_local.py"],
+      "port": 8000
+    },
+    {
+      "name": "hra-frontend",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "frontend", "run", "dev"],
+      "port": 3000
+    },
+    {
+      "name": "hra-frontend-prod",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "frontend", "run", "start"],
+      "port": 3000
+    },
+    {
+      "name": "careers-demo",
+      "runtimeExecutable": "C:/Users/khang/Downloads/Vinuni-IT-CV/VinUni-Careers-Demo/.venv/Scripts/python.exe",
+      "runtimeArgs": ["-m", "uvicorn", "--app-dir", "C:/Users/khang/Downloads/Vinuni-IT-CV/VinUni-Careers-Demo", "app:app", "--port", "3100"],
+      "port": 3100
+    },
+    {
+      "name": "aif-backend",
+      "runtimeExecutable": "C:/Users/khang/Downloads/Vinuni-IT-CV/VinIT_HRApp_aif/backend/.venv/Scripts/python.exe",
+      "runtimeArgs": ["C:/Users/khang/Downloads/Vinuni-IT-CV/VinIT_HRApp/.claude/run_backend_aif.py"],
+      "port": 8001
+    },
+    {
+      "name": "aif-frontend",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["C:/Users/khang/Downloads/Vinuni-IT-CV/VinIT_HRApp_aif/frontend/node_modules/next/dist/bin/next", "dev", "C:/Users/khang/Downloads/Vinuni-IT-CV/VinIT_HRApp_aif/frontend", "-p", "3001"],
+      "port": 3001
+    }
+  ]
+}

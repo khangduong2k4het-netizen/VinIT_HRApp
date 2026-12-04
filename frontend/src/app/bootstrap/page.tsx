@@ -1,11 +1,13 @@
 'use client';
 
+import PasswordField from '@/components/common/PasswordField';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Alert, Box, Button, Card, CardContent, CircularProgress, TextField, Typography } from '@mui/material';
 import LanguageSwitcher from '@/i18n/LanguageSwitcher';
 import { useI18n } from '@/i18n/I18nProvider';
 import { authApi } from '@/lib/api';
+import { errorMessage } from '@/lib/errors';
 
 export default function BootstrapPage() {
   const { t } = useI18n();
@@ -38,14 +40,14 @@ export default function BootstrapPage() {
       await authApi.bootstrap({ email: email.trim(), display_name: name.trim(), password, setup_token: token });
       setPassword(''); setConfirm(''); setToken(''); setSuccess(true); setAvailable(false);
     } catch (err: any) {
-      setError(err.response?.data?.detail || t("Không thể khởi tạo Admin."));
+      setError(errorMessage(err, t("Không thể khởi tạo Admin.")));
     } finally { setLoading(false); }
   };
 
-  return <Box sx={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: '#F8FAFC', p: 2 }}>
+  return <Box sx={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: 'background.subtle', p: 2 }}>
     <Card sx={{ width: '100%', maxWidth: 540 }}><CardContent sx={{ p: { xs: 3, sm: 4 } }}>
       <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}><LanguageSwitcher /></Box>
-      <Typography variant="h1" sx={{ fontSize: 24, color: '#0A2B57', mb: 1 }}>{t("Khởi tạo Admin đầu tiên")}</Typography>
+      <Typography variant="h1" sx={{ fontSize: 24, color: 'primary.main', mb: 1 }}>{t("Khởi tạo Admin đầu tiên")}</Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>{t("Bước thiết lập này chỉ thực hiện một lần cho hệ thống.")}</Typography>
       {error && <Alert severity="error" sx={{ mb: 2 }}>{t(error)}</Alert>}
       {success ? <Alert severity="success" sx={{ mb: 2 }}>{t("Đã tạo Admin. Hãy đăng nhập bằng tài khoản vừa tạo.")}</Alert>
@@ -56,8 +58,8 @@ export default function BootstrapPage() {
             <TextField label={t("Họ và tên")} value={name} onChange={e => setName(e.target.value)} fullWidth required margin="normal" inputProps={{ maxLength: 120 }} />
             <TextField label="Email" type="email" value={email} onChange={e => setEmail(e.target.value)} fullWidth required margin="normal" autoComplete="username" />
             <TextField label={t("Mã khởi tạo")} type="password" value={token} onChange={e => setToken(e.target.value)} fullWidth required margin="normal" autoComplete="off" inputProps={{ minLength: 32, maxLength: 256 }} />
-            <TextField label={t("Mật khẩu Admin")} type="password" value={password} onChange={e => setPassword(e.target.value)} fullWidth required margin="normal" autoComplete="new-password" helperText={t("Ít nhất 12 ký tự, tối đa 72 byte UTF-8.")} />
-            <TextField label={t("Xác nhận mật khẩu")} type="password" value={confirm} onChange={e => setConfirm(e.target.value)} fullWidth required margin="normal" autoComplete="new-password" />
+            <PasswordField label={t("Mật khẩu Admin")} value={password} onChange={e => setPassword(e.target.value)} fullWidth required margin="normal" autoComplete="new-password" helperText={t("Ít nhất 12 ký tự, tối đa 72 byte UTF-8.")} />
+            <PasswordField label={t("Xác nhận mật khẩu")} value={confirm} onChange={e => setConfirm(e.target.value)} fullWidth required margin="normal" autoComplete="new-password" />
             <Button type="submit" variant="contained" color="secondary" fullWidth disabled={loading} sx={{ mt: 2 }}>
               {loading ? <CircularProgress size={22} color="inherit" /> : t("Tạo Admin")}
             </Button>

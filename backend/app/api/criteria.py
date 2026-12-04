@@ -1,58 +1,65 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+"""Criteria (rubric) versions of a position: generate with AI, edit the draft, review, approve, copy, templates.
+
+Access checks, transactions and audit live here; SQL is in ``app.services.criteria.repository`` and the rules
+(AI draft validation, weight checks, the approval state machine) in ``app.services.criteria.rules``.
+"""
+
+from decimal import Decimal
 from typing import List, Optional
 from uuid import UUID
-from app.core.security import get_current_user
-from app.core.permissions import check_position_access, can_update_application_status
+import json
+
+from fastapi import APIRouter, Depends, HTTPException, status
+
+from app.core.exceptions import NotFoundError
 from app.core.logging import get_logger
-from app.core.exceptions import CriteriaNotApprovedError, NotFoundError
+from app.core.permissions import can_update_application_status, check_position_access
+from app.core.security import get_current_user
+from app.db.database import SessionLocal
 from app.schemas.criteria import (
+    ApprovalAction,
+    CriteriaApprovalRequest,
+    CriteriaItemWeightsUpdate,
     CriteriaVersion,
-    CriteriaVersionCreate,
     CriteriaWeightsUpdate,
     Criterion,
+    CriterionCreate,
     CriterionUpdate,
-    ApprovalAction,
-    CriteriaApprovalRequest
 )
-from app.schemas.common import OperationResponse
-from app.db.supabase import get_supabase_client
-from app.db.database import SessionLocal
-from sqlalchemy import text
-import json
-from app.services.llm_client import llm_client, LLMError
+from app.schemas.rubric import ApplyTemplateRequest
+from app.schemas.responses import CriteriaApprovalEvent, StatusMessage, TemplateMatch
+from app.services import audit
+from app.services.ai.llm_client import LLMError, llm_client
+from app.services.criteria import repository as repo
+from app.services.criteria.rules import (  # noqa: F401 - draft_group_totals and criteria_decision are imported by tests
+    EDITABLE_STATUSES,
+    criteria_decision,
+    draft_group_totals,
+    parse_ai_draft,
+    require_group_totals_100,
+    stored_requirement_spec as _stored_requirement_spec,
+)
 
 router = APIRouter()
 logger = get_logger(__name__)
 
 
-def _load_criteria(db, version_id):
-    row = db.execute(text("SELECT * FROM app_private.criteria_versions WHERE criteria_version_id = :id"), {"id": str(version_id)}).mappings().first()
-    if not row:
-        raise NotFoundError("Criteria version")
-    result = dict(row)
-    result["criteria"] = [dict(item) for item in db.execute(text("""
-        SELECT * FROM app_private.criteria_items WHERE criteria_version_id = :id ORDER BY display_order, criterion_id
-    """), {"id": str(version_id)}).mappings().all()]
-    return result
-
-
 @router.get("/position/{position_id}/versions", response_model=List[CriteriaVersion])
-async def list_criteria_versions(position_id: UUID, current_user: dict = Depends(get_current_user)):
-    await check_position_access(position_id, current_user)
+def list_criteria_versions(position_id: UUID, current_user: dict = Depends(get_current_user)):
+    check_position_access(position_id, current_user)
     db = SessionLocal()
     try:
-        ids = db.execute(text("SELECT criteria_version_id FROM app_private.criteria_versions WHERE position_id = :id ORDER BY version_number DESC"), {"id": str(position_id)}).scalars().all()
-        return [_load_criteria(db, item) for item in ids]
+        return [repo.load_version(db, item) for item in repo.version_ids_for_position(db, position_id)]
     finally:
         db.close()
 
 
 @router.get("/{criteria_version_id}", response_model=CriteriaVersion)
-async def get_criteria_version(criteria_version_id: UUID, current_user: dict = Depends(get_current_user)):
+def get_criteria_version(criteria_version_id: UUID, current_user: dict = Depends(get_current_user)):
     db = SessionLocal()
     try:
-        result = _load_criteria(db, criteria_version_id)
-        await check_position_access(result["position_id"], current_user)
+        result = repo.load_version(db, criteria_version_id)
+        check_position_access(result["position_id"], current_user)
         return result
     finally:
         db.close()
@@ -61,67 +68,58 @@ async def get_criteria_version(criteria_version_id: UUID, current_user: dict = D
 @router.post("/generate/{position_id}", response_model=CriteriaVersion, status_code=status.HTTP_202_ACCEPTED)
 async def generate_criteria_from_jd(position_id: UUID, current_user: dict = Depends(get_current_user)):
     """Generate a draft only; HR and HM still have to approve it."""
-    await check_position_access(position_id, current_user, required_roles=["HR_RECRUITER"])
+    check_position_access(position_id, current_user, required_roles=["HR_RECRUITER"])
     db = SessionLocal()
     try:
-        position = db.execute(text("SELECT position_code, title FROM app_private.positions WHERE position_id = :id"), {"id": str(position_id)}).mappings().first()
+        position = repo.position_header(db, position_id)
         if not position:
             raise NotFoundError("Position")
-        jd = db.execute(text("""
-            SELECT jd_version_id, content_text FROM app_private.jd_versions WHERE position_id = :id
-            ORDER BY version_number DESC LIMIT 1
-        """), {"id": str(position_id)}).mappings().first()
+        jd = repo.latest_jd(db, position_id)
         if not jd:
             raise HTTPException(status_code=400, detail="Vị trí chưa có mô tả công việc")
-        position, jd = dict(position), dict(jd)
     finally:
         db.close()
     try:
-        draft = await llm_client.extract_criteria_from_jd(jd_text=jd["content_text"], requisition_id=position["position_code"], job_title=position["title"])
+        draft = await llm_client.extract_criteria_from_jd(
+            jd_text=jd["content_text"],
+            requisition_id=position["position_code"],
+            job_title=position["title"],
+            position_id=str(position_id),
+        )
     except LLMError as exc:
         logger.error("Criteria generation failed", error_type=type(exc).__name__)
-        raise HTTPException(status_code=503, detail="Không thể tạo tiêu chí bằng AI. Vui lòng kiểm tra cấu hình và thử lại.")
+        raise HTTPException(
+            status_code=503, detail="Không thể tạo tiêu chí bằng AI. Vui lòng kiểm tra cấu hình và thử lại."
+        )
     try:
-        raw = draft["criteria"]
-        if not isinstance(raw, list) or not raw or len(raw) > 100:
-            raise ValueError("Empty or oversized rubric")
-        items = []
-        for criterion in raw:
-            name, description = criterion["name"].strip(), criterion["description"].strip()
-            category, weight = criterion["category"], float(criterion["weight"])
-            keywords = criterion.get("expected_evidence_keywords", [])
-            if not name or len(name) > 200 or not description or len(description) > 4000 or category not in ("MUST_HAVE", "NICE_TO_HAVE") or not 0 <= weight <= 100 or not isinstance(keywords, list):
-                raise ValueError("Invalid criterion")
-            items.append({"name": name, "description": description, "category": category, "weight": weight, "keywords": keywords})
-        if not any(c["category"] == "MUST_HAVE" and c["weight"] > 0 for c in items):
-            raise ValueError("No weighted mandatory criterion")
-        if any(sum(c["weight"] for c in items if c["category"] == category) <= 0
-               for category in {c["category"] for c in items}):
-            raise ValueError("A criterion group has no weight")
+        items = parse_ai_draft(draft)
     except (KeyError, TypeError, ValueError, AttributeError):
         raise HTTPException(status_code=502, detail="AI trả về bộ tiêu chí không hợp lệ. Vui lòng thử lại.")
     db = SessionLocal()
     try:
-        db.execute(text("SELECT 1 FROM app_private.positions WHERE position_id = :id FOR UPDATE"), {"id": str(position_id)})
-        latest_jd = db.execute(text("SELECT jd_version_id FROM app_private.jd_versions WHERE position_id = :id ORDER BY version_number DESC LIMIT 1"), {"id": str(position_id)}).scalar_one_or_none()
-        if str(latest_jd) != str(jd["jd_version_id"]):
+        repo.lock_position(db, position_id)
+        if str(repo.latest_jd_id(db, position_id)) != str(jd["jd_version_id"]):
             raise HTTPException(status_code=409, detail="JD đã thay đổi trong lúc tạo tiêu chí. Vui lòng thử lại.")
-        version = db.execute(text("SELECT COALESCE(MAX(version_number), 0) + 1 FROM app_private.criteria_versions WHERE position_id = :id"), {"id": str(position_id)}).scalar_one()
-        version_id = db.execute(text("""
-            INSERT INTO app_private.criteria_versions (position_id, jd_version_id, version_number, origin, status)
-            VALUES (:position, :jd, :version, 'AI_DRAFT', 'DRAFT') RETURNING criteria_version_id
-        """), {"position": str(position_id), "jd": jd["jd_version_id"], "version": version}).scalar_one()
-        for index, item in enumerate(items):
-            db.execute(text("""
-                INSERT INTO app_private.criteria_items (criteria_version_id, name, description, category, weight_in_group,
-                    expected_evidence_keywords, display_order)
-                VALUES (:id, :name, :description, :category, :weight, CAST(:keywords AS jsonb), :display_order)
-            """), {**item, "id": version_id, "keywords": json.dumps(item["keywords"]), "display_order": index})
-        db.execute(text("""
-            INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, position_id, outcome)
-            VALUES (:user_id, 'GENERATE_CRITERIA_DRAFT', 'CRITERIA_VERSION', :id, :position, 'SUCCESS')
-        """), {"user_id": current_user["user_id"], "id": version_id, "position": str(position_id)})
-        result = _load_criteria(db, version_id)
+        mandatory, nice = draft_group_totals(items)
+        version_id = repo.insert_version(
+            db,
+            position_id=position_id,
+            jd_version_id=jd["jd_version_id"],
+            version_number=repo.next_version_number(db, position_id),
+            origin="AI_DRAFT",
+            mandatory=mandatory,
+            nice=nice,
+        )
+        repo.insert_draft_items(db, version_id, items)
+        audit.record(
+            db,
+            "GENERATE_CRITERIA_DRAFT",
+            "CRITERIA_VERSION",
+            actor=current_user["user_id"],
+            object_id=version_id,
+            position_id=str(position_id),
+        )
+        result = repo.load_version(db, version_id)
         db.commit()
         return result
     except Exception:
@@ -131,44 +129,14 @@ async def generate_criteria_from_jd(position_id: UUID, current_user: dict = Depe
         db.close()
 
 
-def criteria_decision(current_status: str, action: ApprovalAction, position_roles: set[str], system_roles: set[str]) -> tuple[str, str]:
-    """Return the next state and reviewer capacity after checking the actor's active roles."""
-    is_hr = bool({"HR_RECRUITER", "HR_LEAD"} & position_roles) or bool({"ADMIN", "HR_LEAD"} & system_roles)
-    is_hm = "HIRING_MANAGER" in position_roles
-    # The approval trail records the capacity used; system roles are preserved
-    # separately in audit metadata (the approval enum has no ADMIN value).
-    hr_role = "HR_LEAD" if "HR_LEAD" in (system_roles | position_roles) and "HR_RECRUITER" not in position_roles else "HR_RECRUITER"
-
-    if action == ApprovalAction.APPROVE:
-        if current_status in ("DRAFT", "PENDING_HR_REVIEW"):
-            if not is_hr:
-                raise HTTPException(status_code=403, detail="Chỉ HR phụ trách mới có thể duyệt và gửi tiêu chí cho Hiring Manager")
-            return "PENDING_HM_APPROVAL", hr_role
-        if current_status == "PENDING_HM_APPROVAL":
-            if not is_hm:
-                raise HTTPException(status_code=403, detail="Chỉ Hiring Manager được phân công mới có thể duyệt chuyên môn")
-            return "APPROVED", "HIRING_MANAGER"
-    elif action == ApprovalAction.REQUEST_CHANGES and current_status == "PENDING_HM_APPROVAL":
-        if not is_hm:
-            raise HTTPException(status_code=403, detail="Chỉ Hiring Manager được phân công mới có thể yêu cầu chỉnh sửa")
-        return "DRAFT", "HIRING_MANAGER"
-    elif action == ApprovalAction.REJECT and current_status in ("DRAFT", "PENDING_HR_REVIEW"):
-        if not is_hr:
-            raise HTTPException(status_code=403, detail="Chỉ HR phụ trách mới có thể từ chối tiêu chí")
-        return "REJECTED", hr_role
-
-    raise HTTPException(status_code=400, detail=f"Không thể thực hiện thao tác này khi tiêu chí ở trạng thái {current_status}")
-
-
 @router.post("/{criteria_version_id}/approve", response_model=CriteriaVersion)
-async def approve_criteria(
-    criteria_version_id: UUID,
-    request: CriteriaApprovalRequest,
-    current_user: dict = Depends(get_current_user)
+def approve_criteria(
+    criteria_version_id: UUID, request: CriteriaApprovalRequest, current_user: dict = Depends(get_current_user)
 ):
-    """Record the HR and HM decisions atomically, without an HR-only bypass."""
+    """Record HR/HM decisions atomically, plus the direct path (Admin/HR Lead, or the assigned HR who accepts responsibility)."""
     user_id = current_user["user_id"]
     cv_id_str = str(criteria_version_id)
+    direct = request.action == ApprovalAction.DIRECT_APPROVE
     comment = (request.comment or "").strip() or None
     if request.action in (ApprovalAction.REJECT, ApprovalAction.REQUEST_CHANGES) and not comment:
         raise HTTPException(status_code=400, detail="Vui lòng nhập lý do từ chối hoặc yêu cầu chỉnh sửa")
@@ -179,89 +147,84 @@ async def approve_criteria(
         # Acquire the position lock in the same order as the upload/queue APIs.
         # A new approval cannot become active halfway through an assessment and
         # change the rubric used by its ranking snapshot.
-        position = db.execute(text("""
-            SELECT position_id FROM app_private.criteria_versions WHERE criteria_version_id = :cv_id
-        """), {"cv_id": cv_id_str}).scalar_one_or_none()
-        if not position or not db.execute(text("SELECT 1 FROM app_private.positions WHERE position_id = :id FOR UPDATE"), {"id": str(position)}).first():
+        position = repo.position_of_version(db, cv_id_str)
+        if not position or not repo.lock_position(db, position):
             raise NotFoundError("Criteria version")
-        cv = db.execute(text("""
-            SELECT position_id, jd_version_id, status, mandatory_weight_total, nice_to_have_weight_total, approved_by_hr
-            FROM app_private.criteria_versions WHERE criteria_version_id = :cv_id FOR UPDATE
-        """), {"cv_id": cv_id_str}).mappings().first()
+        cv = repo.lock_version_for_review(db, cv_id_str)
         if not cv:
             raise NotFoundError("Criteria version")
         position_id = str(cv["position_id"])
-        account = db.execute(text("SELECT account_status FROM app_private.user_profiles WHERE user_id = :id FOR SHARE"), {"id": user_id}).scalar_one_or_none()
-        if account != 'ACTIVE':
+        account, position_roles, system_roles = repo.reviewer_snapshot(db, position_id, user_id)
+        if account != "ACTIVE":
             raise HTTPException(status_code=403, detail="Tài khoản chưa được kích hoạt hoặc đã bị khóa")
-        position_roles = set(db.execute(text("""
-            SELECT position_role FROM app_private.position_assignments
-            WHERE position_id = :position_id AND user_id = :user_id AND revoked_at IS NULL FOR SHARE
-        """), {"position_id": position_id, "user_id": user_id}).scalars())
-        system_roles = set(db.execute(text("""
-            SELECT role_code FROM app_private.user_role_assignments
-            WHERE user_id = :user_id AND revoked_at IS NULL FOR SHARE
-        """), {"user_id": user_id}).scalars())
         new_status, reviewer_role = criteria_decision(cv["status"], request.action, position_roles, system_roles)
-        if new_status in ("PENDING_HM_APPROVAL", "APPROVED"):
-            latest_jd = db.execute(text("SELECT jd_version_id FROM app_private.jd_versions WHERE position_id = :id ORDER BY version_number DESC LIMIT 1"), {"id": position_id}).scalar_one_or_none()
-            if str(latest_jd) != str(cv["jd_version_id"]):
-                raise HTTPException(status_code=409, detail="JD đã thay đổi. Vui lòng tạo và duyệt tiêu chí cho phiên bản JD mới nhất.")
-        if new_status == "APPROVED":
+        hr_self_approval = direct and reviewer_role == "HR_RECRUITER"
+        if hr_self_approval:
+            if not request.accept_responsibility:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Vui lòng xác nhận bạn tự chịu trách nhiệm khi duyệt tiêu chí không qua Hiring Manager",
+                )
+            comment = comment or "HR tự duyệt, không qua Hiring Manager và tự chịu trách nhiệm về bộ tiêu chí."
+        moves_forward = new_status in ("PENDING_HM_APPROVAL", "APPROVED")
+        if moves_forward and str(repo.latest_jd_id(db, position_id)) != str(cv["jd_version_id"]):
+            raise HTTPException(
+                status_code=409, detail="JD đã thay đổi. Vui lòng tạo và duyệt tiêu chí cho phiên bản JD mới nhất."
+            )
+        if new_status == "APPROVED" and not direct:
             # One account may hold both roles.  The position and criteria rows
             # are locked above so this check and the decision are indivisible.
+            # DIRECT_APPROVE is the explicit bypass (Admin/HR Lead/assigned HR), so it does
+            # not require a prior, distinct HR approver.
             if not cv["approved_by_hr"] or str(cv["approved_by_hr"]) == str(user_id):
                 raise HTTPException(status_code=409, detail="Hai bước duyệt phải do hai tài khoản khác nhau thực hiện")
-        if new_status == "APPROVED" and db.execute(text("""
-            SELECT 1 FROM app_private.operations WHERE position_id = :position_id
-              AND capability IN ('CV_PROCESSING', 'ASSESSMENT', 'RANKING')
-              AND status IN ('PENDING', 'PROCESSING') LIMIT 1
-        """), {"position_id": position_id}).first():
-            raise HTTPException(status_code=409, detail="Vị trí đang xử lý hồ sơ. Vui lòng đợi tác vụ hoàn tất trước khi duyệt phiên bản mới.")
-        if new_status in ("PENDING_HM_APPROVAL", "APPROVED"):
-            if (cv["mandatory_weight_total"] <= 0 or cv["nice_to_have_weight_total"] < 0
-                    or cv["mandatory_weight_total"] + cv["nice_to_have_weight_total"] != 100):
+        if new_status == "APPROVED" and repo.has_active_processing(db, position_id):
+            raise HTTPException(
+                status_code=409,
+                detail="Vị trí đang xử lý hồ sơ. Vui lòng đợi tác vụ hoàn tất trước khi duyệt phiên bản mới.",
+            )
+        if moves_forward:
+            repo.require_fair_criteria(db, cv_id_str)
+            if (
+                cv["mandatory_weight_total"] <= 0
+                or cv["nice_to_have_weight_total"] < 0
+                or cv["mandatory_weight_total"] + cv["nice_to_have_weight_total"] != 100
+            ):
                 raise HTTPException(status_code=400, detail="Trọng số hai nhóm không hợp lệ hoặc không bằng 100%")
         if new_status == "PENDING_HM_APPROVAL":
-            groups = db.execute(text("""
-                SELECT category, SUM(weight_in_group) AS total FROM app_private.criteria_items
-                WHERE criteria_version_id = :id GROUP BY category
-            """), {"id": cv_id_str}).mappings().all()
-            if not any(g["category"] == "MUST_HAVE" and g["total"] > 0 for g in groups) or any(g["total"] <= 0 for g in groups):
-                raise HTTPException(status_code=400, detail="Cần có tiêu chí bắt buộc và trọng số dương trong mỗi nhóm")
+            repo.materialize_requirement_specs(db, cv_id_str)
+            repo.validate_item_weight_totals(db, cv_id_str)
+        if new_status == "APPROVED":
+            if direct:
+                # A direct approval may start from a draft, before the normal
+                # HR step would have materialized inferred requirement specs.
+                repo.materialize_requirement_specs(db, cv_id_str)
+            repo.validate_item_weight_totals(db, cv_id_str)
 
-        db.execute(text("""
-            UPDATE app_private.criteria_versions
-            SET status = :new_status,
-                approved_by_hr = CASE WHEN :new_status = 'PENDING_HM_APPROVAL' THEN :user_id
-                                      WHEN :new_status = 'DRAFT' THEN NULL ELSE approved_by_hr END,
-                approved_by_hr_at = CASE WHEN :new_status = 'PENDING_HM_APPROVAL' THEN NOW()
-                                         WHEN :new_status = 'DRAFT' THEN NULL ELSE approved_by_hr_at END,
-                approved_by_hm = CASE WHEN :new_status = 'APPROVED' THEN CAST(:user_id AS uuid) ELSE NULL END,
-                approved_by_hm_at = CASE WHEN :new_status = 'APPROVED' THEN NOW() ELSE NULL END,
-                updated_at = NOW()
-            WHERE criteria_version_id = :cv_id
-        """), {"new_status": new_status, "user_id": user_id, "cv_id": cv_id_str})
-        db.execute(text("""
-            INSERT INTO app_private.criteria_approval_events
-                (criteria_version_id, reviewed_by, reviewer_role, decision, comment)
-            VALUES (:cv_id, :user_id, :reviewer_role, :decision, :comment)
-        """), {"cv_id": cv_id_str, "user_id": user_id, "reviewer_role": reviewer_role,
-                "decision": request.action.value, "comment": comment})
-        db.execute(text("""
-            INSERT INTO app_private.audit_events
-                (actor_user_id, action_type, object_type, object_id, position_id, outcome, metadata)
-            VALUES (:user_id, 'REVIEW_CRITERIA', 'CRITERIA_VERSION', :cv_id, :position_id,
-                    :outcome, CAST(:metadata AS jsonb))
-        """), {"user_id": user_id, "cv_id": cv_id_str, "position_id": position_id,
-                "outcome": new_status, "metadata": json.dumps({"decision": request.action.value,
-                    "reviewer_role": reviewer_role, "system_roles": sorted(system_roles),
-                    "position_roles": sorted(position_roles)})})
-        updated = dict(db.execute(text("SELECT * FROM app_private.criteria_versions WHERE criteria_version_id = :id"),
-                                  {"id": cv_id_str}).mappings().one())
-        updated["criteria"] = [dict(row) for row in db.execute(text("""
-            SELECT * FROM app_private.criteria_items WHERE criteria_version_id = :id ORDER BY display_order
-        """), {"id": cv_id_str}).mappings().all()]
+        repo.apply_review(db, cv_id_str, new_status=new_status, user_id=user_id, direct_approve=direct)
+        repo.insert_approval_event(
+            db, cv_id_str, user_id=user_id, reviewer_role=reviewer_role, decision=request.action.value, comment=comment
+        )
+        audit.record(
+            db,
+            "REVIEW_CRITERIA",
+            "CRITERIA_VERSION",
+            actor=user_id,
+            object_id=cv_id_str,
+            position_id=position_id,
+            outcome=new_status,
+            metadata={
+                "decision": request.action.value,
+                "reviewer_role": reviewer_role,
+                "system_roles": sorted(system_roles),
+                "position_roles": sorted(position_roles),
+                "direct_approve": direct,
+                "bypassed_hm": direct,
+                "hr_self_approval": hr_self_approval,
+                "accepted_responsibility": bool(hr_self_approval and request.accept_responsibility),
+            },
+        )
+        updated = repo.version_with_items(db, cv_id_str)
         db.commit()
         return updated
     except Exception:
@@ -271,58 +234,49 @@ async def approve_criteria(
         db.close()
 
 
-@router.get("/{criteria_version_id}/approval-events")
-async def list_approval_events(criteria_version_id: UUID, current_user: dict = Depends(get_current_user)):
+@router.get("/{criteria_version_id}/approval-events", response_model=List[CriteriaApprovalEvent])
+def list_approval_events(criteria_version_id: UUID, current_user: dict = Depends(get_current_user)):
     db = SessionLocal()
     try:
-        position_id = db.execute(text("SELECT position_id FROM app_private.criteria_versions WHERE criteria_version_id = :id"),
-                                 {"id": str(criteria_version_id)}).scalar_one_or_none()
+        position_id = repo.position_of_version(db, criteria_version_id)
         if not position_id:
             raise NotFoundError("Criteria version")
-        await check_position_access(position_id, current_user)
-        rows = db.execute(text("""
-            SELECT e.event_id, e.reviewed_by, e.reviewer_role, e.decision, e.comment, e.decided_at,
-                   p.display_name AS reviewer_name
-            FROM app_private.criteria_approval_events e
-            LEFT JOIN app_private.user_profiles p ON p.user_id = e.reviewed_by
-            WHERE e.criteria_version_id = :id ORDER BY e.decided_at, e.event_id
-        """), {"id": str(criteria_version_id)}).mappings().all()
-        return [dict(row) for row in rows]
+        check_position_access(position_id, current_user)
+        return repo.approval_events(db, criteria_version_id)
     finally:
         db.close()
 
 
 @router.patch("/{criteria_version_id}/weights", response_model=CriteriaVersion)
-async def update_criteria_weights(criteria_version_id: UUID, update: CriteriaWeightsUpdate,
-                                  current_user: dict = Depends(get_current_user)):
+def update_criteria_weights(
+    criteria_version_id: UUID, update: CriteriaWeightsUpdate, current_user: dict = Depends(get_current_user)
+):
     """Edit group weights only on a draft; the approved version remains immutable."""
     db = SessionLocal()
     try:
-        version = db.execute(text("""
-            SELECT position_id, status FROM app_private.criteria_versions
-            WHERE criteria_version_id = :id FOR UPDATE
-        """), {"id": str(criteria_version_id)}).mappings().first()
+        version = repo.lock_draft_version(db, criteria_version_id)
         if not version:
             raise NotFoundError("Criteria version")
         if not can_update_application_status(current_user["user_id"], str(version["position_id"])):
             raise HTTPException(status_code=403, detail="Chỉ HR phụ trách mới có thể sửa trọng số")
-        if version["status"] not in ("DRAFT", "PENDING_HR_REVIEW"):
+        if version["status"] not in EDITABLE_STATUSES:
             raise HTTPException(status_code=400, detail="Chỉ có thể sửa trọng số của bản nháp")
-        db.execute(text("""
-            UPDATE app_private.criteria_versions
-            SET mandatory_weight_total = :mandatory, nice_to_have_weight_total = :nice, updated_at = NOW()
-            WHERE criteria_version_id = :id
-        """), {"mandatory": update.mandatory_weight_total, "nice": update.nice_to_have_weight_total,
-                "id": str(criteria_version_id)})
-        db.execute(text("""
-            INSERT INTO app_private.audit_events
-                (actor_user_id, action_type, object_type, object_id, position_id, outcome, metadata)
-            VALUES (:user_id, 'UPDATE_CRITERIA_WEIGHTS', 'CRITERIA_VERSION', :id, :position_id, 'SUCCESS', CAST(:metadata AS jsonb))
-        """), {"user_id": current_user["user_id"], "id": str(criteria_version_id),
-                "position_id": str(version["position_id"]), "metadata": json.dumps({
-                    "mandatory_weight_total": str(update.mandatory_weight_total),
-                    "nice_to_have_weight_total": str(update.nice_to_have_weight_total)})})
-        result = _load_criteria(db, criteria_version_id)
+        repo.set_group_weights(
+            db, criteria_version_id, mandatory=update.mandatory_weight_total, nice=update.nice_to_have_weight_total
+        )
+        audit.record(
+            db,
+            "UPDATE_CRITERIA_WEIGHTS",
+            "CRITERIA_VERSION",
+            actor=current_user["user_id"],
+            object_id=str(criteria_version_id),
+            position_id=str(version["position_id"]),
+            metadata={
+                "mandatory_weight_total": str(update.mandatory_weight_total),
+                "nice_to_have_weight_total": str(update.nice_to_have_weight_total),
+            },
+        )
+        result = repo.load_version(db, criteria_version_id)
         db.commit()
         return result
     except Exception:
@@ -332,13 +286,118 @@ async def update_criteria_weights(criteria_version_id: UUID, update: CriteriaWei
         db.close()
 
 
-@router.patch("/{criteria_version_id}/items/{criterion_id}")
-async def update_criterion(criteria_version_id: UUID, criterion_id: UUID, update: CriterionUpdate,
-                           current_user: dict = Depends(get_current_user)):
+@router.post("/{criteria_version_id}/items", response_model=Criterion, status_code=status.HTTP_201_CREATED)
+def create_criterion(
+    criteria_version_id: UUID, request: CriterionCreate, current_user: dict = Depends(get_current_user)
+):
+    """Add a criterion to a draft rubric when the AI proposal is incomplete."""
+    name, description = request.name.strip(), request.description.strip()
+    if not name or len(name) > 200 or not description or len(description) > 4000:
+        raise HTTPException(status_code=400, detail="Tên hoặc mô tả tiêu chí không hợp lệ")
+    db = SessionLocal()
+    try:
+        version = repo.lock_editable_version(db, criteria_version_id, current_user["user_id"])
+        spec = (
+            request.requirement_spec.model_dump()
+            if request.requirement_spec is not None
+            else _stored_requirement_spec(
+                {
+                    "name": name,
+                    "description": description,
+                    "category": request.category.value,
+                    "expected_evidence_keywords": request.expected_evidence_keywords,
+                }
+            )
+        )
+        result = repo.insert_criterion(
+            db,
+            criteria_version_id,
+            name=name,
+            description=description,
+            category=request.category.value,
+            weight=request.weight_in_group,
+            keywords=request.expected_evidence_keywords,
+            spec=spec,
+            guidance=request.evidence_guidance,
+            jd_reference=request.jd_reference_text,
+        )
+        audit.record(
+            db,
+            "CREATE_CRITERION",
+            "CRITERION",
+            actor=current_user["user_id"],
+            object_id=str(result["criterion_id"]),
+            position_id=str(version["position_id"]),
+        )
+        db.commit()
+        return result
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+@router.patch("/{criteria_version_id}/items/weights", response_model=CriteriaVersion)
+def update_criterion_weights(
+    criteria_version_id: UUID, update: CriteriaItemWeightsUpdate, current_user: dict = Depends(get_current_user)
+):
+    """Replace all draft item weights atomically; each present group totals 100."""
+    db = SessionLocal()
+    try:
+        version = repo.lock_editable_version(db, criteria_version_id, current_user["user_id"])
+        existing = repo.item_categories(db, criteria_version_id)
+        submitted = {str(item.criterion_id): item.weight_in_group for item in update.items}
+        if set(submitted) != set(existing):
+            raise HTTPException(status_code=400, detail="Cần gửi trọng số cho toàn bộ tiêu chí trong bộ tiêu chí.")
+        totals: dict[str, Decimal] = {}
+        for criterion_id, weight in submitted.items():
+            category = existing[criterion_id]
+            totals[category] = totals.get(category, Decimal("0")) + weight
+        require_group_totals_100(totals)
+        repo.set_item_weights(db, criteria_version_id, submitted)
+        audit.record(
+            db,
+            "UPDATE_CRITERION_WEIGHTS",
+            "CRITERIA_VERSION",
+            actor=current_user["user_id"],
+            object_id=str(criteria_version_id),
+            position_id=str(version["position_id"]),
+            metadata={"item_weight_totals": {category: str(total) for category, total in totals.items()}},
+        )
+        result = repo.load_version(db, criteria_version_id)
+        db.commit()
+        return result
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+@router.patch("/{criteria_version_id}/items/{criterion_id}", response_model=StatusMessage)
+def update_criterion(
+    criteria_version_id: UUID,
+    criterion_id: UUID,
+    update: CriterionUpdate,
+    current_user: dict = Depends(get_current_user),
+):
     """HR may revise a draft; approved and pending versions are immutable."""
     fields = update.model_dump(exclude_unset=True)
-    allowed = {key: value for key, value in fields.items()
-               if key in ("name", "description", "weight_in_group") and value is not None}
+    allowed = {
+        key: value
+        for key, value in fields.items()
+        if key in ("name", "description", "category", "weight_in_group", "expected_evidence_keywords")
+        and value is not None
+    }
+    if "category" in allowed:
+        allowed["category"] = (
+            allowed["category"].value if hasattr(allowed["category"], "value") else str(allowed["category"])
+        )
+    if "requirement_spec" in fields:
+        allowed["requirement_spec"] = (
+            json.dumps(fields["requirement_spec"]) if fields["requirement_spec"] is not None else None
+        )
     if not allowed:
         raise HTTPException(status_code=400, detail="Không có nội dung cần cập nhật")
     for key in ("name", "description"):
@@ -346,29 +405,21 @@ async def update_criterion(criteria_version_id: UUID, criterion_id: UUID, update
             allowed[key] = allowed[key].strip()
             if not allowed[key] or len(allowed[key]) > (200 if key == "name" else 4000):
                 raise HTTPException(status_code=400, detail="Tên hoặc mô tả tiêu chí không hợp lệ")
+    if "expected_evidence_keywords" in allowed:
+        allowed["expected_evidence_keywords"] = json.dumps(allowed["expected_evidence_keywords"])
     db = SessionLocal()
     try:
-        version = db.execute(text("""
-            SELECT position_id, status FROM app_private.criteria_versions
-            WHERE criteria_version_id = :id FOR UPDATE
-        """), {"id": str(criteria_version_id)}).mappings().first()
-        if not version:
-            raise NotFoundError("Criteria version")
-        if not can_update_application_status(current_user["user_id"], str(version["position_id"])):
-            raise HTTPException(status_code=403, detail="Chỉ HR phụ trách mới có thể sửa tiêu chí")
-        if version["status"] not in ("DRAFT", "PENDING_HR_REVIEW"):
-            raise HTTPException(status_code=400, detail="Chỉ có thể sửa tiêu chí ở trạng thái bản nháp")
-        sets = ", ".join(f"{name} = :{name}" for name in allowed)
-        result = db.execute(text(f"""
-            UPDATE app_private.criteria_items SET {sets}
-            WHERE criterion_id = :criterion_id AND criteria_version_id = :version_id RETURNING criterion_id
-        """), {**allowed, "criterion_id": str(criterion_id), "version_id": str(criteria_version_id)}).first()
-        if not result:
+        version = repo.lock_editable_version(db, criteria_version_id, current_user["user_id"])
+        if not repo.update_criterion(db, criteria_version_id, criterion_id, allowed):
             raise NotFoundError("Criterion")
-        db.execute(text("""
-            INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, position_id, outcome)
-            VALUES (:user_id, 'UPDATE_CRITERION', 'CRITERION', :criterion_id, :position_id, 'SUCCESS')
-        """), {"user_id": current_user["user_id"], "criterion_id": str(criterion_id), "position_id": str(version["position_id"])})
+        audit.record(
+            db,
+            "UPDATE_CRITERION",
+            "CRITERION",
+            actor=current_user["user_id"],
+            object_id=str(criterion_id),
+            position_id=str(version["position_id"]),
+        )
         db.commit()
         return {"status": "updated"}
     except Exception:
@@ -378,16 +429,176 @@ async def update_criterion(criteria_version_id: UUID, criterion_id: UUID, update
         db.close()
 
 
-@router.get("/position/{position_id}/approved", response_model=Optional[CriteriaVersion])
-async def get_latest_approved_criteria(position_id: UUID, current_user: dict = Depends(get_current_user)):
-    await check_position_access(position_id, current_user)
+@router.delete("/{criteria_version_id}/items/{criterion_id}", response_model=StatusMessage)
+def delete_criterion(criteria_version_id: UUID, criterion_id: UUID, current_user: dict = Depends(get_current_user)):
+    """Remove an unwanted AI-proposed criterion from a draft rubric."""
     db = SessionLocal()
     try:
-        version_id = db.execute(text("""
-            SELECT criteria_version_id FROM app_private.criteria_versions WHERE position_id = :id AND status = 'APPROVED'
-              AND jd_version_id = (SELECT jd_version_id FROM app_private.jd_versions WHERE position_id = :id ORDER BY version_number DESC LIMIT 1)
-            ORDER BY version_number DESC LIMIT 1
-        """), {"id": str(position_id)}).scalar_one_or_none()
-        return _load_criteria(db, version_id) if version_id else None
+        version = repo.lock_editable_version(db, criteria_version_id, current_user["user_id"])
+        if not repo.delete_criterion(db, criteria_version_id, criterion_id):
+            raise NotFoundError("Criterion")
+        audit.record(
+            db,
+            "DELETE_CRITERION",
+            "CRITERION",
+            actor=current_user["user_id"],
+            object_id=str(criterion_id),
+            position_id=str(version["position_id"]),
+        )
+        db.commit()
+        return {"status": "deleted"}
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+@router.get("/position/{position_id}/approved", response_model=Optional[CriteriaVersion])
+def get_latest_approved_criteria(position_id: UUID, current_user: dict = Depends(get_current_user)):
+    check_position_access(position_id, current_user)
+    db = SessionLocal()
+    try:
+        version_id = repo.latest_approved_version_id(db, position_id)
+        return repo.load_version(db, version_id) if version_id else None
+    finally:
+        db.close()
+
+
+@router.post("/{criteria_version_id}/new-version", response_model=CriteriaVersion, status_code=status.HTTP_201_CREATED)
+def create_new_criteria_version(criteria_version_id: UUID, current_user: dict = Depends(get_current_user)):
+    """Copy an approved or rejected rubric into a new HR draft for the latest JD.
+
+    Approved versions stay immutable, so later edits produce a new version
+    ("Tạo phiên bản mới" on S-06). The copy restarts approval and never
+    inherits any approval.
+    """
+    user_id = current_user["user_id"]
+    db = SessionLocal()
+    try:
+        position_id = repo.position_of_version(db, criteria_version_id)
+        # Same lock order as approval and upload: position first, then versions.
+        if not position_id or not repo.lock_position(db, position_id):
+            raise NotFoundError("Criteria version")
+        if not can_update_application_status(user_id, str(position_id)):
+            raise HTTPException(status_code=403, detail="Chỉ HR phụ trách mới có thể tạo phiên bản tiêu chí mới")
+        source = repo.version_source(db, criteria_version_id)
+        if source["status"] not in ("APPROVED", "REJECTED"):
+            raise HTTPException(
+                status_code=400,
+                detail="Chỉ tạo phiên bản mới từ bộ tiêu chí đã duyệt hoặc đã từ chối; bản nháp hãy sửa trực tiếp",
+            )
+        if repo.open_criteria_exists(db, position_id):
+            raise HTTPException(
+                status_code=409, detail="Vị trí đang có bộ tiêu chí chưa hoàn tất duyệt. Vui lòng xử lý bản đó trước."
+            )
+        latest_jd = repo.latest_jd_id(db, position_id)
+        if not latest_jd:
+            raise HTTPException(status_code=400, detail="Vị trí chưa có mô tả công việc")
+        version_number = repo.next_version_number(db, position_id)
+        new_id = repo.insert_version(
+            db,
+            position_id=position_id,
+            jd_version_id=latest_jd,
+            version_number=version_number,
+            origin="HR_CREATED",
+            mandatory=source["mandatory_weight_total"],
+            nice=source["nice_to_have_weight_total"],
+        )
+        repo.copy_items(db, criteria_version_id, new_id)
+        audit.record(
+            db,
+            "CREATE_CRITERIA_VERSION",
+            "CRITERIA_VERSION",
+            actor=user_id,
+            object_id=new_id,
+            position_id=position_id,
+            metadata={"source_criteria_version_id": str(criteria_version_id), "version_number": version_number},
+        )
+        result = repo.load_version(db, new_id)
+        db.commit()
+        return result
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+# ---------------- F2.01: apply a published rubric template ----------------
+
+
+def _require_position_hr(position_id, current_user: dict):
+    if not can_update_application_status(current_user["user_id"], str(position_id)):
+        raise HTTPException(
+            status_code=403, detail="Chỉ HR phụ trách vị trí mới dùng được thư viện rubric cho vị trí này"
+        )
+
+
+@router.get("/position/{position_id}/template-matches", response_model=List[TemplateMatch])
+def list_template_matches(position_id: UUID, current_user: dict = Depends(get_current_user)):
+    """Published templates, those matching the position's job family/level first."""
+    _require_position_hr(position_id, current_user)
+    db = SessionLocal()
+    try:
+        return repo.published_templates_for(db, position_id)
+    finally:
+        db.close()
+
+
+@router.post(
+    "/position/{position_id}/apply-template", response_model=CriteriaVersion, status_code=status.HTTP_201_CREATED
+)
+def apply_template_to_position(
+    position_id: UUID, request: ApplyTemplateRequest, current_user: dict = Depends(get_current_user)
+):
+    """Clone a published template into a criteria DRAFT (D-04: never auto-approved)."""
+    _require_position_hr(position_id, current_user)
+    user_id = current_user["user_id"]
+    db = SessionLocal()
+    try:
+        if not repo.lock_position(db, position_id):
+            raise NotFoundError("Position")
+        template = repo.lock_template_version(db, request.template_version_id)
+        if not template or template["status"] != "PUBLISHED":
+            raise HTTPException(status_code=400, detail="Chỉ áp dụng được template đã xuất bản")
+        if repo.open_criteria_exists(db, position_id):
+            raise HTTPException(
+                status_code=409,
+                detail="Vị trí đang có bộ tiêu chí chưa hoàn tất duyệt. Vui lòng xử lý bản đó trước khi áp dụng template.",
+            )
+        latest_jd = repo.latest_jd_id(db, position_id)
+        if not latest_jd:
+            raise HTTPException(status_code=400, detail="Vị trí chưa có mô tả công việc")
+        version_number = repo.next_version_number(db, position_id)
+        new_id = repo.insert_version(
+            db,
+            position_id=position_id,
+            jd_version_id=latest_jd,
+            version_number=version_number,
+            origin="TEMPLATE_CLONE",
+            mandatory=template["mandatory_weight_total"],
+            nice=template["nice_to_have_weight_total"],
+            source_template_version_id=request.template_version_id,
+        )
+        repo.clone_template_items(db, new_id, request.template_version_id)
+        # Same structured requirement specs as an AI/HR draft, so deterministic
+        # matching treats template criteria identically.
+        repo.materialize_requirement_specs(db, str(new_id))
+        audit.record(
+            db,
+            "APPLY_RUBRIC_TEMPLATE",
+            "CRITERIA_VERSION",
+            actor=user_id,
+            object_id=new_id,
+            position_id=position_id,
+            metadata={"template_version_id": str(request.template_version_id), "version_number": version_number},
+        )
+        result = repo.load_version(db, new_id)
+        db.commit()
+        return result
+    except Exception:
+        db.rollback()
+        raise
     finally:
         db.close()

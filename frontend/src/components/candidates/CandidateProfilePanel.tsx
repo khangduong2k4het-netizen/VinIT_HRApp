@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControl, Grid, InputLabel, MenuItem, Select, TextField, Typography } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { applicationsApi } from '@/lib/api';
+import { errorMessage } from '@/lib/errors';
 
 type FactType = 'EDUCATION' | 'WORK_EXPERIENCE' | 'SKILL' | 'CERTIFICATION' | 'LANGUAGE' | 'PROJECT';
 type Fact = { fact_type: FactType; fact_value: Record<string, unknown>; source_page_number: number | null };
@@ -52,7 +53,7 @@ export default function CandidateProfilePanel({ applicationId, canEdit, onSaved 
 
   const load = useCallback(async () => {
     try { setLoading(true); setError(null); setProfile((await applicationsApi.getProfile(applicationId)).data); }
-    catch (err: any) { setError(err.response?.data?.detail || t("Không thể tải profile ứng viên.")); }
+    catch (err: any) { setError(errorMessage(err, t("Không thể tải profile ứng viên."))); }
     finally { setLoading(false); }
   }, [applicationId, t]);
   useEffect(() => { load(); }, [load]);
@@ -79,7 +80,7 @@ export default function CandidateProfilePanel({ applicationId, canEdit, onSaved 
       setMessage(t("Đã lưu phiên bản profile. Đánh giá cũ không còn hiện hành; hãy chạy lại đánh giá và chia sẻ lại shortlist nếu cần."));
       onSaved();
     } catch (err: any) {
-      setError(err instanceof SyntaxError ? t("Một trường dữ liệu có cấu trúc chưa đúng JSON.") : (err.response?.data?.detail || t("Không thể lưu profile.")));
+      setError(err instanceof SyntaxError ? t("Một trường dữ liệu có cấu trúc chưa đúng JSON.") : (errorMessage(err, t("Không thể lưu profile."))));
     } finally { setSaving(false); }
   };
 

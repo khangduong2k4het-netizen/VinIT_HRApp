@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 from uuid import UUID
 
@@ -9,6 +10,8 @@ from app.core.exceptions import NotFoundError
 from app.core.permissions import can_update_application_status
 from app.core.security import get_current_user
 from app.db.database import SessionLocal
+from app.services.positions.workflow_rules import add_business_days
+from app.services import audit
 
 router = APIRouter()
 
@@ -19,6 +22,8 @@ class CreateShortlistShareRequest(BaseModel):
     application_ids: List[UUID] = Field(min_length=1, max_length=500)
     note: Optional[str] = Field(default=None, max_length=2000)
     allow_cv_view: bool = False
+    # F2.02 / D-08: scorecard deadline; defaults to 3 working days from now.
+    due_at: Optional[datetime] = None
 
 
 class ShortlistFeedbackRequest(BaseModel):
@@ -32,12 +37,14 @@ def _require_hr(user_id: str, position_id: UUID):
 
 
 @router.get("/potential-recipients/{position_id}")
-async def get_potential_recipients(position_id: UUID, current_user: dict = Depends(get_current_user)):
+def get_potential_recipients(position_id: UUID, current_user: dict = Depends(get_current_user)):
     """Only active Hiring Managers assigned to this position can receive a share."""
     _require_hr(current_user["user_id"], position_id)
     db = SessionLocal()
     try:
-        rows = db.execute(text("""
+        rows = (
+            db.execute(
+                text("""
             SELECT pa.user_id, COALESCE(up.display_name, 'Hiring Manager') AS display_name,
                    pa.position_role AS role
             FROM app_private.position_assignments pa
@@ -45,18 +52,25 @@ async def get_potential_recipients(position_id: UUID, current_user: dict = Depen
             WHERE pa.position_id = :position_id AND pa.position_role = 'HIRING_MANAGER'
               AND pa.revoked_at IS NULL AND up.account_status = 'ACTIVE'
             ORDER BY display_name
-        """), {"position_id": str(position_id)}).mappings().all()
+        """),
+                {"position_id": str(position_id)},
+            )
+            .mappings()
+            .all()
+        )
         return [dict(row) for row in rows]
     finally:
         db.close()
 
 
 @router.get("/shortlisted-applications/{position_id}")
-async def list_shortlisted_applications(position_id: UUID, current_user: dict = Depends(get_current_user)):
+def list_shortlisted_applications(position_id: UUID, current_user: dict = Depends(get_current_user)):
     _require_hr(current_user["user_id"], position_id)
     db = SessionLocal()
     try:
-        rows = db.execute(text("""
+        rows = (
+            db.execute(
+                text("""
             SELECT a.application_id, a.application_status, COALESCE(i.display_name, 'Chưa có tên') AS candidate_name,
                    ar.matching_status, ar.matching_score, ar.evidence_coverage
             FROM app_private.applications a
@@ -75,47 +89,80 @@ async def list_shortlisted_applications(position_id: UUID, current_user: dict = 
             ) ar ON TRUE
             WHERE a.position_id = :position_id AND a.application_status = 'SHORTLIST'
             ORDER BY a.created_at DESC
-        """), {"position_id": str(position_id)}).mappings().all()
+        """),
+                {"position_id": str(position_id)},
+            )
+            .mappings()
+            .all()
+        )
         return [dict(row) for row in rows]
     finally:
         db.close()
 
 
 @router.post("/share", status_code=status.HTTP_201_CREATED)
-async def create_shortlist_share(request: CreateShortlistShareRequest, current_user: dict = Depends(get_current_user)):
+def create_shortlist_share(request: CreateShortlistShareRequest, current_user: dict = Depends(get_current_user)):
     user_id = current_user["user_id"]
     _require_hr(user_id, request.position_id)
     position_id, recipient = str(request.position_id), str(request.shared_with_user_id)
     ids = [str(app_id) for app_id in request.application_ids]
     if len(set(ids)) != len(ids):
         raise HTTPException(status_code=400, detail="Danh sách ứng viên có hồ sơ trùng")
+    now = datetime.now(timezone.utc)
+    due_at = request.due_at or add_business_days(now)
+    if due_at.tzinfo is None:
+        due_at = due_at.replace(tzinfo=timezone.utc)
+    if due_at <= now or due_at > now + timedelta(days=90):
+        raise HTTPException(
+            status_code=400, detail="Hạn hoàn thành scorecard phải sau thời điểm hiện tại và trong vòng 90 ngày"
+        )
 
     db = SessionLocal()
     try:
-        recipient_ok = db.execute(text("""
+        recipient_ok = db.execute(
+            text("""
             SELECT 1 FROM app_private.position_assignments pa
             JOIN app_private.user_profiles up ON up.user_id = pa.user_id
             WHERE pa.position_id = :position_id AND pa.user_id = :recipient
               AND pa.position_role = 'HIRING_MANAGER' AND pa.revoked_at IS NULL
               AND up.account_status = 'ACTIVE'
-        """), {"position_id": position_id, "recipient": recipient}).first()
+        """),
+            {"position_id": position_id, "recipient": recipient},
+        ).first()
         if not recipient_ok:
             raise HTTPException(status_code=400, detail="Người nhận phải là Hiring Manager đang phụ trách vị trí")
-        apps = db.execute(text("""
+        apps = (
+            db.execute(
+                text("""
             SELECT application_id FROM app_private.applications
             WHERE position_id = :position_id AND application_status = 'SHORTLIST'
               AND CAST(application_id AS text) = ANY(:ids)
             FOR UPDATE
-        """), {"position_id": position_id, "ids": ids}).scalars().all()
+        """),
+                {"position_id": position_id, "ids": ids},
+            )
+            .scalars()
+            .all()
+        )
         if len(apps) != len(ids):
             raise HTTPException(status_code=400, detail="Chỉ có thể chia sẻ hồ sơ đang ở Shortlist của vị trí này")
-        share_id = db.execute(text("""
+        share_id = db.execute(
+            text("""
             INSERT INTO app_private.shortlist_shares (position_id, created_by, shared_with, note, allow_cv_view)
             VALUES (:position_id, :user_id, :recipient, :note, :allow_cv_view) RETURNING share_id
-        """), {"position_id": position_id, "user_id": user_id, "recipient": recipient,
-                "note": request.note, "allow_cv_view": request.allow_cv_view}).scalar_one()
+        """),
+            {
+                "position_id": position_id,
+                "user_id": user_id,
+                "recipient": recipient,
+                "note": request.note,
+                "allow_cv_view": request.allow_cv_view,
+            },
+        ).scalar_one()
         for app_id in ids:
-            db.execute(text("""
+            item = (
+                db.execute(
+                    text("""
                 INSERT INTO app_private.shortlist_share_items
                     (share_id, position_id, application_id, assessment_id, ranking_item_id)
                 VALUES (:share_id, :position_id, :application_id,
@@ -143,14 +190,56 @@ async def create_shortlist_share(request: CreateShortlistShareRequest, current_u
                             WHERE position_id = a.position_id ORDER BY version_number DESC LIMIT 1)
                       ORDER BY c.version_number DESC LIMIT 1)
                      ORDER BY rr.created_at DESC LIMIT 1))
-            """), {"share_id": share_id, "position_id": position_id, "application_id": app_id})
-        db.execute(text("""
-            INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, position_id, outcome)
-            VALUES (:user_id, 'SHARE_SHORTLIST', 'SHORTLIST_SHARE', :share_id, :position_id, 'SUCCESS')
-        """), {"user_id": user_id, "share_id": share_id, "position_id": position_id})
+                RETURNING share_item_id, assessment_id
+            """),
+                    {"share_id": share_id, "position_id": position_id, "application_id": app_id},
+                )
+                .mappings()
+                .one()
+            )
+            # F2.02: one scorecard per share item, locked to the snapshot assessment's criteria.
+            scorecard_id = db.execute(
+                text("""
+                INSERT INTO app_private.shortlist_scorecards (share_id, share_item_id, position_id, application_id,
+                    assessment_id, criteria_version_id, reviewer_user_id, due_at)
+                VALUES (:share_id, :share_item_id, :position_id, :application_id, :assessment_id,
+                    (SELECT criteria_version_id FROM app_private.assessment_runs WHERE assessment_id = :assessment_id),
+                    :reviewer, :due_at)
+                RETURNING scorecard_id
+            """),
+                {
+                    "share_id": share_id,
+                    "share_item_id": item["share_item_id"],
+                    "position_id": position_id,
+                    "application_id": app_id,
+                    "assessment_id": item["assessment_id"],
+                    "reviewer": recipient,
+                    "due_at": due_at,
+                },
+            ).scalar_one()
+            db.execute(
+                text("""
+                INSERT INTO app_private.shortlist_scorecard_criteria (scorecard_id, criterion_id)
+                SELECT :scorecard_id, ci.criterion_id
+                FROM app_private.shortlist_scorecards sc
+                JOIN app_private.criteria_items ci ON ci.criteria_version_id = sc.criteria_version_id
+                WHERE sc.scorecard_id = :scorecard_id
+            """),
+                {"scorecard_id": scorecard_id},
+            )
+        audit.record(
+            db, "SHARE_SHORTLIST", "SHORTLIST_SHARE", actor=user_id, object_id=share_id, position_id=position_id
+        )
         db.commit()
-        return {"share_id": share_id, "status": "ACTIVE", "position_id": position_id,
-                "shared_with": recipient, "applications_count": len(ids)}
+        return {
+            "share_id": share_id,
+            "status": "ACTIVE",
+            "position_id": position_id,
+            "shared_with": recipient,
+            "applications_count": len(ids),
+            "due_at": due_at,
+            "scorecards_count": len(ids),
+        }
     except Exception:
         db.rollback()
         raise
@@ -159,16 +248,29 @@ async def create_shortlist_share(request: CreateShortlistShareRequest, current_u
 
 
 @router.get("/shared-with-me")
-async def get_shortlists_shared_with_me(current_user: dict = Depends(get_current_user)):
+def get_shortlists_shared_with_me(current_user: dict = Depends(get_current_user)):
     """Inbox for recipients and shares managed by HR responsible for the position."""
     db = SessionLocal()
     try:
-        rows = db.execute(text("""
+        rows = (
+            db.execute(
+                text("""
             SELECT s.*, p.title, p.position_code, creator.display_name AS creator_name,
                    recipient.display_name AS recipient_name,
                    (SELECT COUNT(*) FROM app_private.shortlist_share_items si WHERE si.share_id = s.share_id) AS application_count,
-                   (SELECT COUNT(*) FROM app_private.shortlist_feedback f WHERE f.share_id = s.share_id) AS feedback_count
+                   (SELECT COUNT(*) FROM app_private.shortlist_feedback f WHERE f.share_id = s.share_id) AS feedback_count,
+                   sc.scorecards_total, sc.scorecards_not_started, sc.scorecards_in_progress,
+                   sc.scorecards_submitted, sc.scorecards_overdue, sc.next_due_at
             FROM app_private.shortlist_shares s
+            LEFT JOIN LATERAL (
+                SELECT COUNT(*) AS scorecards_total,
+                       COUNT(*) FILTER (WHERE status = 'NOT_STARTED') AS scorecards_not_started,
+                       COUNT(*) FILTER (WHERE status = 'IN_PROGRESS') AS scorecards_in_progress,
+                       COUNT(*) FILTER (WHERE status = 'SUBMITTED') AS scorecards_submitted,
+                       COUNT(*) FILTER (WHERE status <> 'SUBMITTED' AND due_at < NOW()) AS scorecards_overdue,
+                       MIN(due_at) FILTER (WHERE status <> 'SUBMITTED') AS next_due_at
+                FROM app_private.shortlist_scorecards WHERE share_id = s.share_id
+            ) sc ON TRUE
             JOIN app_private.positions p ON p.position_id = s.position_id
             LEFT JOIN app_private.user_profiles creator ON creator.user_id = s.created_by
             LEFT JOIN app_private.user_profiles recipient ON recipient.user_id = s.shared_with
@@ -182,7 +284,12 @@ async def get_shortlists_shared_with_me(current_user: dict = Depends(get_current
                            AND ur.role_code IN ('ADMIN', 'HR_LEAD') AND ur.revoked_at IS NULL)
             )
             ORDER BY s.created_at DESC
-        """), {"user_id": current_user["user_id"]}).mappings().all()
+        """),
+                {"user_id": current_user["user_id"]},
+            )
+            .mappings()
+            .all()
+        )
         return [_share_response(row, current_user["user_id"]) for row in rows]
     finally:
         db.close()
@@ -193,12 +300,17 @@ def _share_response(row, user_id: str) -> dict:
     result["position"] = {"title": result.pop("title"), "position_code": result.pop("position_code")}
     result["created_by_profile"] = {"display_name": result.pop("creator_name")}
     result["recipient_profile"] = {"display_name": result.pop("recipient_name")}
-    result["direction"] = "received" if str(result["shared_with"]) == user_id and str(result["created_by"]) != user_id else "sent"
+    result["direction"] = (
+        "received" if str(result["shared_with"]) == user_id and str(result["created_by"]) != user_id else "sent"
+    )
     return result
 
 
 def _get_share(db, share_id: str, user_id: str, lock: bool = False):
-    row = db.execute(text("""
+    row = (
+        db.execute(
+            text(
+                """
         SELECT s.*, p.title, p.position_code, creator.display_name AS creator_name,
                recipient.display_name AS recipient_name
         FROM app_private.shortlist_shares s
@@ -206,14 +318,26 @@ def _get_share(db, share_id: str, user_id: str, lock: bool = False):
         LEFT JOIN app_private.user_profiles creator ON creator.user_id = s.created_by
         LEFT JOIN app_private.user_profiles recipient ON recipient.user_id = s.shared_with
         WHERE s.share_id = :share_id
-    """ + (" FOR UPDATE OF s" if lock else "")), {"share_id": share_id}).mappings().first()
+    """
+                + (" FOR UPDATE OF s" if lock else "")
+            ),
+            {"share_id": share_id},
+        )
+        .mappings()
+        .first()
+    )
     if not row:
         raise NotFoundError("Shortlist share")
     hr_access = can_update_application_status(user_id, str(row["position_id"]))
-    hm_access = str(row["shared_with"]) == user_id and bool(db.execute(text("""
+    hm_access = str(row["shared_with"]) == user_id and bool(
+        db.execute(
+            text("""
         SELECT 1 FROM app_private.position_assignments WHERE position_id = :position AND user_id = :user_id
           AND position_role = 'HIRING_MANAGER' AND revoked_at IS NULL
-    """), {"position": str(row["position_id"]), "user_id": user_id}).first())
+    """),
+            {"position": str(row["position_id"]), "user_id": user_id},
+        ).first()
+    )
     if not hr_access and not hm_access:
         raise HTTPException(status_code=403, detail="Bạn không có quyền xem shortlist này")
     if row["status"] != "ACTIVE" and not hr_access:
@@ -222,14 +346,19 @@ def _get_share(db, share_id: str, user_id: str, lock: bool = False):
 
 
 @router.get("/{share_id}")
-async def get_shortlist_detail(share_id: UUID, current_user: dict = Depends(get_current_user)):
+def get_shortlist_detail(share_id: UUID, current_user: dict = Depends(get_current_user)):
     db = SessionLocal()
     try:
         result = _share_response(_get_share(db, str(share_id), current_user["user_id"]), current_user["user_id"])
-        items = db.execute(text("""
+        items = (
+            db.execute(
+                text("""
             SELECT si.application_id, COALESCE(i.display_name, 'Chưa có tên') AS candidate_name,
-                   a.application_status, ar.matching_status, ar.matching_score, ar.evidence_coverage
+                   a.application_status, ar.matching_status, ar.matching_score, ar.evidence_coverage,
+                   sc.scorecard_id, sc.status AS scorecard_status, sc.due_at AS scorecard_due_at,
+                   sc.overall_recommendation, sc.submitted_at AS scorecard_submitted_at
             FROM app_private.shortlist_share_items si
+            LEFT JOIN app_private.shortlist_scorecards sc ON sc.share_item_id = si.share_item_id
             JOIN app_private.applications a ON a.application_id = si.application_id
             LEFT JOIN app_private.application_identities i ON i.application_id = si.application_id
             LEFT JOIN app_private.assessment_runs ar ON ar.assessment_id = si.assessment_id
@@ -241,14 +370,26 @@ async def get_shortlist_detail(share_id: UUID, current_user: dict = Depends(get_
                             WHERE position_id = a.position_id ORDER BY version_number DESC LIMIT 1)
                       ORDER BY c.version_number DESC LIMIT 1)
             WHERE si.share_id = :share_id ORDER BY si.created_at, si.share_item_id
-        """), {"share_id": str(share_id)}).mappings().all()
-        feedback = db.execute(text("""
+        """),
+                {"share_id": str(share_id)},
+            )
+            .mappings()
+            .all()
+        )
+        feedback = (
+            db.execute(
+                text("""
             SELECT f.feedback_id, f.feedback_from, f.application_id, f.content, f.created_at,
                    up.display_name AS author_name
             FROM app_private.shortlist_feedback f
             LEFT JOIN app_private.user_profiles up ON up.user_id = f.feedback_from
             WHERE f.share_id = :share_id ORDER BY f.created_at, f.feedback_id
-        """), {"share_id": str(share_id)}).mappings().all()
+        """),
+                {"share_id": str(share_id)},
+            )
+            .mappings()
+            .all()
+        )
         result["applications"] = [dict(row) for row in items]
         result["feedback"] = [dict(row) for row in feedback]
         return result
@@ -257,8 +398,9 @@ async def get_shortlist_detail(share_id: UUID, current_user: dict = Depends(get_
 
 
 @router.post("/{share_id}/feedback", status_code=status.HTTP_201_CREATED)
-async def add_shortlist_feedback(share_id: UUID, request: ShortlistFeedbackRequest,
-                                 current_user: dict = Depends(get_current_user)):
+def add_shortlist_feedback(
+    share_id: UUID, request: ShortlistFeedbackRequest, current_user: dict = Depends(get_current_user)
+):
     content = request.content.strip()
     if not content:
         raise HTTPException(status_code=400, detail="Vui lòng nhập phản hồi")
@@ -267,16 +409,33 @@ async def add_shortlist_feedback(share_id: UUID, request: ShortlistFeedbackReque
         share = _get_share(db, str(share_id), current_user["user_id"], lock=True)
         if share["status"] != "ACTIVE":
             raise HTTPException(status_code=400, detail="Shortlist đã bị thu hồi")
-        if request.application_id and not db.execute(text("""
+        if (
+            request.application_id
+            and not db.execute(
+                text("""
             SELECT 1 FROM app_private.shortlist_share_items
             WHERE share_id = :share_id AND application_id = :application_id
-        """), {"share_id": str(share_id), "application_id": str(request.application_id)}).first():
+        """),
+                {"share_id": str(share_id), "application_id": str(request.application_id)},
+            ).first()
+        ):
             raise HTTPException(status_code=400, detail="Hồ sơ không thuộc shortlist này")
-        row = db.execute(text("""
+        row = (
+            db.execute(
+                text("""
             INSERT INTO app_private.shortlist_feedback (share_id, application_id, feedback_from, content)
             VALUES (:share_id, :application_id, :user_id, :content) RETURNING *
-        """), {"share_id": str(share_id), "application_id": str(request.application_id) if request.application_id else None,
-                "user_id": current_user["user_id"], "content": content}).mappings().one()
+        """),
+                {
+                    "share_id": str(share_id),
+                    "application_id": str(request.application_id) if request.application_id else None,
+                    "user_id": current_user["user_id"],
+                    "content": content,
+                },
+            )
+            .mappings()
+            .one()
+        )
         db.commit()
         return dict(row)
     except Exception:
@@ -287,20 +446,27 @@ async def add_shortlist_feedback(share_id: UUID, request: ShortlistFeedbackReque
 
 
 @router.post("/{share_id}/revoke")
-async def revoke_shortlist(share_id: UUID, current_user: dict = Depends(get_current_user)):
+def revoke_shortlist(share_id: UUID, current_user: dict = Depends(get_current_user)):
     db = SessionLocal()
     try:
         share = _get_share(db, str(share_id), current_user["user_id"], lock=True)
         if not can_update_application_status(current_user["user_id"], str(share["position_id"])):
             raise HTTPException(status_code=403, detail="Chỉ HR phụ trách mới có thể thu hồi shortlist")
-        db.execute(text("""
+        db.execute(
+            text("""
             UPDATE app_private.shortlist_shares SET status = 'REVOKED', revoked_at = NOW()
             WHERE share_id = :share_id
-        """), {"share_id": str(share_id)})
-        db.execute(text("""
-            INSERT INTO app_private.audit_events (actor_user_id, action_type, object_type, object_id, position_id, outcome)
-            VALUES (:user_id, 'REVOKE_SHORTLIST', 'SHORTLIST_SHARE', :share_id, :position_id, 'SUCCESS')
-        """), {"user_id": current_user["user_id"], "share_id": str(share_id), "position_id": str(share["position_id"])})
+        """),
+            {"share_id": str(share_id)},
+        )
+        audit.record(
+            db,
+            "REVOKE_SHORTLIST",
+            "SHORTLIST_SHARE",
+            actor=current_user["user_id"],
+            object_id=str(share_id),
+            position_id=str(share["position_id"]),
+        )
         db.commit()
         return {"status": "REVOKED", "share_id": share_id}
     except Exception:

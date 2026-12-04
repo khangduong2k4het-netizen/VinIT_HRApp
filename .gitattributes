@@ -1,0 +1,3 @@
+# Generated files are checked byte-for-byte in CI; keep LF on every platform.
+frontend/openapi.json text eol=lf
+frontend/src/types/api.gen.ts text eol=lf

@@ -3,7 +3,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr, field_validator
 
 Role = Literal["ADMIN", "HR_LEAD", "HR_RECRUITER", "HIRING_MANAGER", "VIEWER"]
-AccountStatus = Literal["ACTIVE", "INACTIVE", "SUSPENDED"]
+AccountStatus = Literal["ACTIVE", "INACTIVE", "SUSPENDED", "PENDING"]
 
 
 def validate_password(value: SecretStr) -> SecretStr:
@@ -88,3 +88,63 @@ class PasswordChange(BaseModel):
         return value
 
     _password = field_validator("new_password")(validate_password)
+
+
+class AdminPasswordReset(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    new_password: SecretStr
+
+    _password = field_validator("new_password")(validate_password)
+
+
+class RegisterRequest(AccountIdentity):
+    """Self-registration; same fields and password policy as an Admin-created account."""
+
+
+class VerifyEmailRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    token: str = Field(min_length=20, max_length=200)
+
+
+class ForgotPasswordRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    token: str = Field(min_length=20, max_length=200)
+    new_password: SecretStr
+
+    _password = field_validator("new_password")(validate_password)
+
+
+def _one_line(value: str) -> str:
+    """Trim, drop control characters and collapse whitespace (a name or unit is a single line)."""
+    cleaned = "".join(ch if ch.isprintable() else " " for ch in value)
+    return " ".join(cleaned.split())
+
+
+class PasswordResetRequestInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: EmailStr
+    reason: str = Field(min_length=5, max_length=500)
+    full_name: str = Field(min_length=2, max_length=100)
+    unit: str = Field(min_length=2, max_length=100)
+
+    @field_validator("reason")
+    @classmethod
+    def clean_reason(cls, value: str) -> str:
+        # Keep line breaks; drop other control characters.
+        text = "".join(ch for ch in value if ch in "\n\t" or ch.isprintable()).strip()
+        if len(text) < 5:
+            raise ValueError("Reason is too short")
+        return text
+
+    @field_validator("full_name", "unit")
+    @classmethod
+    def clean_line(cls, value: str) -> str:
+        text = _one_line(value)
+        if len(text) < 2:
+            raise ValueError("Too short")
+        return text
