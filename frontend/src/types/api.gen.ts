@@ -4002,7 +4002,10 @@ export interface components {
              * @default false
              */
             consent_processing: boolean;
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
             /**
              * Notice Version
@@ -4033,7 +4036,10 @@ export interface components {
             consented_at?: string | null;
             /** External Ref */
             external_ref?: string | null;
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** BootstrapRequest */
