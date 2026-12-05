@@ -10,22 +10,17 @@ và Hiring Manager thực hiện ([ADR 0004](docs/adr/0004-ai-advises-humans-dec
 
 ## Chạy nhanh trên máy
 
-Không cần Supabase hay dịch vụ AI thật (dùng AI giả lập): làm theo [LOCAL_DEV.md](LOCAL_DEV.md). Tóm tắt:
+Cần Python 3.11+, Node.js 20+, và PostgreSQL 16 có pgvector (hoặc một project Supabase có sẵn). AI dùng bản giả lập.
 
-```bash
-# Backend (cần Python 3.11+, PostgreSQL 16 + pgvector)
-cd backend
-python -m venv .venv
-.venv/Scripts/pip install -e ".[dev]"                               # macOS/Linux: .venv/bin/pip
-.venv/Scripts/python scripts/setup_local_db.py --admin-url "postgresql://postgres:<mật khẩu>@127.0.0.1:5432/postgres" --write-env
-.venv/Scripts/uvicorn app.main:app --port 8000
-
-# Frontend
-cd frontend
-npm ci && npm run dev                                               # http://localhost:3000
+```powershell
+.\setup.ps1     # Windows: kiểm tra phần mềm, cài thư viện, hỏi chọn PostgreSQL trên máy hoặc Supabase, tạo database
+.\start.ps1     # chạy backend (8000) và frontend (3000); Ctrl+C để dừng
 ```
 
+macOS / Linux: `./setup.sh` rồi `./start.sh`. Nếu PowerShell chặn script: `powershell -ExecutionPolicy Bypass -File .\setup.ps1`.
+
 Sau đó mở `http://localhost:3000/bootstrap` để tạo Admin đầu tiên bằng `ADMIN_BOOTSTRAP_TOKEN` trong `backend/.env`.
+Các bước làm tay và chi tiết: [LOCAL_DEV.md](LOCAL_DEV.md).
 
 Kiểm tra trước khi mở PR: [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md#kiểm-tra-trước-khi-mở-pr).
 

@@ -1,3 +1,6 @@
 # Generated files are checked byte-for-byte in CI; keep LF on every platform.
 frontend/openapi.json text eol=lf
 frontend/src/types/api.gen.ts text eol=lf
+# Setup scripts: shell scripts must keep LF to run on macOS/Linux; PowerShell keeps CRLF + BOM.
+*.sh text eol=lf
+*.ps1 text eol=crlf

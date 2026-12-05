@@ -13,16 +13,21 @@ What it does:
   5. With --write-env: writes backend/.env for AUTH_BACKEND=local + LLM_PROVIDER=mock with fresh
      random secrets. An existing .env is never overwritten.
 
+The PostgreSQL password can come from the PGPASSWORD environment variable instead of
+--admin-url, so it does not show up in the process list.
+
 Only local hosts are accepted unless --allow-remote is given. Never point this at
-Supabase or a shared database.
+Supabase or a shared database: the `auth` stub would replace Supabase's own auth.uid().
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import secrets
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 import psycopg2
 from psycopg2 import sql
@@ -63,7 +68,18 @@ def main() -> int:
         print("Refusing a non-local host. Use --allow-remote only for a disposable, private database.", file=sys.stderr)
         return 2
 
-    admin = psycopg2.connect(args.admin_url)
+    try:
+        admin = psycopg2.connect(args.admin_url)
+    except psycopg2.OperationalError as exc:
+        params = parse_dsn(args.admin_url)
+        where = f"{params.get('host', 'localhost')}:{params.get('port', '5432')}"
+        reason = str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__
+        print(
+            f"Cannot connect to PostgreSQL at {where} as {params.get('user', 'postgres')}: {reason}\n"
+            "Check that the PostgreSQL service is running and that the password is correct.",
+            file=sys.stderr,
+        )
+        return 3
     admin.autocommit = True
     with admin.cursor() as cur:
         for role, extra in (("anon", ""), ("authenticated", ""), ("service_role", " BYPASSRLS")):
@@ -97,10 +113,23 @@ def main() -> int:
         )
         cur.execute("SELECT filename FROM public.hra_local_migrations")
         applied = {row[0] for row in cur.fetchall()}
+        cur.execute("SELECT 1 FROM pg_available_extensions WHERE name = 'vector'")
+        has_pgvector = cur.fetchone() is not None
 
-    for path in sorted(MIGRATIONS.glob("*.sql")):
-        if path.name in applied:
-            continue
+    pending = [path for path in sorted(MIGRATIONS.glob("*.sql")) if path.name not in applied]
+    if not has_pgvector and any(
+        "CREATE EXTENSION IF NOT EXISTS vector" in p.read_text(encoding="utf-8") for p in pending
+    ):
+        print(
+            "The pgvector extension is not installed on this PostgreSQL server, and the migrations need it.\n"
+            "Windows (EDB installer): run Stack Builder and add pgvector, or reinstall PostgreSQL 16 with it.\n"
+            "macOS: brew install pgvector. Debian/Ubuntu: apt install postgresql-16-pgvector.",
+            file=sys.stderr,
+        )
+        conn.close()
+        return 4
+
+    for path in pending:
         with conn, conn.cursor() as cur:  # one transaction per migration
             cur.execute(path.read_text(encoding="utf-8"))
             cur.execute("INSERT INTO public.hra_local_migrations (filename) VALUES (%s)", (path.name,))
@@ -115,10 +144,11 @@ def main() -> int:
             app_url = make_dsn(args.admin_url, dbname=args.database)
             params = parse_dsn(app_url)
             user = params.get("user", "postgres")
-            password = params.get("password")
+            password = params.get("password") or os.environ.get("PGPASSWORD")
             host = params.get("host", "127.0.0.1")
             port = params.get("port", "5432")
-            credentials = f"{user}:{password}" if password else user
+            # Percent-encode so passwords with @ : / # etc. still form a valid URL.
+            credentials = f"{quote(user, safe='')}:{quote(password, safe='')}" if password else quote(user, safe="")
             ENV_FILE.write_text(
                 "\n".join(
                     [

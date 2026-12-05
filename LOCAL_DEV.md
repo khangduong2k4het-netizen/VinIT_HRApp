@@ -8,6 +8,36 @@ Hướng dẫn chạy toàn bộ dự án trên máy cá nhân với:
 
 > Chế độ Supabase vẫn giữ nguyên: chỉ cần không đặt `AUTH_BACKEND=local`.
 
+## 0. Cách nhanh: một lệnh
+
+```powershell
+.\setup.ps1     # Windows (macOS/Linux: ./setup.sh)
+.\start.ps1     # Windows (macOS/Linux: ./start.sh)
+```
+
+`setup` làm thay các mục 2–3 dưới đây:
+
+1. kiểm tra Python 3.11+, Node.js 20+ (và báo nếu thiếu Tesseract OCR);
+2. tạo `backend/.venv`, cài backend từ `backend/pyproject.toml` (dự án không dùng `requirements.txt`), rồi `npm ci` cho frontend;
+3. hỏi chọn database:
+   - **PostgreSQL trên máy**: hỏi host, cổng, user và mật khẩu (ẩn khi gõ, không lưu ngoài `backend/.env`), tạo database,
+     áp toàn bộ migration và ghi `backend/.env` như mục 2; hỏi có bật cổng `/apply` cho máy dev không;
+   - **Supabase**: hỏi Project URL, anon key, service_role key, connection string, ghi `backend/.env` với
+     `AUTH_BACKEND=supabase`, `STORAGE_BACKEND=supabase`, rồi **kiểm tra** database (đủ bảng chưa), Auth và hai bucket
+     `cv-originals`, `cv-extracted-text` (hỏi trước khi tạo bucket private còn thiếu). Script **không tự áp migration lên Supabase**:
+     làm theo quy trình ở [DEPLOYMENT.md](DEPLOYMENT.md) (sao lưu, thử staging, đối chiếu version);
+4. tạo `frontend/.env.local`.
+
+Chạy lại `setup` an toàn: dùng lại venv, `node_modules` và `backend/.env` có sẵn (hỏi trước khi thay; bản cũ được sao lưu
+thành `backend/.env.backup-<thời gian>`); với PostgreSQL trên máy, nó áp thêm các migration mới. `-Reinstall` (`--reinstall`)
+cài lại thư viện từ đầu.
+
+`start` kiểm tra cổng 8000/3000 còn trống, chạy backend rồi frontend trong cùng một cửa sổ; Ctrl+C dừng cả hai.
+Cổng đang bận thì chọn cổng khác: `.\start.ps1 -BackendPort 8010 -FrontendPort 3010`
+(macOS/Linux: `BACKEND_PORT=8010 FRONTEND_PORT=3010 ./start.sh`).
+
+Nếu PowerShell báo không được chạy script: `powershell -ExecutionPolicy Bypass -File .\setup.ps1`.
+
 ## 1. Cài đặt cần có
 
 | Thành phần | Ghi chú |
